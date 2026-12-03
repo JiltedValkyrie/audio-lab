@@ -6,7 +6,7 @@ sources: [docs/prologic2-eax-plan.md; docs/aica-spatial-audio-plii.md; wiki/hard
 ---
 # The Pro Logic II and room-effects plan
 
-**What you will learn:** how the sound chip could produce a Pro Logic II stereo output and EAX-style room effects, what each part costs, and what is still unknown.
+**What you will learn:** how the sound chip could produce a Pro Logic II stereo output and room effects, what each part costs, and what is still unknown.
 **For:** the team deciding whether to build the encode and the presets, and the people who will write the DSP schedule.
 
 The plan encodes surround into a stereo pair (Lt and Rt) on the sound chip's DSP, and adds a reverb with a few room presets, occlusion by filter and level, and per-voice panning. Each number links to its ledger row. Nothing here is a measurement: the ledger has no MEASURED row for the encode, the reverb or the presets yet.

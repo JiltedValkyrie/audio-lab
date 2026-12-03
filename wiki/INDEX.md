@@ -9,6 +9,8 @@ sources: [every page's front matter]
 **What you will learn:** every page in one line, for search and for automated readers.
 **For:** automated readers, and anyone looking for a page by name or tag.
 
+Public wording for this area is "3D positional audio" and "room effects". Product names appear here only as factual citations, on the research pages that cite them.
+
 Format: `path | title | tags | updated | summary`. `llms.txt` is the short guide for automated readers.
 
 ## top level
@@ -46,6 +48,9 @@ Format: `path | title | tags | updated | summary`. `llms.txt` is the short guide
 - [research/reference-title-sound.md](research/reference-title-sound.md) | Reference: what a 2001 action title did with sound | research, reference, audio, eax, music | 2026-12-03 | gunfire, bullet time, slow motion, music, and the open EAX and room questions.
 - [research/release-needs.md](research/release-needs.md) | What a release version needs | research, release, licence, trademark | 2026-12-03 | the notices already in place, own sounds, CC0 packs, the name restriction, and open items.
 - [research/walkable-v3-questions.md](research/walkable-v3-questions.md) | Walkable version: questions for the engine work | research, demo, v3, questions | 2026-12-03 | ring per room, live pan and occlusion, ARM7 work, latency and budgets, as questions.
+- [research/dsp-spatial-libraries.md](research/dsp-spatial-libraries.md) | DSP spatial-audio libraries for a node graph | research, dsp, licence, node-graph | 2026-12-03 | how a KOSMOS node is built and run; candidate libraries with their licences; the first node set.
+- [research/sfx-sources.md](research/sfx-sources.md) | Sound sources for the demo: OpenGameArt candidates | research, sfx, licence, sources | 2026-12-03 | gunshot, door, wood and footstep candidates with licences from search snippets; the gunshot beat idea.
+- [research/reference-clip-analysis.md](research/reference-clip-analysis.md) | Reference clip analysis: numbers from the comparison capture | research, reference, measurement, eax, rt60 | 2026-12-03 | the measurement list, the comparison targets and the reading rules; OPEN until the numbers arrive.
 - [research/eaxefx.md](research/eaxefx.md) | EAX reverb on OpenAL EFX: a reference (eaxefx) | research, reference, eax, efx, reverb, licence | 2026-12-03 | the EAX-to-EFX reverb mapping with line citations, the preset values, the RT60 comparison and the licence terms.
 
 ## errata

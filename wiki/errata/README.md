@@ -28,6 +28,7 @@ Each entry names the conflict, the sources on each side with their tags, and the
 | ER-13 | Matrix sign | +j on Lt (1997, 1999 patents) against −j on Lt (2007 patent) | The draft follows 2007; the decoder test decides | AICA-072 |
 | ER-14 | KOS low-pass default | The KOS driver turns the low-pass off at voice start (review of its source) | Occlusion rewrites register 0x28 after start | AICA-061 |
 | ER-15 | Sample lock | KOS sync-play is one write per channel (review) | Not proof of lock; test T0 | (test T0, open) |
+| ER-16 | Start/stop click at a voice's end | The flycast model does not restart a voice whose KYONB is still set after a non-looped end. KOS writes KYONEX with KYONB cleared, and a restart is possible in principle (AICA-119). An observed click on build b2 is a hardware result that the model does not produce. | Keep the single key-off set, the 2 to 20 ms edge fades and the sliced ring clear, since build b3 lost the click with all three; the mechanism stays OPEN until the split test runs. Build b3 result is OBSERVED (a listening; no figures) | AICA-119; Q16 |
 
 ## Adding an entry
 

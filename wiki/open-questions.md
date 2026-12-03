@@ -30,6 +30,7 @@ When a test settles an item, move the answer into the ledger, update the page th
 | Q13 | Pan ramps through DIPAN and TL: smooth enough for a turn? | Ramped pan test at 60 Hz, with captured output | AICA-050, AICA-058 |
 | Q14 | ARM7DI instruction set: the "ARMv3" label, and whether halfword loads and BX are present | Read the chip's own reference; or run one instruction of each class in a test program and observe whether it traps | AICA-009 |
 | Q15 | Sound RAM DMA rate: Sega's 11.3 and 14.4 MB/s against the measured 5.0 to 5.7 MB/s | Repeat the DMA timing with the settings the Sega figures assume, and compare with the measured rate | AICA-021 |
+| Q16 | Start/stop click: which of the three changes in build b3 removed it (2 to 20 ms edge fades, the single key-off set, the sliced ring clear), and does a non-looped voice end restart on a KYONEX write? | Run the diagnostic split toggles (L chain off, R fades off) against build b3 on hardware, then the two-voice test in AICA-119; record each run as OBSERVED or MEASURED | AICA-119; ER-16 |
 
 ## Pro Logic II plan
 

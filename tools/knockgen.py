@@ -208,11 +208,11 @@ PRESETS = [
     # name, rt60 s, predelay words, comb delays, damping d, allpass delays, tail gain, input gain
     dict(name="closet",   rt=0.2, pre=1,    comb=[229, 271, 313, 359],     d=0.20, ap=[113, 79],  tail=0.9, gin=0.9),
     dict(name="corridor", rt=0.5, pre=1,    comb=[733, 877, 1051, 1229],   d=0.30, ap=[225, 341], tail=0.9, gin=0.9),
-    dict(name="hall",     rt=2.5, pre=1764, comb=[1559, 1873, 2237, 2699], d=0.35, ap=[341, 556], tail=0.9, gin=0.9),
+    dict(name="hall",     rt=1.8, pre=1764, comb=[1559, 1873, 2237, 2699], d=0.55, ap=[341, 556], tail=0.9, gin=0.9),
     dict(name="carpet",   rt=1.0, pre=1,    comb=[1051, 1277, 1531, 1823], d=0.75, ap=[225, 341], tail=0.9, gin=0.9),
     dict(name="wood",     rt=1.0, pre=1,    comb=[1051, 1277, 1531, 1823], d=0.40, ap=[225, 341], tail=0.9, gin=0.9),
-    dict(name="tile",     rt=1.0, pre=1,    comb=[1051, 1277, 1531, 1823], d=0.15, ap=[225, 341], tail=0.9, gin=0.9),
-    dict(name="metal",    rt=1.0, pre=1,    comb=[1051, 1277, 1531, 1823], d=0.05, ap=[225, 341], tail=0.9, gin=0.9),
+    dict(name="tile",     rt=1.0, pre=1,    comb=[1051, 1277, 1531, 1823], d=0.25, ap=[225, 341], tail=0.9, gin=0.9),
+    dict(name="metal",    rt=1.0, pre=1,    comb=[1051, 1277, 1531, 1823], d=0.20, ap=[225, 341], tail=0.9, gin=0.9),
 ]
 P_CLOSET, P_CORRIDOR, P_HALL, P_CARPET, P_WOOD, P_TILE, P_METAL = range(7)
 AP_G = 0.5
@@ -297,11 +297,78 @@ def run_checks():
         assert peak < 32000
     return out
 
+# wet:dry per preset, host model (ESTIMATE, not the chip). Reproduce: python tools/knockgen.py --check (needs the staged clips build/disc/KNOCK.PCM and DOOR.PCM, never in git; skipped without them).
+# Dry = the clip at C (0.707 per channel); wet = Lt and Rt tail of the feed voice at the given send step (3 dB per step under 15). Tail = time to -40 dB under its own peak, DC removed.
+# OLD holds the values before the owner's b3 listen (hall RT 2.5 d 0.35, tile d 0.15, metal d 0.05), so the 6 dB send step and the damping change show apart.
+OLD = dict(hall=(2.5, 0.35), tile=(1.0, 0.15), metal=(1.0, 0.05))
+
+def _clip(path):
+    b = open(path, "rb").read()
+    x = [int.from_bytes(b[i:i + 2], "little", signed=True) for i in range(0, len(b) - 1, 2)]
+    out = []
+    for i, v in enumerate(x):                                     # 22050 -> 44100 Hz, linear
+        out += [v, (v + (x[i + 1] if i + 1 < len(x) else 0)) // 2]
+    return out
+
+def _lp250(x, poles=2):
+    a = 1 - math.exp(-2 * math.pi * 250.0 / FS)
+    for _ in range(poles):
+        st = 0.0; o = []
+        for v in x:
+            st += a * (v - st); o.append(st)
+        x = o
+    return [int(v) for v in x]
+
+def _wetdry(p, x, imxl, ref_x, door=False):
+    prog = program()
+    coef, madrs, _ = preset_data(p)
+    d = Dsp(prog, coef, madrs)
+    g = 10 ** ((-(15 - imxl) * 3 - (15 if door else 0)) / 20.0)   # door: feed TL about -15 dB (TL_OCC working value)
+    xs = _lp250(x) if door else x
+    n = len(xs) + int(FS * (p["rt"] * 2.0 + 1.0))
+    L = []; R = []
+    for i in range(n):
+        d.mixs[BUS_FEED] = int((xs[i] if i < len(xs) else 0) * g) << 4
+        d.sample()
+        L.append(d.ef[0]); R.append(d.ef[1])
+    ew = sum(a * a + b * b for a, b in zip(L, R))
+    ed = sum((0.707 * v) ** 2 * 2 for v in ref_x)
+    n0 = int(FS * 0.25)
+    dl = sum(L[-n0:]) / n0; dr = sum(R[-n0:]) / n0
+    win = int(FS * 0.025)
+    e = [sum((L[j] - dl) ** 2 + (R[j] - dr) ** 2 for j in range(i, i + win)) / win for i in range(0, n - win, win)]
+    pk = max(e); ipk = e.index(pk)
+    last = max(i for i, v in enumerate(e) if i >= ipk and 10 * math.log10(v / pk + 1e-12) > -40)
+    return 10 * math.log10(ew / ed), (last + 1) * win / FS
+
+def wetdry_check(here):
+    kp = os.path.join(here, "..", "build", "disc", "KNOCK.PCM"); dp = os.path.join(here, "..", "build", "disc", "DOOR.PCM")
+    if not (os.path.exists(kp) and os.path.exists(dp)):
+        print("wet:dry check skipped: staged clips build/disc/KNOCK.PCM, DOOR.PCM not found")
+        return
+    kn = _clip(kp); dr = _clip(dp)
+    print("wet:dry (host model ESTIMATE): preset, RT, damping d, send step -> wet energy vs dry knock at C, tail to -40 dB")
+    for p in PRESETS:
+        cases = []
+        if p["name"] in OLD:
+            rt0, d0 = OLD[p["name"]]
+            cases += [(dict(p, rt=rt0, d=d0), 13, "old"), (dict(p, rt=rt0, d=d0), 11, "old"), (p, 13, "new")]
+        if p["name"] == "hall" or p["name"] not in OLD:
+            cases.append((p, HALL_IMXL if p["name"] == "hall" else FEED_IMXL, "NEW" if p["name"] == "hall" else "now"))
+        for q, imxl, tag in cases:
+            wd, tl_s = _wetdry(q, kn, imxl, kn)
+            print("  %-8s %-3s RT %.1f d %.2f send %2d : %+5.1f dB, tail %.2f s" % (p["name"], tag, q["rt"], q["d"], imxl, wd, tl_s))
+    for tag, q, imxl in (("old", dict(PRESETS[P_HALL], rt=OLD["hall"][0], d=OLD["hall"][1]), 13), ("NEW", PRESETS[P_HALL], HALL_IMXL)):
+        wd, tl_s = _wetdry(q, dr, imxl, dr, door=True)
+        print("  door closed (250 Hz 2-pole, feed -15 dB) hall %-3s RT %.1f d %.2f send %2d : %+5.1f dB vs the open door knock" % (tag, q["rt"], q["d"], imxl, wd))   # no tail time: the faint tail sits on the model floor
+
 # ---------------------------------------------------------------- script
 # tl step in dB: D4 DISPUTED (0x10 = 3 dB or 6 dB). 6 dB per 0x10 -> 0.375 dB a step; the capture decides.
 TL_STEP_DB = 0.375
 TL_OCC = 0x28           # occlusion working value, about -15 dB at 6 dB per 0x10
 FEED_IMXL = 13          # reverb feed send level (3 dB per step under 15), tuned by ear / capture later
+HALL_IMXL = 11          # hall feed 6 dB lower: the owner heard the hall tail on top of her and very long. Host model (run --check, wetdry_check): send 13 -> 11 alone is -6.0 dB, RT 1.8 and d 0.55 alone -1.8 dB and 2.22 -> 1.52 s tail
+CUR_IMXL = [FEED_IMXL]  # send level of the room the last preset() selected
 
 def db(g):
     return -20 * math.log10(g) if g > 0 else 999
@@ -391,13 +458,14 @@ CUES = []
 
 def knock(t_ms, az, sample=0, feed=False, level=255, tl=0, freq=22050, flv_=0, direct_mute=False, cue_az=None, tl_feed=0):
     vs, lt, rt, alt_lt, alt_rt = place(az, tl, flv_, direct_mute)
-    fv = voice(1, 0, 0, tl_feed, BUS_FEED, FEED_IMXL if feed else 0, flv_=flv_) if feed else voice()
+    fv = voice(1, 0, 0, tl_feed, BUS_FEED, CUR_IMXL[0] if feed else 0, flv_=flv_) if feed else voice()
     ACTS.append(dict(t=t_ms, op=OPS["KNOCK"], sample=sample, preset=0, freq=freq,
                      m=(int(round(lt * 1000)), int(round(rt * 1000)), int(round(alt_lt * 1000)), int(round(alt_rt * 1000))),
                      v=[vs[0], vs[1], fv]))
     CUES.append((t_ms, 0, 0, level, int(round(10 * (az if cue_az is None else cue_az))), 0))
 
 def preset(t_ms, p):
+    CUR_IMXL[0] = HALL_IMXL if p == P_HALL else FEED_IMXL
     ACTS.append(dict(t=t_ms, op=OPS["PRESET"], sample=0, preset=p, freq=0, m=(0, 0, 0, 0), v=[voice(), voice(), voice()]))
 
 def fxfade(t_ms):
@@ -434,7 +502,7 @@ def build_script():
         knock(t, 0, feed=True)
     CUES.append((37000, 1000, 2, 0, 0, 0)); fxfade(36920); preset(36930, P_HALL)
     # 2c hall, 40 ms predelay is in the preset
-    knock(38500, 0, feed=True); knock(41500, 0, feed=True)
+    knock(38500, 0, feed=True); knock(42500, 0, feed=True)   # 42.5 s (was 41.5): the 1.5 s tail of the first knock ends before the second
     fxfade(44920); preset(44930, P_CARPET)
     # 3 materials, fixed mid room, knock at C
     for n, (t0, p) in enumerate(((45000, P_CARPET), (51000, P_WOOD), (57000, P_TILE), (63000, P_METAL))):
@@ -516,6 +584,7 @@ def emit(path):
 if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
     run_checks()
+    wetdry_check(here)
     build_script()
     print("actions %d, cues %d, steps %d of 128" % (len(ACTS), len(CUES), NSTEPS))
     if "--check" not in sys.argv:

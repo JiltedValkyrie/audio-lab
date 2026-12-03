@@ -9,7 +9,7 @@ peak -18 dBFS: knock E and the door thunk). Library audio is only written to the
 Checks every file against the engine limit (65,534 samples). Never plays anything. A file that already exists with different content is left
 alone unless --replace is given. Needs numpy only (call it as plain python, not python -I).
 """
-import contextlib, io, os, sys
+import contextlib, io, os, shutil, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import sampletool as st
@@ -20,21 +20,43 @@ MAX_SAMPLES = 65534           # knock.c limit per file
 PICKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knock_picks.cfg")
 
 def picks():
-    out = {}
+    """name -> pick. Lines 'FILE:ID | path | ...' are candidates; 'select FILE ID' chooses one (the last select wins); a plain 'FILE | path | ...' line is an ID-less pick."""
+    cand, sel, out = {}, {}, {}
     for line in open(PICKS, encoding="utf-8"):
         line = line.strip()
-        if line and not line.startswith("#"):
-            f = [c.strip() for c in line.split("|")]
-            out[f[0]] = (f[1], float(f[2]), float(f[3]), float(f[4]), float(f[5]))
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("select "):
+            _, f, i = line.split()
+            sel[f] = i
+            continue
+        f = [c.strip() for c in line.split("|")]
+        cand[f[0]] = (f[1], float(f[2]), float(f[3]), float(f[4]), float(f[5]))
+    for name in ("KNOCK.PCM", "DOOR.PCM"):
+        key = name + ":" + sel[name] if name in sel else name
+        if key in cand:
+            out[name] = cand[key] + (sel.get(name, ""),)
     return out
+
+def read_any(path):
+    """WAV through sampletool; MP3 decoded by ffmpeg (a pipe, no temp file), channels averaged. Returns float mono and the rate."""
+    if not path.lower().endswith(".mp3"):
+        return st.read_wav_mix(path)
+    ff = shutil.which("ffmpeg")
+    if not ff:
+        raise SystemExit("ffmpeg not found: needed to decode " + os.path.basename(path))
+    raw = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-i", path, "-f", "f32le", "-ac", "2", "-"], capture_output=True, check=True).stdout
+    a = np.frombuffer(raw, "<f4").reshape(-1, 2).astype(np.float64) * 32768.0
+    r = 44100
+    return a.mean(axis=1), r
 
 def library(sfx_dir, pick):
     """Cut from the library file: mono average, fades on the cut, FFT resample to RATE, PCM16. No gain, no EQ. Returns (bytes, note) or None if missing."""
-    rel, start, length, fin, fout = pick
+    rel, start, length, fin, fout, pid = pick
     path = os.path.join(sfx_dir, *rel.split("/"))
     if not os.path.isfile(path):
         return None
-    x, r = st.read_wav_mix(path)
+    x, r = read_any(path)
     a = int(round(start * r)); n = int(round(length * r))
     seg = x[a:a + n].copy()
     ni, no = int(round(fin * r / 1000)), int(round(fout * r / 1000))
@@ -43,7 +65,7 @@ def library(sfx_dir, pick):
     y = seg if r == RATE else st.resample(seg, r, RATE)
     pcm = st.to_int16(y)
     pk = 20 * np.log10(max(abs(pcm).max(), 1) / 32768.0)
-    return pcm.astype("<i2").tobytes(), "%s, %d Hz source, %.3f s from %.3f s, fades %g/%g ms, peak %.1f dBFS" % (rel.split("/")[-1], r, length, start, fin, fout, pk)
+    return pcm.astype("<i2").tobytes(), "%s%s, %d Hz source, %.3f s from %.3f s, fades %g/%g ms, peak %.1f dBFS" % ((pid + " " if pid else "") , rel.split("/")[-1], r, length, start, fin, fout, pk)
 
 def synth(fn, *args):
     got = []
