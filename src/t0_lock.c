@@ -1,22 +1,23 @@
 /* T0 lock null test (F-AUD-T0): do two voices key on in the same sample?
- * Voice P plays a 1 kHz tone (PCM16 loop, 441 samples = 10 cycles exactly), voice N plays the same tone negated. Both at the same level, both centre.
- * Locked: P + N cancel and the output is near silent. One sample apart is 8.16 deg at 1 kHz: residual 2 sin(4.08 deg) = 0.142 of P, 16.9 dB under P.
- * Gentle by rule (owner): peak 1000 of 32767 = -30.3 dBFS, never louder; voices key on SILENT (TL 255), fade in over 300 ms, hold 2 s, fade out over 300 ms;
- * nothing starts without the A button; B mutes every voice at once.
- * The owner judges by EAR, so the order is faintest first: the volume is set from CAL, then the nulls, and REF (17 dB louder than CAL, the loudest part) comes last with a 1 s fade-in.
- * Phases, one A press each, the list repeats until START:
- *   CAL    P + N1, N1 = N shifted 1 sample   the known 1-sample error: what an unlocked pair leaves. Faint tone: set the volume here, clear but comfortable
+ * The test sound is the knock (owner: no tones, sweeps or noise). Voice P plays the knock S, voice N plays the exact negation SN, same level, both centre.
+ * Locked: P + N cancel and the output is silent. One output sample apart (22.7 us) leaves the knock's difference signal, 24.7 dB under the knock RMS.
+ * Phases, one A press each, the list repeats until START. Each: 1 s quiet, one knock (0.3 s), 1 s quiet. B mutes every voice at once; nothing starts without A.
+ * The owner judges by EAR, so the faintest comes first and the volume is set from it:
+ *   CAL    P + N1, N1 = SN advanced 1 SOURCE sample (2 output samples, 45.4 us)   the known error: a faint click, 18.7 dB under the knock RMS
  *   NULL1  P + N, ONE KYONEX write           Q64 method (aica_keyon_single)
  *   NULL2  P + N, a KYONEX write per voice   how KOS aica_sync_play keys (aica_keyon_each)
- *   REF    P alone                           level reference, the loudest
- * Numbers: P alone -30.3 dBFS. CAL residual -47.2 dBFS (-30.3 - 16.9). Pass on a line-out recording: NULL1 and NULL2 at least 20 dB under CAL, so -67 dBFS or lower.
- * Pass by ear: a NULL no louder than the room / TV / DAC noise floor and clearly under CAL. TV or DAC hiss can mask a NULL: a NULL that is audible but clearly quieter than CAL is still a partial result, not a fail.
- * (At 500 Hz the same test reads 4.08 deg, 0.071, -23.0 dB under P, CAL -53.3 dBFS, pass -73 dBFS: harder to read, so 1 kHz.)
- * TL is attenuation, 0 = full, 255 = most (what 255 means in dB is D4, OPEN): if 255 is not silent the key-on is still at least that far under -30 dBFS.
- * During a fade P and N are written one after the other, so their levels differ by one TL step for a few us: measure in the hold, not the fades.
- * Cost: RAM ~1 KB staging (freed after load), AICA RAM 2688 B (3 x 896 B), AICA channels 2 of 64, no stream, no disc read, no PVR.
- * KOS path: snd_init, snd_mem_malloc + spu_memload (sample RAM), snd_sfx_chn_alloc, snd_sh4_to_aica with AICA_CMD_CHAN + AICA_CH_START_DELAY (voice set up, not keyed), snd_sfx_stop.
- * Direct path: aica_keyon_single / aica_keyon_each / aica_voice_tl (src/aica_reg.c). SH4ZAM shz_sinf builds the tone once at start. Controller via maple, text via bfont.
+ *   REF    P alone                           one full knock, the loudest part
+ * Numbers (host calculation on the sample set, fractional delay by FFT phase, E at -18 dBFS peak, 22050 Hz, 6615 samples; knock energy 98 % under 1 kHz, 82 % at 200-500 Hz):
+ *   knock peak -18.0 dBFS, RMS -40.7 dBFS
+ *   CAL (2 output samples)         residual RMS -18.7 dB, peak -17.7 dB under the knock: -35.7 dBFS peak
+ *   1 output sample (a real lock miss) residual RMS -24.7 dB, peak -23.7 dB under the knock: -41.7 dBFS peak, 6 dB under CAL
+ *   2 source samples (4 output)    residual RMS -12.7 dB
+ * By ear: if CAL is clearly audible, a 1-output-sample miss is only 6 dB under CAL and is audible too, while a locked pair is silent: the difference is readable. If CAL itself is not audible, the test says nothing (TV or DAC hiss, room noise).
+ * A line-out recording would add numbers (NULL peak -65 dBFS or lower = 20 dB under a 1-sample miss) but is not needed for a yes/no.
+ * Samples: raw PCM16 little-endian mono 22050 Hz, staged on the disc root by the image build (never in git): T0_S.PCM (S, the knock) and T0_SN.PCM (SN, its negation). Missing file = the test refuses and says so.
+ * Cost: RAM ~13 KB staging (freed after each load), AICA RAM 39,744 B (3 x 13,248 B), AICA channels 2 of 64, no stream, no PVR. Disc read once at start, never in a phase.
+ * KOS path: snd_init, snd_mem_malloc + spu_memload (sample RAM), snd_sfx_chn_alloc, snd_sh4_to_aica with AICA_CMD_CHAN + AICA_CH_START_DELAY (voice set up, not keyed), snd_sfx_stop, fs_open / fs_read.
+ * Direct path: aica_keyon_single / aica_keyon_each / aica_voice_tl (src/aica_reg.c). Controller via maple, text via bfont.
  * NOT RUN. Never boot an emulator for this: only a console says anything about key-on timing. */
 #include <stdbool.h>
 #include <kos.h>
@@ -26,25 +27,21 @@
 #include <dc/spu.h>
 #include <dc/biosfont.h>
 #include <dc/maple/controller.h>
-#include <sh4zam/shz_sh4zam.h>
 #include "aica_reg.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
-#define TONE_LEN     441                    /* samples: 10 cycles of 1 kHz at 44.1 kHz, so the loop seam is exact */
-#define TONE_CYCLES  10
-#define TONE_PEAK    1000                   /* of 32767: -30.3 dBFS */
-#define TONE_ALLOC   896                    /* 882 B of tone, rounded up to 32-byte units */
-#define FADE_MS      300
-#define REF_FADE_MS  1000                   /* REF is 17 dB over CAL: a slow fade-in leaves time to hit B */
-#define HOLD_MS      2000
-#define STEP_MS      5                      /* TL write interval in a fade, and the pad poll interval */
-#define TL_SILENT    255
-#define TL_FULL      0
+#define PATH_S       "/cd/T0_S.PCM"
+#define PATH_SN      "/cd/T0_SN.PCM"
+#define KNOCK_RATE   22050
+#define MAX_SAMPLES  65534                  /* AICA length counter is 16 bit */
+#define GAP_MS       1000
+#define KNOCK_MS     300                    /* 6615 samples at 22050 Hz */
+#define STEP_MS      5                      /* pad poll interval */
 #define VOL          255
 #define PAN_CENTRE   128
 
-static int16_t tone[TONE_LEN];
+static uint32_t samples;                    /* knock length in samples */
 static uint32_t base_p, base_n, base_n1;    /* sound RAM offsets */
 static int chn_p = -1, chn_n = -1;
 
@@ -64,20 +61,57 @@ static pad_t pad_poll(void) {
     return PAD_NONE;
 }
 
-static void tone_build(void) {
-    for (int i = 0; i < TONE_LEN; ++i)
-        tone[i] = (int16_t)(TONE_PEAK * shz_sinf(2.0f * SHZ_F_PI * (float)(TONE_CYCLES * i) / (float)TONE_LEN));
+/* Whole file into a 32-byte aligned buffer; *len in bytes. NULL on any failure. */
+static int16_t *file_load(const char *path, size_t *len) {
+    file_t f = fs_open(path, O_RDONLY);
+    if (f < 0) return NULL;
+    size_t total = fs_total(f);
+    int16_t *buf = (total >= 2 && total / 2 <= MAX_SAMPLES) ? memalign(32, (total + 31) & ~(size_t)31) : NULL;
+    if (!buf || fs_read(f, buf, total) != (ssize_t)total) { free(buf); fs_close(f); return NULL; }
+    fs_close(f);
+    *len = total;
+    return buf;
 }
 
-static uint32_t sample_load(int sign, int shift) {
-    int16_t *buf = memalign(32, TONE_ALLOC);
+/* Upload `count` samples of src, starting `advance` samples in (the rest of the block is zero). Returns the sound RAM offset or 0. */
+static uint32_t sample_upload(const int16_t *src, uint32_t count, uint32_t advance) {
+    size_t alloc = ((size_t)count * 2 + 31) & ~(size_t)31;
+    int16_t *buf = memalign(32, alloc);
     if (!buf) return 0;
-    memset(buf, 0, TONE_ALLOC);
-    for (int i = 0; i < TONE_LEN; ++i) buf[i] = (int16_t)(sign * tone[(i + shift) % TONE_LEN]);   /* sign -1 is an exact negation: the peak is 1000, not -32768 */
-    uint32_t at = snd_mem_malloc(TONE_ALLOC);
-    if (at) spu_memload(at, buf, TONE_ALLOC);
+    memset(buf, 0, alloc);
+    for (uint32_t i = 0; i + advance < count; ++i) buf[i] = src[i + advance];
+    uint32_t at = snd_mem_malloc(alloc);
+    if (at) spu_memload(at, buf, alloc);
     free(buf);
     return at;
+}
+
+static bool samples_load(void) {
+    size_t len_s = 0, len_sn = 0;
+    int16_t *s = file_load(PATH_S, &len_s);
+    int16_t *sn = file_load(PATH_SN, &len_sn);
+    bool ok = s && sn && len_s == len_sn;
+    if (ok) {
+        samples = (uint32_t)(len_s / 2);
+        int peak = 0;
+        for (uint32_t i = 0; i < samples; ++i) {
+            if (s[i] != -sn[i]) { ok = false; printf("T0: SN is not the exact negation of S at sample %lu, test refused\n", (unsigned long)i); break; }
+            int a = s[i] < 0 ? -s[i] : s[i];
+            if (a > peak) peak = a;
+        }
+        printf("T0: knock %lu samples at %d Hz, peak %d of 32767\n", (unsigned long)samples, KNOCK_RATE, peak);
+    } else {
+        printf("T0: knock files missing or unequal (%s %s), test refused\n", PATH_S, PATH_SN);
+    }
+    if (ok) {
+        base_p = sample_upload(s, samples, 0);
+        base_n = sample_upload(sn, samples, 0);
+        base_n1 = sample_upload(sn, samples, 1);
+        ok = base_p && base_n && base_n1;
+    }
+    free(s);
+    free(sn);
+    return ok;
 }
 
 /* Set a voice up without keying it. The ARM driver writes the registers when it gets to the queue entry; the caller waits for that. */
@@ -92,11 +126,11 @@ static void voice_setup(int chn, uint32_t base) {
     ch->cmd = AICA_CH_CMD_START | AICA_CH_START_DELAY;
     ch->base = base;
     ch->type = AICA_SM_16BIT;
-    ch->length = TONE_LEN;
-    ch->loop = 1;
+    ch->length = samples;
+    ch->loop = 0;
     ch->loopstart = 0;
-    ch->loopend = TONE_LEN;
-    ch->freq = 44100;                       /* OCT 0, FNS 0: the sample plays at its own rate */
+    ch->loopend = samples;
+    ch->freq = KNOCK_RATE;
     ch->vol = VOL;
     ch->pan = PAN_CENTRE;
     snd_sh4_to_aica(tmp, cmd->size);
@@ -118,38 +152,25 @@ static bool wait_ready(int chn, uint32_t base) {
     return false;
 }
 
-static void both_tl(unsigned n, int tl) {
-    aica_voice_tl(chn_p, tl);
-    if (n > 1) aica_voice_tl(chn_n, tl);
-}
-
-/* B: every voice silent at once (TL first, a register write; the stop queue entries follow), then off. */
+/* B: every voice silent at once (TL first, a register write; the stop queue entries follow), then off. A finished knock voice keeps KYONB = 1 (Q66), so every phase ends here. */
 static void mute_all(void) {
-    both_tl(2, TL_SILENT);
+    aica_voice_tl(chn_p, 255);
+    aica_voice_tl(chn_n, 255);
     snd_sfx_stop(chn_p);
     snd_sfx_stop(chn_n);
     thd_sleep(60);                           /* the ARM driver writes the stops before the next phase sets voices up */
+    aica_voice_tl(chn_p, 0);                 /* TL back to full for the next setup: KOS aica_play rewrites it anyway, this keeps the register honest */
+    aica_voice_tl(chn_n, 0);
 }
 
-/* A fade in TL steps of STEP_MS. Returns false when B or START cut it short (the caller mutes). */
-static bool fade(unsigned n, int from, int to, int ms, pad_t *cut) {
-    int steps = ms / STEP_MS;
-    for (int s = 1; s <= steps; ++s) {
-        both_tl(n, from + (to - from) * s / steps);
+/* Wait ms, polling the pad. Returns the cutting press (B or START) or PAD_NONE. */
+static pad_t wait_pad(int ms) {
+    for (int t = 0; t < ms; t += STEP_MS) {
         thd_sleep(STEP_MS);
         pad_t p = pad_poll();
-        if (p == PAD_B || p == PAD_START) { *cut = p; return false; }
+        if (p == PAD_B || p == PAD_START) return p;
     }
-    return true;
-}
-
-static bool hold(pad_t *cut) {
-    for (int t = 0; t < HOLD_MS; t += STEP_MS) {
-        thd_sleep(STEP_MS);
-        pad_t p = pad_poll();
-        if (p == PAD_B || p == PAD_START) { *cut = p; return false; }
-    }
-    return true;
+    return PAD_NONE;
 }
 
 static void text(int row, const char *s) {
@@ -162,37 +183,34 @@ typedef struct {
     const char *name, *what, *hint;
     uint32_t *base_n;                        /* which sample voice N plays; NULL = P alone */
     bool single;                             /* one KYONEX write (else one per voice) */
-    int fade_ms;                             /* fade in and out */
 } phase_t;
 
-/* By-ear order (owner judges by ear): the faintest first, so the volume is set from CAL, then the nulls, then the loudest last. */
+/* By-ear order: the faintest first, so the volume is set from CAL, then the nulls, then the loudest last. */
 static const phase_t phases[] = {
-    { "CAL: P+N1, 1 sample apart",   "A faint tone should be audible.",           "Start LOW. Raise until clear but comfortable.", &base_n1, true,  FADE_MS },
-    { "NULL1: P+N, one KYONEX",      "Should be silent or far quieter than CAL.", "Same volume. Louder than CAL = not locked.",     &base_n,  true,  FADE_MS },
-    { "NULL2: P+N, KYONEX each",     "Should be silent or far quieter than CAL.", "Same volume. Louder than CAL = not locked.",     &base_n,  false, FADE_MS },
-    { "REF: P alone",                "The LOUDEST part, 17 dB over CAL.",         "Fades in over 1 s. B mutes all at once.",         NULL,     true,  REF_FADE_MS },
+    { "CAL: P+N1, 1 sample apart",   "A faint click or puff, far under a knock.",  "Start LOW. Raise until clear but comfortable.", &base_n1, true  },
+    { "NULL1: P+N, one KYONEX",      "Silence, or far quieter than CAL.",          "Same volume. Anything like CAL = not locked.",   &base_n,  true  },
+    { "NULL2: P+N, KYONEX each",     "Silence, or far quieter than CAL.",          "Same volume. Anything like CAL = not locked.",   &base_n,  false },
+    { "REF: P alone",                "One full knock, 18 dB over CAL. The LOUDEST.", "B mutes all at once.",                         NULL,     true  },
 };
 
 static void screen_wait(const phase_t *ph, int round) {
-    char line[48];
-    text(0, "T0 LOCK NULL TEST (quiet)");
-    text(1, "1 kHz, peak -30 dBFS, soft fades");
+    char line[52];
+    text(0, "T0 LOCK NULL TEST (knock, quiet)");
     snprintf(line, sizeof(line), "round %d", round + 1);
-    text(2, line);
-    text(4, "NEXT:");
-    text(5, ph->name);
+    text(1, line);
+    text(3, "NEXT:");
+    text(4, ph->name);
+    text(5, "You should hear:");
     text(6, ph->what);
     text(7, ph->hint);
-    text(9, "A = play    B = mute all voices    ");
-    text(10, "START = quit");
+    text(9, "A = play (1 s quiet, one knock, 1 s quiet)");
+    text(10, "B = mute all voices    START = quit");
 }
 
-static void screen_play(const phase_t *ph) {
-    text(4, "PLAYING:");
-    text(5, ph->name);
-    text(6, ph->what);
-    text(7, ph->hint);
-    text(9, "B = mute all voices at once         ");
+static void screen_play(const phase_t *ph, bool knocking) {
+    text(3, knocking ? "KNOCK NOW:" : "COMING IN 1 s:");
+    text(4, ph->name);
+    text(9, "B = mute all voices at once");
     text(10, "START = quit");
 }
 
@@ -206,9 +224,9 @@ static bool wait_for_a(void) {
     }
 }
 
-/* One phase: set up, key on silent, fade in, hold, fade out, stop. Returns false when START was pressed. */
+/* One phase: set up, 1 s quiet, key on, knock, 1 s quiet, stop. Returns false when START was pressed. */
 static bool run_phase(const phase_t *ph, int round) {
-    screen_play(ph);
+    screen_play(ph, false);
     printf("T0: round %d %s\n", round + 1, ph->name);
 
     voice_setup(chn_p, base_p);
@@ -222,15 +240,16 @@ static bool run_phase(const phase_t *ph, int round) {
     }
     thd_sleep(20);                           /* margin: the driver writes the rest of the voice after the SA words */
 
-    both_tl(n, TL_SILENT);                   /* not keyed yet: nothing is heard until the fade */
-    uint8_t chs[2] = { (uint8_t)chn_p, (uint8_t)chn_n };
-    int rc = ph->single ? aica_keyon_single(chs, n) : aica_keyon_each(chs, n);
-    if (rc) printf("T0: key-on refused (rc %d)\n", rc);
-
-    pad_t cut = PAD_NONE;
-    bool through = fade(n, TL_SILENT, TL_FULL, ph->fade_ms, &cut) && hold(&cut) && fade(n, TL_FULL, TL_SILENT, ph->fade_ms, &cut);
+    pad_t cut = wait_pad(GAP_MS);
+    if (cut == PAD_NONE) {
+        screen_play(ph, true);
+        uint8_t chs[2] = { (uint8_t)chn_p, (uint8_t)chn_n };
+        int rc = ph->single ? aica_keyon_single(chs, n) : aica_keyon_each(chs, n);
+        if (rc) printf("T0: key-on refused (rc %d)\n", rc);
+        cut = wait_pad(KNOCK_MS + GAP_MS);
+    }
     mute_all();
-    if (!through) printf("T0: cut short by %s\n", cut == PAD_START ? "START" : "B");
+    if (cut != PAD_NONE) printf("T0: cut short by %s\n", cut == PAD_START ? "START" : "B");
     return cut != PAD_START;
 }
 
@@ -239,21 +258,17 @@ int main(void) {
     bfont_set_encoding(BFONT_CODE_ISO8859_1);
 
     if (snd_init() < 0) { printf("T0: snd_init failed\n"); return 1; }
-    tone_build();
-    base_p = sample_load(+1, 0);
-    base_n = sample_load(-1, 0);
-    base_n1 = sample_load(-1, 1);
     chn_p = snd_sfx_chn_alloc();
     chn_n = snd_sfx_chn_alloc();
-    printf("T0: sound RAM free %lu KB, P at 0x%lX, N at 0x%lX, N1 at 0x%lX, channels %d and %d, peak %d of 32767\n",
-           (unsigned long)(snd_mem_available() / 1024), (unsigned long)base_p, (unsigned long)base_n, (unsigned long)base_n1, chn_p, chn_n, TONE_PEAK);
-    if (!base_p || !base_n || !base_n1 || chn_p < 0 || chn_n < 0) {
-        printf("T0: sample or channel allocation failed, test not run\n");
-        text(0, "T0: allocation failed");
-        thd_sleep(3000);
+    if (chn_p < 0 || chn_n < 0 || !samples_load()) {
+        printf("T0: sample or channel setup failed, test not run\n");
+        text(0, "T0: knock files missing, test not run");
+        thd_sleep(4000);
         return 1;
     }
-    mute_all();                              /* known silent start: both voices stopped, TL up */
+    printf("T0: sound RAM free %lu KB, P at 0x%lX, N at 0x%lX, N1 at 0x%lX, channels %d and %d\n",
+           (unsigned long)(snd_mem_available() / 1024), (unsigned long)base_p, (unsigned long)base_n, (unsigned long)base_n1, chn_p, chn_n);
+    mute_all();                              /* known silent start: both voices stopped */
 
     bool go = true;
     int round = 0;

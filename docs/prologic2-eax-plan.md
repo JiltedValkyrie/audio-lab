@@ -221,9 +221,9 @@ Gouache's pick, provisional until the owner says yes. 90 seconds exactly, with t
 | 0:00 to 0:01 | Silence | none | script |
 | 0:01 to 0:13 | 1a dry, one pass: knock at C, L, R, S, 3 s each, two knocks per slot. No room | direct send for C, L, R; surround send for S (the rear knock lands at 0:10). Reverb send 0. Encode option A from 0:01 | DOCUMENTED path; S level needs calibration |
 | 0:13 to 0:14 | Silence | none | script |
-| 0:14 to 0:20 | 1b tone glide, 6 s, L to C to R | one voice; DIPAN steps of 3 dB plus TL. The glide is stepped | DOCUMENTED (stepping, [CORLETT]) |
+| 0:14 to 0:20 | 1b knock hops: the same dry knock every 0.5 s, 12 knocks, hopping L to C to R in 11 equal pan steps. Each knock differs a hair: ±1.5 dB and ±2% pitch | one voice per knock, direct send only (no surround). L to C and C to R are each 15 DIPAN codes of 3 dB, so 11 equal angle steps are about 2.7 codes (about 8 dB of level) a hop. ±1.5 dB is about ±4 TL units at 0.375 dB; ±2% pitch is about ±35 cents (about ±20 FNS steps) | DOCUMENTED ([CORLETT] DIPAN, TL, FNS); randomisation ESTIMATE |
 | 0:20 to 0:21 | Silence | none | script |
-| 0:21 to 0:25 | 1c tone C to rear, 4 s. Expect a fold to one side midway | encode weights move from C to a surround weight. Which side the fold takes is a path choice in the encode, not a decoder effect | INFERRED |
+| 0:21 to 0:25 | 1c knock arc around the left: C to L to S, 8 knocks every 0.5 s, about 25° a knock. Expect a fold to one side midway | per knock, direct send for C and L, surround send for L to S. The DSP send picks one MIXS bus per voice (ISEL, one of 16), so an arc needs two voices per knock: one on the Ls bus, one on the Cs or Rs bus. Which side the fold takes is a path choice in the encode, not a decoder effect | DOCUMENTED (ISEL, Sega §8.4.5 p.376); fold INFERRED |
 | 0:25 to 0:30 | 2a size: closet, RT 0.2 s | reverb preset 1; send ramped in and out | ESTIMATE |
 | 0:30 to 0:31 | Dark 1 s | preset swap in this gap | script |
 | 0:31 to 0:37 | 2b size: corridor, RT 0.5 s, side flutter | reverb preset 2, with a flutter on the tail. The flutter's DSP cost is not in the estimate | ESTIMATE; flutter cost OPEN |
@@ -239,16 +239,16 @@ Gouache's pick, provisional until the owner says yes. 90 seconds exactly, with t
 
 Tails are gated with an about 80 ms fade at each slot end (the reverb send ramps to 0). Screen cues follow the script clock, not the live encoder.
 
-**Timing checks (INFERRED; the totals check out).** The sections run 0:00 to 0:25 for the dry and tone part (silences included), 0:25 to 0:45 for size (with two 1 s dark gaps), 0:45 to 1:08 for material (three 1 s gaps), and 1:08 to 1:30 for occlusion and turn. Every boundary matches the script's clock. The totals sum to 90 s.
+**Timing checks (INFERRED; the totals check out).** The sections run 0:00 to 0:25 for the dry and hop part (silences included), 0:25 to 0:45 for size (with two 1 s dark gaps), 0:45 to 1:08 for material (three 1 s gaps), and 1:08 to 1:30 for occlusion and turn. Every boundary matches the script's clock. The totals sum to 90 s.
 
 | Need | Amount | Label |
 |---|---|---|
-| Simultaneous voices | about 3 to 4: one knock voice at a time (two per slot, or a knock with its tail), one tone voice for 1b and 1c, one door knock for 4a and 4b | ESTIMATE |
+| Simultaneous voices | about 3 to 4: one knock voice at a time (1a, the 1b hops, the size and material knocks), two voices at a time in 1c (one on the Ls bus, one on the Cs or Rs bus), one door knock for 4a and 4b. No tone voice | ESTIMATE |
 | Reverb presets | 4 rooms: closet (RT 0.2 s), corridor (0.5 s, side flutter), hall (2.5 s, 40 ms predelay), mid room (RT about 1 s, the material beat). One active at a time; dry is send at 0 | DOCUMENTED (RT values from the script) |
 | Material sets | 4 (carpet, wood, tile, metal): HF damping and a ring change, written in the 1 s dark gaps. The ring change is not defined in the script | ESTIMATE; ring change UNDEFINED |
 | DSP steps, option A | 36 to 46 of 128 with the mono tail (encode included); 61 to 73 with a stereo tail. The dry beat is encode and mix only | ESTIMATE (2x error) |
 | DSP steps, option B | 74 to 104 with the mono tail; 99 to 131 with a stereo tail, which does not fit at the top. Option B is not in the demo unless measured to fit | ESTIMATE (2x error) |
-| Sound RAM | knock and tone samples: a few KB. Presets share one live ring of 16 to 128 KB; the hall (2.5 s) needs the largest | ESTIMATE |
+| Sound RAM | knock samples: a few KB. Presets share one live ring of 16 to 128 KB; the hall (2.5 s) needs the largest | ESTIMATE |
 | Driver and register writes | Stock KOS driver; no custom ARM7 in the demo (decided by the lead from the Parity audit). Voice updates are SH-4 register writes, at most 8 in a row before a buffer check. Each read can stall the bus up to 16 µs. The 4 s door ramp is about 240 cutoff writes if written every tick at 60 Hz (ESTIMATE) | DOCUMENTED (Sega §4.2.2.1, §4.2.2.3) |
 | Sound RAM for the driver | Stock KOS driver: 192 KB image ([HALO] §1). Our own ARM7 driver (14,572 B, [KAT]) is not in the demo | DOCUMENTED |
 | SH-4 time for geometry | Angle, distance and gain per voice per frame on SH4ZAM or KOSMOS | not measured |
@@ -272,19 +272,19 @@ Tails are gated with an about 80 ms fade at each slot end (the reverb send ramps
 
 Every result is written as measured on a console, or stays NOT RUN.
 
-1. **Tone circle through a PLII decoder.** Each of the five speakers lights in turn with no hole at the back. Needs a decoder; none is in this repo (OPEN).
-2. **DSP identity test.** Reverb program with the encode bypassed, on a stereo output. Confirms that the program runs and the odd-step rule holds. Step time is not measured by anything we have; use an audible test first.
+1. **Knock at five positions through a PLII decoder.** A knock at C, L, R, Ls and Rs (the 1a positions, rear included) must come from its own speaker, with no hole at the back. Needs a decoder; none is in this repo (OPEN).
+2. **DSP identity test.** Reverb program with the encode bypassed, on a stereo output. Confirms that the program runs and the odd-step rule holds. Step time is not measured by anything we have; use a knock as the test signal first.
 3. **Sign-only (A) against the 90° network (B)**, back to back, on a PLII receiver. Listen for front leakage on rear content.
 4. **Pan ramp test.** Turn the listener at camera speed, with steps and with ramps. Listen for zipper.
 5. **Occlusion test.** Door closed against open, using only the voice filter and TL. KOS `aica_play` sets the low-pass off (lpoff=1), so the test must rewrite register 0x28 after the voice starts (Parity audit of the KOS driver; not re-read here).
-6. **Sample lock (T0, Q64).** A P and an N voice from one KYONEX write, same level, at centre: a locked pair cancels to silence. KOS sync-play is one write per channel, which does not prove sample lock. Lt and Rt pairs need this proof.
+6. **Sample lock (T0, Q64).** Being reworked by Senior around the knock; no result is claimed until that version lands. KOS sync-play is one write per channel, which does not prove sample lock. Lt and Rt pairs need this proof.
 7. **Ring base (T1, Q60).** An impulse in the ring, read back at both candidate bases (1K and 4K words). The Sega document disagrees with itself on this (D3).
-8. **Receiver modes (T2).** Dry circle on the owner's receiver, sign-only against a baked 90° rear, in each mode. Record the mode.
+8. **Receiver modes (T2).** The 1c arc on the owner's receiver, sign-only against a baked 90° rear, in each mode. Record the mode.
 9. **Door tail (4a).** Direct send muted, tail on, low-pass on the voice. Listen: is the tail low-passed? If not, the filter sits after the DSP send, and the door needs another route.
-10. **Fold (1c).** Tone from C to rear. Listen for the side fold midway. Check the path against the encode weights, not against the decoder.
-11. **Slide and turn stepping (1b, 4b, 4d).** DIPAN steps are 3 dB each. Listen for steps in the glide, the door slide and the 180° turn, with the ramp written in 1 step per tick and in finer steps through TL.
+10. **Fold (1c).** The 1c knock arc, C to L to S. Listen for the side fold midway. Check the path against the encode weights, not against the decoder.
+11. **Slide and turn stepping (1b, 4b, 4d).** DIPAN steps are 3 dB each. Listen for steps in the 1b hops, the door slide and the 180° turn, with the ramp written in 1 step per tick and in finer steps through TL.
 
-12. **TL span (T3; D4 and D5).** Measure the level at TL 0x08, 0x10, 0x20 and 0x80 on the console. This decides 6 dB or 3 dB per 0x10, and the envelope depth. At the working value, −15 dB is about 0x28.
+12. **TL span (T3; D4 and D5).** Measure the level of a captured knock at TL 0x08, 0x10, 0x20 and 0x80 on the console. This decides 6 dB or 3 dB per 0x10, and the envelope depth. At the working value, −15 dB is about 0x28.
 13. **ARM7 clock (T4).** Decide 22.5792 MHz against 45.158 MHz: time a loop of known instruction count against the SH-4 timer, the method of [KAT] KAT-002 and KAT-006. The 45 MHz figure has no primary source.
 14. **Muted DSP (T5; Q59).** Set MRWINH bit 0 at 0x2880 (effects processor, [CORLETT]) and IMXL = 0 on every send. Check whether the DSP still computes from a preloaded tail. The Sega document says the ARM cannot write MRWINH (D6), so set it from the SH-4.
 15. **DSP path latency (T6).** Impulse through the DSP send, EFREG and output, counted in samples. NULLDC3's notes say the MIXS read is one sample late (a console claim, not re-run), so the rear lags the front by at least one sample. The baked rear encode takes that shift in.

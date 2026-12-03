@@ -83,7 +83,7 @@ The reverb delay lines also take sound RAM. That RAM is 2 MB in total, and the s
 
 ## 4. Testing it
 
-- **First test:** on a console through a PLII receiver, a test tone circling the listener. Each of the five speakers should light in turn, with no hole at the back. That test proves the encode before any game uses it.
+- **First test:** on a console through a PLII receiver, a knock at each of the five positions (C, L, R, Ls, Rs). No tone and no sweep: the owner has banned them. Each position should come from its own speaker, with no hole at the back. That test proves the encode before any game uses it.
 - **Then:** the sign-only and full encodes back to back, listening for front leakage on rear sounds.
 - **Then:** occlusion and reverb on and off, with the voice count and the DSP step count read off a HUD, the same way KATAM4RI shows its mixer counters.
 

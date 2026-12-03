@@ -6,6 +6,7 @@
   python tools/sampletool.py negate  in.adpcm out.adpcm         XOR 0x88 on every byte: the negated signal
   python tools/sampletool.py hilbert in.wav OUT_PREFIX          writes OUT_PREFIX_S.wav, _HP.wav (+H(S)), _HN.wav (-H(S))
   python tools/sampletool.py prep    in.wav out.wav RATE START LEN [PEAK_DB]   any 16-bit WAV: mono mix, cut LEN s from START s, 100 ms fade-out, resample, peak PEAK_DB (default -18)
+  python tools/sampletool.py cut     in.wav out.wav RATE START LEN   LIBRARY audio: trim, mono mix and resample only, NO gain, NO fade; prints every level change in dB
   python tools/sampletool.py gen tone  out.wav RATE FREQ CYCLES [PEAK_DB]        sine loop, whole cycles from phase 0 (default peak -20)
   python tools/sampletool.py gen knock out.wav RATE [PEAK_DB]                    synthetic dry wood knock, 4 damped modes 310-790 Hz, 2 ms attack, 0.3 s (default peak -18)
   python tools/sampletool.py gen noise out.wav RATE LEN LO HI [PEAK_DB]          band-limited pink-ish noise, exactly periodic so it loops (default peak -20)
@@ -120,6 +121,26 @@ def prep(src, dst, rate, start, length, peak_db=-18.0):
     write_wav(dst, x, rate)
     print("%s: %d samples, %d Hz, %.3f s, first sample %d, peak %.1f dBFS, RMS %.1f dBFS" % ((dst, len(x), rate, len(x) / rate, x[0]) + level(x)))
 
+def cut(src, dst, rate, start, length):
+    """Library audio keeps its sample values: trim, mono-fold and (only if the rate differs) resample. No gain, no normalise, no fade."""
+    with wave.open(src, "rb") as w:
+        raw = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, w.getnchannels())
+    x, r = read_wav_mix(src)
+    a = int(round(start * r))
+    n = int(round(length * r))
+    seg_ch = raw[a:a + n]
+    seg = x[a:a + n]
+    y = seg if rate == r else resample(seg, r, rate)
+    out = to_int16(y)
+    pk0, rms0 = level(raw)
+    pk1, rms1 = level(seg_ch)
+    pk2, rms2 = level(out)
+    print("source file (all channels, whole file): peak %.2f dBFS, RMS %.2f dBFS, %d ch, %d Hz" % (pk0, rms0, raw.shape[1], r))
+    print("source segment %.3f s from %.3f s, channels as stored: peak %.2f dBFS, RMS %.2f dBFS" % (length, start, pk1, rms1))
+    print("output %s: %d smp, %d Hz mono, peak %.2f dBFS, RMS %.2f dBFS, first sample %d, last sample %d" % (dst, len(out), rate, pk2, rms2, out[0], out[-1]))
+    print("level change segment -> output: peak %+.2f dB, RMS %+.2f dB (mono fold of %s%s)" % (pk2 - pk1, rms2 - rms1, "identical channels" if raw.shape[1] == 1 or np.array_equal(raw[:, 0], raw[:, -1]) else "DIFFERENT channels", ", resampled" if rate != r else ""))
+    write_wav(dst, out, rate)
+
 def gen_tone(dst, rate, freq, cycles, peak_db=-20.0):
     n = int(round(cycles * rate / freq))
     x = to_int16(scale_to_peak(np.sin(2 * np.pi * freq * np.arange(n) / rate), peak_db))
@@ -226,6 +247,8 @@ def main(argv):
         open(argv[3], "wb").write(adpcm_negate(open(argv[2], "rb").read()))
     elif len(argv) in (7, 8) and argv[1] == "prep":
         prep(argv[2], argv[3], int(argv[4]), float(argv[5]), float(argv[6]), *map(float, argv[7:]))
+    elif len(argv) == 7 and argv[1] == "cut":
+        cut(argv[2], argv[3], int(argv[4]), float(argv[5]), float(argv[6]))
     elif len(argv) in (7, 8) and argv[1:3] == ["gen", "tone"]:
         gen_tone(argv[3], int(argv[4]), float(argv[5]), float(argv[6]), *map(float, argv[7:]))
     elif len(argv) in (5, 6) and argv[1:3] == ["gen", "knock"]:
