@@ -15,7 +15,6 @@ Every session updates its row in the same change that lands, changes, finds or c
 | F-AUD-T4 | T4 ARM7 clock (Q30): time a known loop against Timer A; 22.5792 MHz is an ASSUMPTION, 45.158 MHz the alternative | OPEN | 2026-12-03 | none yet | NOT RUN: console needed |
 | F-AUD-T5 | T5 muted DSP (Q59): IMXL 0 plus MRWINH bit 0, check output and sound RAM writes | OPEN | 2026-12-03 | none yet | NOT RUN: console needed |
 | F-AUD-T6 | T6 DSP path latency (emulator claims 1 sample via MIXS); needed for front/rear alignment | OPEN | 2026-12-03 | none yet | NOT RUN: console needed |
-
 | F-AUD-ARM7ASM | ARM7fold ASM routines: a missing maths function that can be faster than the library gets an a7f_ ARM7 assembly routine in the ARM7fold repo (as SH4ZAM and KOSMOS do), host-tested against a reference, cost measured on console (T4 clock first). Backlog: 1-D table lerp, sin/cos table. Demo itself uses the stock KOS ARM7 driver, so no consumer yet | OPEN | 2026-12-03 | third_party/ARM7fold (owner repo, not this one) | NOT RUN: needs T4 ARM7 clock and a console timing run |
 
 Cost line per row where it matters: RAM KB, VRAM KB, AICA KB, ms per frame. Departures from the original: one row each, DEPARTURE + the reason (see docs/DEPARTURES.md).
