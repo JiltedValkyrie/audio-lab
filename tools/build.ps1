@@ -20,6 +20,7 @@ $cmd = "export PATH=/mingw64/bin:$cc/bin:`$PATH; export KOS_CC_BASE=$cc; source 
 & $sh -lc $cmd *>> $log
 if ($LASTEXITCODE) { throw "make failed, see build\build.log" }
 $stage = Join-Path $root "build\disc"
+New-Item -ItemType Directory -Force $stage | Out-Null   # -SkipAssets leaves no staging folder; T0 needs no files on the disc
 $dcout = $cfg["DC_OUT"]; New-Item -ItemType Directory -Force $dcout | Out-Null
 if (-not $Out) { $Out = Join-Path $dcout "dc-$name-test.cdi" }
 & $cfg["MKDCDISC"] -e (Join-Path $root "build\$name.elf") -D $stage -o $Out -n $cfg["DC_TITLE"] -s $cfg["DC_VOLUME_ID"] --allow-overwrite *>> $log
