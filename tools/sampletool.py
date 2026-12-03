@@ -8,13 +8,14 @@
   python tools/sampletool.py prep    in.wav out.wav RATE START LEN [PEAK_DB]   any 16-bit WAV: mono mix, cut LEN s from START s, 100 ms fade-out, resample, peak PEAK_DB (default -18)
   python tools/sampletool.py cut     in.wav out.wav RATE START LEN   LIBRARY audio: trim, mono mix and resample only, NO gain, NO fade; prints every level change in dB
   python tools/sampletool.py gen tone  out.wav RATE FREQ CYCLES [PEAK_DB]        sine loop, whole cycles from phase 0 (default peak -20)
-  python tools/sampletool.py gen knock out.wav RATE [PEAK_DB]                    synthetic dry wood knock, 4 damped modes 310-790 Hz, 2 ms attack, 0.3 s (default peak -18)
+  python tools/sampletool.py gen knock out.wav RATE [PEAK_DB [SHAPE]]                  synthetic dry wood knock, damped modes, 2 ms attack, 0.3 s (default peak -18; SHAPE 1 = E, 2 = E2 longer body 210-720 Hz)
+  python tools/sampletool.py gen door  out.wav RATE [PEAK_DB [SWELL]]           synthetic soft door: low latch thunk; SWELL 1 (default) adds a quiet low air swell, 0.6 s; SWELL 0 = thunk only, 0.3 s
   python tools/sampletool.py gen noise out.wav RATE LEN LO HI [PEAK_DB]          band-limited pink-ish noise, exactly periodic so it loops (default peak -20)
   python tools/sampletool.py pack    in.wav OUT_PREFIX [loop]     S, +H, -H, -S as WAV and raw PCM16, S/+H/-H also ADPCM (-H ADPCM = XOR 0x88 of +H); prints bytes, KB, peak, RMS
   python tools/sampletool.py selftest                           tone test, prints the numbers, no files written
 
 Needs numpy only. The ADPCM is the Yamaha AICA scheme as the FFmpeg adpcm_aica decoder and MAME model it (start predictor 0, step 127,
-step clipped to 127..24576). It is checked against that software model. NOT checked against the console: no console run yet.
+step clipped to 127..24576). It is checked against that software model; hardware decode is OPEN.
 A loop must hold a whole number of cycles for the Hilbert file to loop without a seam (the FFT shift is circular).
 """
 import sys, wave
@@ -150,14 +151,34 @@ def gen_tone(dst, rate, freq, cycles, peak_db=-20.0):
 # Hand-written: no library equivalent (a fixed modal wood knock, ours, no licence question).
 KNOCK_MODES = ((310.0, 1.0, 0.060), (480.0, 0.8, 0.050), (640.0, 0.6, 0.040), (790.0, 0.4, 0.030))   # Hz, amplitude, T60 in s
 
-def gen_knock(dst, rate, peak_db=-18.0, length=0.3):
+# Shape 2 follows the measured profile of the knock pass/fail list: body 150-600 Hz, -60 dB inside 150 ms, mono, nothing above 1 kHz.
+KNOCK_MODES2 = ((210.0, 0.6, 0.120), (330.0, 1.0, 0.100), (470.0, 0.8, 0.080), (720.0, 0.5, 0.060))
+
+def gen_knock(dst, rate, peak_db=-18.0, shape=1, length=0.3):
     n = int(round(length * rate))
     t = np.arange(n) / rate
-    x = sum(a * np.exp(-6.908 * t / t60) * np.sin(2 * np.pi * f * t) for f, a, t60 in KNOCK_MODES)
+    x = sum(a * np.exp(-6.908 * t / t60) * np.sin(2 * np.pi * f * t) for f, a, t60 in (KNOCK_MODES2 if shape == 2 else KNOCK_MODES))
     na = int(round(0.002 * rate))
     x[:na] *= np.hanning(2 * na)[:na]                  # 2 ms raised-cosine attack, starts at zero
     nf = int(0.1 * rate)
     x[-nf:] *= np.hanning(2 * nf)[nf:]                 # 100 ms fade-out (the modes are already at -200 dB by then)
+    x = to_int16(scale_to_peak(x, peak_db))
+    write_wav(dst, x, rate)
+    print("%s: %d samples, %d Hz, %.3f s, first sample %d, peak %.1f dBFS, RMS %.1f dBFS" % ((dst, n, rate, n / rate, x[0]) + level(x)))
+
+# Hand-written: no library equivalent. Soft door: a low latch thunk (two damped modes), then a quiet low swing of air (noise under 600 Hz, smooth swell, -20 dB).
+def gen_door(dst, rate, peak_db=-18.0, swell=1):
+    n = int(round((0.6 if swell else 0.3) * rate))
+    t = np.arange(n) / rate
+    thunk = sum(a * np.exp(-6.908 * t / t60) * np.sin(2 * np.pi * f * t) for f, a, t60 in ((140.0, 1.0, 0.070), (230.0, 0.7, 0.050)))
+    na = int(round(0.004 * rate))
+    thunk[:na] *= np.hanning(2 * na)[:na]
+    fr = np.fft.rfftfreq(n, 1 / rate)
+    air = np.fft.irfft(np.where((fr > 60) & (fr < 600), 1.0, 0.0) * np.exp(2j * np.pi * np.random.default_rng(2).random(len(fr))), n)
+    air *= 0.1 * np.abs(thunk).max() / np.abs(air).max() * np.sin(np.pi * np.clip((t - 0.04) / 0.5, 0, 1)) ** 2
+    x = thunk + air if swell else thunk
+    nf = int(0.1 * rate)
+    x[-nf:] *= np.hanning(2 * nf)[nf:]
     x = to_int16(scale_to_peak(x, peak_db))
     write_wav(dst, x, rate)
     print("%s: %d samples, %d Hz, %.3f s, first sample %d, peak %.1f dBFS, RMS %.1f dBFS" % ((dst, n, rate, n / rate, x[0]) + level(x)))
@@ -251,8 +272,10 @@ def main(argv):
         cut(argv[2], argv[3], int(argv[4]), float(argv[5]), float(argv[6]))
     elif len(argv) in (7, 8) and argv[1:3] == ["gen", "tone"]:
         gen_tone(argv[3], int(argv[4]), float(argv[5]), float(argv[6]), *map(float, argv[7:]))
-    elif len(argv) in (5, 6) and argv[1:3] == ["gen", "knock"]:
-        gen_knock(argv[3], int(argv[4]), *map(float, argv[5:]))
+    elif len(argv) in (5, 6, 7) and argv[1:3] == ["gen", "knock"]:
+        gen_knock(argv[3], int(argv[4]), *(float(a) for a in argv[5:6]), *(int(a) for a in argv[6:7]))
+    elif len(argv) in (5, 6, 7) and argv[1:3] == ["gen", "door"]:
+        gen_door(argv[3], int(argv[4]), *(float(a) for a in argv[5:6]), *(int(a) for a in argv[6:7]))
     elif len(argv) in (8, 9) and argv[1:3] == ["gen", "noise"]:
         gen_noise(argv[3], int(argv[4]), float(argv[5]), float(argv[6]), float(argv[7]), *map(float, argv[8:]))
     elif len(argv) in (4, 5) and argv[1] == "pack":

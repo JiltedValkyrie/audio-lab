@@ -1,0 +1,36 @@
+# Audio wiki
+
+> Facts, estimates and open questions for the Dreamcast sound chip (AICA, with its DSP and ARM7) and a Pro Logic II room-effects plan. Every number carries a status tag (MEASURED, FACT, REPORTED, OBSERVED, ESTIMATE, DISPUTED, OPEN); an emulator result is REPORTED, never evidence.
+
+## Start
+
+- [What it is](start-here/what-it-is.md): the chip, the plan and what this wiki covers
+- [Where to start](start-here/where-to-start.md): the reading order and how to add a fact
+- [README](README.md): how to read a page, the legend, the tree
+
+## Hardware ledger
+
+- [AICA ledger](hardware/ledger-aica.md): one row per fact, with stable IDs AICA-001 to AICA-111. Clocks, sound RAM, DSP buffers and steps, pan and level, filter, Pro Logic II, budgets, ARM7.
+
+## Methods
+
+- [Host test first](methods/host-test-first.md): what a host check shows and does not show
+- [The maths rule](methods/maths-rule.md): SH4ZAM, KOSMOS Maths and ARM7fold, and when hand-written maths is allowed
+- [DSP probe safety](methods/dsp-probe-safety.md): the conditions a DSP probe must meet
+- [Address offsets](methods/address-offsets.md): store offsets only
+- [Benchmarking](methods/benchmarking.md): one line a number; never mix MEASURED and ESTIMATE
+
+## Research
+
+- [The Pro Logic II plan](research/prologic2-plan.md): encode, budgets, presets, rear levels, risks
+- [The Knock](research/the-knock.md): the 90-second room demo script, beat by beat
+- [Decoder and listening paths](research/decoder-options.md): what the listening paths can show
+
+## Errata
+
+- [Errata](errata/README.md): where sources disagree, and the rule we follow
+
+## Open questions
+
+- [Open questions](open-questions.md): every open item with the test that would settle it
+- [Maturity](status/maturity.md): each part's label and what would move it up

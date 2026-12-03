@@ -1,12 +1,12 @@
 # Pro Logic II and EAX-style room audio on the Dreamcast AICA: plan
 
-**Status: PLAN. NOT RUN.** Nothing here has run on a Dreamcast or been heard through a Pro Logic II decoder. This extends `docs/aica-spatial-audio-plii.md`, which it supersedes for the numbers. It is written for the audio lead and the team; the demo for it is on branch `feature/plii-room-demo`.
+**Status:** see [wiki/status/maturity.md](../wiki/status/maturity.md). This extends `docs/aica-spatial-audio-plii.md`, which it supersedes for the numbers. It is written for the team; the demo for it is on branch `feature/plii-room-demo`.
 
 ## Labels
 
 Every claim carries one label:
 
-- **VERIFIED**: ran on a console or emulator, with the evidence named (a ledger row or a log).
+- **MEASURED** (the wiki's legend): run on real hardware, with the evidence named (a ledger row or a log).
 - **DOCUMENTED**: stated in a named source (a Sega document section, or a project file at a commit).
 - **INFERRED**: our reasoning from documented facts. The reasoning is given.
 - **ESTIMATE**: a number from a model. The assumption is named.
@@ -99,7 +99,7 @@ The patent is a passive encoder description. It is not a Dolby licence, and it i
 
 **Why four chains, not two.** The surround must sit exactly 90° from the front inside each output. Both paths pass through an all-pass chain, so the difference is the phase fit (INFERRED). The front chains change front phase by a fixed all-pass amount; this is inaudible in theory and must be tested.
 
-**Phase fit (ESTIMATE, our own calculation, not run on hardware).** Two chains of first-order all-pass sections, fitted so their phase difference is 90°. Two bands: 100 Hz to 7 kHz is the Dolby Surround encoder band (the original Pro Logic limit); 100 Hz to 15 kHz is our assumed PLII band. The PLII spec ties its upper limit to sample rate, and 15 kHz is our choice, not a Dolby figure. Sample rate 44.1 kHz for both.
+**Phase fit (ESTIMATE, our own calculation; see wiki AICA-077).** Two chains of first-order all-pass sections, fitted so their phase difference is 90°. Two bands: 100 Hz to 7 kHz is the Dolby Surround encoder band (the original Pro Logic limit); 100 Hz to 15 kHz is our assumed PLII band. The PLII spec ties its upper limit to sample rate, and 15 kHz is our choice, not a Dolby figure. Sample rate 44.1 kHz for both.
 
 | Band | Sections per chain | Worst error, ideal arithmetic |
 |---|---|---|
@@ -142,13 +142,13 @@ The constants are generated on the host and baked into the DSP program. No maths
 | Loop rate | 471,606 iterations per second, a 3-instruction loop with a store | MEASURED (count); 1.41 M instr/s DERIVED | [KAT] LEDGER KAT-001, KAT-002 |
 | Clock for the rate | 22.5792 MHz assumed; wait states (Q28) open | assumed | [KAT] THESIS P1 |
 | Per-voice update | 64 voices x about 20 instructions = about 0.9 ms per tick | ESTIMATE (20 instructions assumed) | this plan |
-| ARM7fold maths, per call | mul 11 instr; dot3 42; div 141 fast (about 260 slow); sqrt 157 | DERIVED from source counts; not run | [A7F] src/a7f_arm7.S |
+| ARM7fold maths, per call | mul 11 instr; dot3 42; div 141 fast (about 260 slow); sqrt 157 | DERIVED from source counts; see wiki AICA-105 | [A7F] src/a7f_arm7.S |
 | Time per call at the loop rate | mul about 8 µs; dot3 about 30; div about 100 to 184; sqrt about 111 | ESTIMATE | this plan, from the counts above |
 | Per-sample encode on ARM7 | About 420 instructions per output sample; budget is 32. About 13 times over | ESTIMATE | this plan |
 
 Rules that follow: no divide or square root per voice per tick on the ARM7; use tables. The ARM7 does no per-sample work.
 
-**Rate caveat.** 1.41 M instructions per second is a store-heavy loop with sound-RAM waits inside it. ALU-only code may run faster. Wait states (Q28) and MUL cost (Q29) are open. Any ARM7 budget here is conservative until measured on a console.
+**Rate caveat.** 1.41 M instructions per second is a store-heavy loop with sound-RAM waits inside it. ALU-only code may run faster. Wait states (Q28) and MUL cost (Q29) are open. Any ARM7 budget here is conservative until measured on real hardware (wiki AICA-008).
 
 **Physics on the ARM7 is a different cost class.** The ARM7 ran the ball-pit physics at about 70 to 95 times the SH-4's cost per contact [KAT] KAT-016, KAT-023 (rough). Do not use the ARM7 for per-frame geometry.
 
@@ -192,7 +192,7 @@ Parity's per-element count (comb about 4 MAC, all-pass about 2 to 3, damping 1) 
 
 Mono tail first, as the Knock needs only the rear bloom. A stereo tail comes only if a test asks for it. Option B fits only with the mono tail, and only on the estimate, not at 2x.
 
-Two open counts in the mono block, both from Senior: a comb may take 5 steps, not 4, if its read cannot ride the previous comb's MAC step (+4, mono 40); and the predelay input write needs its own memory slot, adding 1 or 2 steps. Both stay inside the 36 to 46 range. Only a DSP opcode table or a console DSP run can settle the schedule. Test T6 and the console DSP run decide it, not the arithmetic.
+Two open counts in the mono block, both from Senior: a comb may take 5 steps, not 4, if its read cannot ride the previous comb's MAC step (+4, mono 40); and the predelay input write needs its own memory slot, adding 1 or 2 steps. Both stay inside the 36 to 46 range. Only a DSP opcode table or a probe on real hardware can settle the schedule (wiki AICA-090 and [DSP probe safety](../wiki/methods/dsp-probe-safety.md)). Test T6 decides the latency side, not the arithmetic.
 
 **Odd-step rule.** All DSP sound-RAM accesses in this plan go on odd steps. That is safe under the documented rule (D2) and under the console-tested NULLDC3 model, which also puts channel fetches on even steps (INFERRED from the core header). All-pass states and filter states live in TEMP, not sound RAM, so they need no odd-step slot (INFERRED from the TEMP definition).
 
@@ -270,11 +270,11 @@ Tails are gated with an about 80 ms fade at each slot end (the reverb send ramps
 
 ## 7. Test plan
 
-Every result is written as measured on a console, or stays NOT RUN.
+Every result is recorded in the wiki ledger with its status tag.
 
 1. **Knock at five positions through a PLII decoder.** A knock at C, L, R, Ls and Rs (the 1a positions, rear included) must come from its own speaker, with no hole at the back. Needs a verified PLII decoder (section 11). The Dolby Atmos listening path is not one until test 16 says otherwise.
-2. **DSP identity test.** Reverb program with the encode bypassed, on a stereo output. Confirms that the program runs and the odd-step rule holds. Step time is not measured by anything we have; use a knock as the test signal first.
-3. **Sign-only (A) against the 90° network (B)**, back to back, on a PLII receiver. Listen for front leakage on rear content.
+2. **DSP identity test.** Reverb program with the encode bypassed, on a stereo output. Confirms that the program runs and the odd-step rule holds. Step time is not measured by anything we have; use a knock as the test signal first. This test is plain stereo, so it needs no decoder; the Dolby Atmos path is not required for it.
+3. **Sign-only (A) against the 90° network (B)**, back to back, on a verified PLII decoder (not the Dolby Atmos path, test 16). Listen for front leakage on rear content.
 4. **Pan ramp test.** Turn the listener at camera speed, with steps and with ramps. Listen for zipper.
 5. **Occlusion test.** Door closed against open, using only the voice filter and TL. KOS `aica_play` sets the low-pass off (lpoff=1), so the test must rewrite register 0x28 after the voice starts (Parity audit of the KOS driver; not re-read here).
 6. **Sample lock (T0, Q64).** Being reworked by Senior around the knock; no result is claimed until that version lands. KOS sync-play is one write per channel, which does not prove sample lock. Lt and Rt pairs need this proof.
@@ -312,7 +312,7 @@ The owner's policy: SH4ZAM covers regular SH-4 maths. KOSMOS Maths covers SH-4 m
 
 **Gaps, each to go into ARM7fold (not written inline):**
 
-1. **`a7f_lut1d_lerp`**: 1-D table lookup with linear interpolation, Q16.16. Needed for pan law, distance, air and filter codes. Estimate about 20 to 25 ARM7 instructions per lookup, about 15 to 18 µs (ESTIMATE). Benchmark on a console before it is used in the demo.
+1. **`a7f_lut1d_lerp`**: 1-D table lookup with linear interpolation, Q16.16. Needed for pan law, distance, air and filter codes. Estimate about 20 to 25 ARM7 instructions per lookup, about 15 to 18 µs (ESTIMATE). Benchmark on real hardware before it is used in the demo ([benchmarking](../wiki/methods/benchmarking.md)).
 2. **`a7f_sincos_tab`**: only needed if the ARM7 must compute azimuth. Avoided by design. Estimate about 40 instructions (ESTIMATE).
 3. **Vector add and scale**: trivial; compose from existing calls.
 
@@ -322,7 +322,7 @@ The owner's policy: SH4ZAM covers regular SH-4 maths. KOSMOS Maths covers SH-4 m
 
 ## 9. Risks
 
-1. **Steering.** Neither the sign-only encode nor the 90° network has been checked against a Pro Logic II decoder. Option B may cost 40 to 60 DSP steps for nothing if A steers fine, or A may not steer at all. No decoder is in the repo.
+1. **Steering.** Neither the sign-only encode nor the 90° network has been checked against a Pro Logic II decoder. Option B may cost 40 to 60 DSP steps for nothing if A steers fine, or A may not steer at all. No verified decoder is in the repo, and the Dolby Atmos listening path is not verified as one.
 2. **Unrun DSP and conflicting sources.** Nothing has run on the DSP in KATAM4RI. The odd-step rule (D2), ring base (D3), TL weights (D4), the ARM clock (D10) and muted-DSP behaviour (Q59) are all open (tests T3 to T6, section 7). The step estimates could be off by about two times (Senior's 2x).
 3. **Real-time cost on the console.** ARM7 speed (Q28, Q29) is open. SH-4 writes can stall (about 16 µs), with a limit of 8 consecutive writes. Pan is 3 dB per DIPAN step ([CORLETT]), so a turn is stepped unless the pan-ramp test in section 7 shows the steps are inaudible. The sample-lock proof (Q64) is also open for any Lt and Rt pair.
 4. **Licence.** No Dolby PLII encoder licence terms were found, and Dolby's licensing page returned 404. A matrix that is compatible with PLII may need a licence, and patent status was not checked. A team demo and a shipped game are different cases. The owner decides which applies before any PLII output leaves the team.
@@ -347,15 +347,16 @@ Also open, on sourcing: the ARM7 clock conflicts are in section 2 (D10). The [AI
 - Preset switch time and MPRO load time on the console: unmeasured.
 - Senior's DSP block counts rest on 1 MAC per step, memory ops on odd steps, and a fixed 128-step schedule. No opcode table was found, so the counts carry 2x error.
 - The MIXS one-sample read latency (NULLDC3 notes; a console claim, not re-run): test T6.
+- What Dolby Access / Dolby Atmos for Windows does with plain stereo, Lt/Rt matrix input, and capture-device input: NOT FOUND. The Dolby pages the fetch agent tried returned HTTP 500, a 404, or no article body. The only secondary text (Engadget, not fetched in full) says Dolby Atmos for Headphones renders a two-channel signal binaurally. A search snippet from Wikipedia's older Dolby Headphone entry (not opened) says that product accepts Pro Logic II encoded input. Whether it is related to Dolby Access is NOT FOUND. Test 16 is the check.
 - Max Payne's positional audio as heard in play: only press and user reports were found, and none is a measurement (section 5).
 - Which ARM7 driver the demo uses: our 14.5 KB driver or the KOS driver image.
 
 ## 11. Open questions for the lead
 
-- The Knock (Gouache's pick, section 6) is provisional until the owner says yes. Which receiver does the owner have, and which surround modes does it offer? The rear test in section 6 depends on it.
+- The Knock (Gouache's pick, section 6) is provisional until the owner says yes. The owner has no surround receiver for this test (lead, from the owner). Which verified PLII decoder the test uses decides the rear result in section 6.
 - Answered by Gouache (via the lead): the 90 s timeline in section 6, with the beats and times fixed.
 - For the team: the 250 Hz and 16 kHz values are design values, and the filter register to Hz mapping is unsourced (calibrate on the console).
 - For the team: the TL code for −15 dB (D4 bit-weight conflict; at the working value about 0x28; test T3). Whether the channel low-pass acts before the DSP send, so the door's tail is filtered (UNVERIFIED; the Corlett wording does not say). The DSP cost of the side flutter. The ring change per material (not defined in the script). The predelay in the ring (1,764 samples). The S level for 1a (owner calibrates).
-- For the owner (via the lead): the receiver model and its surround modes, and the licence decision (demo or release).
+- For the owner (via the lead): a verified PLII decoder for the test (the owner has no surround receiver), and the licence decision (demo or release). The decoder options, with no recommendation: a PLII receiver or AV processor fed from the Dreamcast's analog outputs; licensed software decoders (Neyrinck's SoundCode LtRt Tools, which contains a Dolby-licensed Pro Logic IIx decoder and runs as an AAX plugin in Pro Tools, IIx rather than II; Minnetonka SurCode, which decodes Pro Logic II but whose Windows standalone is discontinued); a foobar2000 plugin (foo_dsp_fsurround, decodes Pro Logic I and II; licence and source not checked). Check the licence of each before use.
 - One shared reverb program with presets, or one program per room type?
 - Answered (lead, from the Parity audit and accepted): the demo runs the stock KOS driver with direct register writes from the SH-4. No custom ARM7 in the demo. The SH-4 side needs a DSP loader, which KOS does not have; we write it (a gap, tracker row F-AUD-REGLAYER).

@@ -1,6 +1,6 @@
 # Spatial audio on the AICA: Pro Logic II 5.0 and EAX-style effects
 
-**Status: design note. NOT RUN.** Nothing on this page has run on a Dreamcast or been heard through a Pro Logic II decoder. Check every register and DSP figure against the Sega architecture document (sections cited in `docs/prologic2-eax-plan.md`) before building on it.
+**Status:** see [wiki/status/maturity.md](../wiki/status/maturity.md). Check every register and DSP figure against the Sega architecture document (sections cited in `docs/prologic2-eax-plan.md`) before building on it.
 
 **For:** a 3D game on the Dreamcast (for example a third-person shooter port like Max Payne) that wants positional sound, room effects and surround from a home receiver.
 
@@ -83,8 +83,8 @@ The reverb delay lines also take sound RAM. That RAM is 2 MB in total, and the s
 
 ## 4. Testing it
 
-- **First test:** on a console through a PLII receiver, a knock at each of the five positions (C, L, R, Ls, Rs). No tone and no sweep: the owner has banned them. Each position should come from its own speaker, with no hole at the back. That test proves the encode before any game uses it.
+- **First test:** through a verified PLII decoder (see wiki/open-questions.md P1) (the Dolby Atmos listening path is not one; see `docs/prologic2-eax-plan.md`, test 16), a knock at each of the five positions (C, L, R, Ls, Rs). No tones and no sweeps. Each position should come from its own speaker, with no hole at the back. That test proves the encode before any game uses it.
 - **Then:** the sign-only and full encodes back to back, listening for front leakage on rear sounds.
 - **Then:** occlusion and reverb on and off, with the voice count and the DSP step count read off a HUD, the same way KATAM4RI shows its mixer counters.
 
-Every result goes in as measured on a console, or stays NOT RUN.
+Every result goes in the wiki ledger with its status tag.
