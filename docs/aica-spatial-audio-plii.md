@@ -1,8 +1,8 @@
-# Spatial audio on the AICA: Pro Logic II 5.0 and EAX-style effects
+# Spatial audio on the AICA: Pro Logic II 5.0 and room effects
 
 **Status:** see [wiki/status/maturity.md](../wiki/status/maturity.md). Check every register and DSP figure against the Sega architecture document (sections cited in `docs/prologic2-eax-plan.md`) before building on it.
 
-**For:** a 3D game on the Dreamcast (for example a third-person shooter port like Max Payne) that wants positional sound, room effects and surround from a home receiver.
+**For:** a 3D game on the Dreamcast (for example a third-person shooter port) that wants positional sound, room effects and surround from a home receiver.
 
 **Why the original isn't here:** the first write-up came from another Claude chat and wasn't saved anywhere searchable. This page is a fresh write-up of the same idea.
 
@@ -12,7 +12,7 @@ The Dreamcast only outputs stereo. Pro Logic II (PLII) is a *matrix* format, tho
 
 - **64 voices**, each with its own level and pan, for positioning.
 - **Effect sends** from each voice into the on-chip **DSP**, for the surround channels and for reverb.
-- **Per-voice filters and pitch**, for the occlusion and Doppler that EAX provided on PC.
+- **Per-voice filters and pitch**, for the occlusion and Doppler that 3D positional audio provided on PC.
 
 **What's lost:** there is no discrete **.1** (LFE) channel, because PLII has none. A receiver with its speakers set to "small" still sends the low end to the subwoofer through bass management, so the sub usually plays anyway, just without a dedicated effects track. (INFERRED: a receiver setting, not measured.)
 
@@ -61,11 +61,11 @@ Once per game frame, for each playing sound:
 - **Smoothing:** step the levels over a few audio frames so they don't click; the AICA's envelope can help here.
 - **Voice budget:** 64 voices is plenty for a shooter, but a gunfight with echoes uses them up fast. You need a priority and voice-stealing scheme. The KATAM4RI mixer's steal rules and its key-on hazards (in `wiki/hardware/aica-registers.md`) apply directly.
 
-## 3. EAX-style effects
+## 3. Room effects
 
-EAX on PC did four things. Here's the AICA equivalent of each:
+PC 3D audio did four things. Here's the AICA equivalent of each:
 
-| EAX feature | AICA way |
+| Feature | AICA way |
 |---|---|
 | Environmental reverb (room presets) | A DSP reverb (delay lines in sound RAM) fed by each voice's effect send; one program per room type, loaded when the player changes area |
 | Occlusion / obstruction (sound behind a wall) | Per-voice low-pass filter (the filter envelope's cutoff and Q) plus extra attenuation |

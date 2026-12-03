@@ -1,4 +1,4 @@
-# Pro Logic II and EAX-style room audio on the Dreamcast AICA: plan
+# Pro Logic II, 3D positional audio and room effects on the Dreamcast AICA: plan
 
 **Status:** see [wiki/status/maturity.md](../wiki/status/maturity.md). This extends `docs/aica-spatial-audio-plii.md`, which it supersedes for the numbers. It is written for the team; the demo for it is on branch `feature/plii-room-demo`.
 
@@ -152,9 +152,9 @@ Rules that follow: no divide or square root per voice per tick on the ARM7; use 
 
 **Physics on the ARM7 is a different cost class.** The ARM7 ran the ball-pit physics at about 70 to 95 times the SH-4's cost per contact [KAT] KAT-016, KAT-023 (rough). Do not use the ARM7 for per-frame geometry.
 
-## 5. Environment effects (EAX-style)
+## 5. Environment effects (room effects)
 
-| EAX feature | AICA mechanism | DSP steps / ARM7 cost | Label |
+| Feature | AICA mechanism | DSP steps / ARM7 cost | Label |
 |---|---|---|---|
 | Room reverb | DSP reverb: delay lines in sound RAM, fed from voice sends. 4 to 6 lines per room | mono tail 36 to 46 and stereo tail 61 to 73 DSP steps (ESTIMATE, Senior's block table below); delay lines sit in the one live ring of 16 to 128 KB (ring sizes DOCUMENTED, Sega §8.1.1.8) | DOCUMENTED path; costs ESTIMATE |
 | Room presets | Switch by rewriting COEF (128 x 13-bit) and MADRS (64 x 16-bit) while the MPRO program stays loaded. A full switch is 192 register writes; write only the changed slots when presets share most of them | MPRO is not reloaded on a preset switch (INFERRED). Its full load is 512 x 32-bit SH-4 stores (the NULLDC3 assembler writes a 2,048-byte image). Presets are not RAM-bound: the limits are DSP steps and the one live ring (16 to 128 KB) | DOCUMENTED register sizes ([CORLETT]); load size from [NULLDC3] and the audit; write time unmeasured |
@@ -200,15 +200,15 @@ Two open counts in the mono block, both from Senior: a comb may take 5 steps, no
 
 **EAX terms (what the sources define).** Decay time (time for the tail to fall 60 dB), HF decay ratio, early reflections and late reverb, diffusion and density are defined in Microsoft's I3DL2 reverb page and by the EAX and EFX documents. The EAX 1.0 and 2.0 parameter definitions and the EFX occlusion and obstruction definitions were NOT FOUND in a primary document: the Creative PDFs and the EFX guide body could not be read. Occlusion as a wall between listener and source is SECONDHAND (Wikipedia, EAX 2.0). Our plan uses per-voice filter and TL for occlusion, which does not depend on those definitions.
 
-**Max Payne: what the record shows (the brief asked for what was found, not assumed).**
+**the reference title: what the record shows (the brief asked for what was found, not assumed).**
 
-- Developer-documented EAX use in Max Payne (2001): NOT FOUND. No Remedy postmortem, talk or interview was found that mentions EAX, A3D, reverb or occlusion.
-- Community reports say the original used DirectSound3D and no EAX (ANECDOTAL). A Max Payne 2 publisher page tells players to disable EAX when sound problems occur (DOCUMENTED publisher support, for the sequel only).
-- Wikipedia's EAX table lists Max Payne with no support note and Max Payne 2 as supported through ALchemy (SECONDHAND).
+- Developer-documented EAX use in the reference title (2001): NOT FOUND. No Remedy postmortem, talk or interview was found that mentions EAX, A3D, reverb or occlusion.
+- Community reports say the original used DirectSound3D and no EAX (ANECDOTAL). A the sequel publisher page tells players to disable EAX when sound problems occur (DOCUMENTED publisher support, for the sequel only).
+- Wikipedia's EAX table lists the reference title with no support note and the sequel as supported through ALchemy (SECONDHAND).
 - Sound in play: press reviews do not describe environmental audio, and user reviews praise gunfire and bullet sounds around the listener (SECONDHAND and ANECDOTAL).
 - Bullet-time sound: the sound designer said the start sound was largely accidental, built from layered impacts pitched down (SECONDHAND, a snippet).
 
-So Max Payne is a feel reference only. The evidence does not support copying an EAX preset from it. Max Payne 2 is the title with EAX evidence, and that evidence is anecdotal.
+So the reference title is a feel reference only. The evidence does not support copying an EAX preset from it. the sequel is the title with EAX evidence, and that evidence is anecdotal.
 
 **Licensing for a PLII encoder (NOT FOUND).** Dolby's licensing page returned 404, and no developer licence terms for a PLII encoder were found. The only software PLII encoder found (Minnetonka SurCode) is a reseller product, no longer sold. Shipping a Pro Logic II encode in a game may need a Dolby licence, and patent status was not checked. A demo for this team is a different case from a release, and the owner must decide which applies (section 11).
 
@@ -337,7 +337,7 @@ Also open, on sourcing: the ARM7 clock conflicts are in section 2 (D10). The [AI
 - Any Pro Logic II decoder's behaviour on either encode.
 - The exact Pro Logic II matrix values. The patent gives −1.2 and −6.2 dB; our decimals are rounded from those, and no Dolby primary prints the decimals.
 - The EAX 2.0 and EFX occlusion definitions (the Creative PDFs and the EFX guide body could not be read).
-- Max Payne's EAX use (not documented by its developer; section 5).
+- the reference title's EAX use (not documented by its developer; section 5).
 - Whether PLII Movie, Music or Game outputs stereo or mono surround, and each mode's surround bandwidth. No Dolby source found (section 6).
 - The Dolby Pro Logic decoder's operating principles: Dolby's text returned a 404, and no archived copy was opened.
 - The 15 kHz upper band for the PLII phase network is our assumption, not a Dolby figure.
@@ -348,7 +348,7 @@ Also open, on sourcing: the ARM7 clock conflicts are in section 2 (D10). The [AI
 - Senior's DSP block counts rest on 1 MAC per step, memory ops on odd steps, and a fixed 128-step schedule. No opcode table was found, so the counts carry 2x error.
 - The MIXS one-sample read latency (NULLDC3 notes; a console claim, not re-run): test T6.
 - What Dolby Access / Dolby Atmos for Windows does with plain stereo, Lt/Rt matrix input, and capture-device input: NOT FOUND. The Dolby pages the fetch agent tried returned HTTP 500, a 404, or no article body. The only secondary text (Engadget, not fetched in full) says Dolby Atmos for Headphones renders a two-channel signal binaurally. A search snippet from Wikipedia's older Dolby Headphone entry (not opened) says that product accepts Pro Logic II encoded input. Whether it is related to Dolby Access is NOT FOUND. Test 16 is the check.
-- Max Payne's positional audio as heard in play: only press and user reports were found, and none is a measurement (section 5).
+- the reference title's positional audio as heard in play: only press and user reports were found, and none is a measurement (section 5).
 - Which ARM7 driver the demo uses: our 14.5 KB driver or the KOS driver image.
 
 ## 11. Open questions for the lead
