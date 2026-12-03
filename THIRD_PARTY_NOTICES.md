@@ -26,8 +26,4 @@ Delete the example line, or replace it with your own, before you publish the por
 - Test statement: "Tested on a real Sega Dreamcast connected to a capture card, listened to through Dolby Atmos for Windows spatial audio." Do not call the output "Pro Logic II compatible", "certified" or "approved" unless it has been checked on a Pro Logic II decoder (status: not verified).
 - Sega and Dreamcast are trademarks of their owner. This project is not affiliated with Sega.
 
-## DirectSound3D, EAX and other audio names
-
-- The positional audio in this project (pan, distance, Doppler, cones, room reverb) imitates the ideas of Microsoft's DirectSound3D and Creative's EAX. It contains no Microsoft or Creative code, headers, tables or tools. It is our own code for the Dreamcast's sound chip.
-- DirectSound and DirectSound3D are trademarks of Microsoft. EAX is a trademark of Creative Technology. They are used here only to say what the output is modelled on. This project is not affiliated with or endorsed by either company.
-- Reference reading: EAX reverb parameter names and the preset table in the MIT-licensed eaxefx project (Bendovsky) were read as a reference. No code or table from it is copied here. If any is copied later, it needs its own row above with the commit and the MIT notice.
+- DirectSound, DirectSound3D and EAX are trademarks of their owners (Microsoft, Creative Technology). They are named here only to describe features. Not affiliated.
