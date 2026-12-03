@@ -18,7 +18,8 @@
  * Cost: RAM ~13 KB staging (freed after each load), AICA RAM 39,744 B (3 x 13,248 B), AICA channels 2 of 64, no stream, no PVR. Disc read once at start, never in a phase.
  * KOS path: snd_init, snd_mem_malloc + spu_memload (sample RAM), snd_sfx_chn_alloc, snd_sh4_to_aica with AICA_CMD_CHAN + AICA_CH_START_DELAY (voice set up, not keyed), snd_sfx_stop, fs_open / fs_read.
  * Direct path: aica_keyon_single / aica_keyon_each / aica_voice_tl (src/aica_reg.c). Controller via maple, text via bfont.
- * NOT RUN. Never boot an emulator for this: only a console says anything about key-on timing. */
+ * Status: retired as an owner listening test, code kept (tracker F-AUD-T0, evidence in wiki/). Key-on timing between voices is Q64, OPEN: an emulator's model of it is REPORTED, not evidence about the chip.
+ * The numbers above are ESTIMATE (host calculation). */
 #include <stdbool.h>
 #include <kos.h>
 #include <dc/sound/sound.h>
@@ -261,8 +262,8 @@ int main(void) {
     chn_p = snd_sfx_chn_alloc();
     chn_n = snd_sfx_chn_alloc();
     if (chn_p < 0 || chn_n < 0 || !samples_load()) {
-        printf("T0: sample or channel setup failed, test not run\n");
-        text(0, "T0: knock files missing, test not run");
+        printf("T0: sample or channel setup failed, test refused\n");
+        text(0, "T0: knock files missing, test refused");
         thd_sleep(4000);
         return 1;
     }

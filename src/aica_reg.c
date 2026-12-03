@@ -1,4 +1,4 @@
-/* AICA register layer, see aica_reg.h. NOT RUN. */
+/* AICA register layer, see aica_reg.h. */
 #include <kos.h>
 #include <dc/g2bus.h>
 #include "aica_reg.h"
@@ -67,4 +67,58 @@ void aica_dsp_write(uint32_t off, const uint32_t *w, size_t n) {
         g2_fifo_wait();
         w += k; off += (uint32_t)(k * 4); n -= k;
     }
+}
+
+/* DSP part. MPRO step s lives at AICA_DSP_MPRO + s * 16; the four 16-bit pieces sit one word (4 bytes) apart, high piece first. */
+int aica_dsp_mpro_zero(void) {
+    uint32_t z[AICA_DSP_STEPS * 4u] = {0};
+    aica_dsp_write(AICA_DSP_MPRO, z, AICA_DSP_STEPS * 4u);
+    return 0;
+}
+
+int aica_dsp_mpro_load(const uint64_t *steps, unsigned n) {
+    uint32_t w[AICA_DSP_STEPS * 4u];
+    if (n > AICA_DSP_STEPS || (n && !steps)) return -1;
+    for (unsigned s = 0; s < AICA_DSP_STEPS; ++s) {
+        uint64_t v = s < n ? steps[s] : 0;
+        w[s * 4u + 0] = (uint32_t)(v >> 48) & 0xFFFFu;
+        w[s * 4u + 1] = (uint32_t)(v >> 32) & 0xFFFFu;
+        w[s * 4u + 2] = (uint32_t)(v >> 16) & 0xFFFFu;
+        w[s * 4u + 3] = (uint32_t)v & 0xFFFFu;
+    }
+    aica_dsp_write(AICA_DSP_MPRO, w, AICA_DSP_STEPS * 4u);
+    return 0;
+}
+
+uint64_t aica_dsp_mpro_read(unsigned step) {
+    uint64_t v = 0;
+    if (step >= AICA_DSP_STEPS) return 0;
+    for (unsigned i = 0; i < 4; ++i)
+        v = (v << 16) | aica_rd(AICA_DSP_MPRO + step * 16u + i * 4u);
+    return v;
+}
+
+int aica_dsp_coef_load(unsigned first, const uint16_t *v13, unsigned n) {
+    uint32_t w[AICA_DSP_COEF_N];
+    if (first + n > AICA_DSP_COEF_N || (n && !v13)) return -1;
+    for (unsigned i = 0; i < n; ++i) w[i] = ((uint32_t)v13[i] << 3) & 0xFFF8u;
+    aica_dsp_write(AICA_DSP_COEF + first * 4u, w, n);
+    return 0;
+}
+
+int aica_dsp_madrs_load(unsigned first, const uint16_t *v, unsigned n) {
+    uint32_t w[AICA_DSP_MADRS_N];
+    if (first + n > AICA_DSP_MADRS_N || (n && !v)) return -1;
+    for (unsigned i = 0; i < n; ++i) w[i] = v[i];
+    aica_dsp_write(AICA_DSP_MADRS + first * 4u, w, n);
+    return 0;
+}
+
+void aica_dsp_ring_set(unsigned rbp, unsigned rbl) {
+    aica_wr(AICA_RING_REG, ((rbl & 3u) << 13) | (rbp & 0xFFFu));
+}
+
+void aica_fx_bus(unsigned bus, unsigned efsdl, unsigned efpan) {
+    if (bus >= AICA_FX_BUSES) return;
+    aica_wr(AICA_FX_MIX_BASE + bus * 4u, ((efsdl & 0xFu) << 8) | (efpan & 0x1Fu));
 }

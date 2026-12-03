@@ -1,5 +1,6 @@
 # <project> Dreamcast port. Needs the KOS environment (tools/build.ps1 sets it up from config/config.local). No literal paths here.
 # Dependencies: python tools/fresh_deps.py --ensure clones SH4ZAM, SH4DER-PVR, SH4DOW-DC at their pins into third_party/ (git-ignored).
+# KOSMOS Maths (third_party/kosmaths, header only, MATHFLAGS adds its include) is not cloned by fresh_deps: it comes from git submodule update --init third_party/kosmaths.
 # PROJECT names the ELF (build/$(PROJECT).elf). build.ps1 passes PORT_NAME from config/config.local.
 ifndef KOS_BASE
 $(error KOS_BASE not set. Use tools/build.ps1)
@@ -54,6 +55,13 @@ OBJS = build/$(APP).o
 ifeq ($(APP),t0_lock)
 OBJS += build/aica_reg.o
 LIBS =                          # T0 uses no SH4ZAM and no effect library
+endif
+# APP=knock_screen_app: the Knock screen preview on its own clock (src/knock_screen_app.c, src/knock_screen.c). make ... EXTRA_CFLAGS=-DKS_HASH adds the blind-frame check.
+ifeq ($(APP),knock_screen_app)
+OBJS += build/knock_screen.o
+endif
+ifeq ($(APP),knock)
+OBJS += build/aica_reg.o build/knock_dsp.o build/knock_data.o build/knock_screen.o
 endif
 all: $(TARGET)
 build/%.o: src/%.c
