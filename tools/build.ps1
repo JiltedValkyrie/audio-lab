@@ -27,6 +27,6 @@ if ($App -eq "knock") {   # the Knock demo reads KNOCK.PCM and DOOR.PCM from the
 }
 $dcout = $cfg["DC_OUT"]; New-Item -ItemType Directory -Force $dcout | Out-Null
 if (-not $Out) { $Out = Join-Path $dcout "dc-$name-test.cdi" }
-& $cfg["MKDCDISC"] -e (Join-Path $root "build\$name.elf") -D $stage -o $Out -n $cfg["DC_TITLE"] -s $cfg["DC_VOLUME_ID"] -N --allow-overwrite   # -N: no padding to a full CD (images run from a GDemu SD card, small file) *>> $log
+& $cfg["MKDCDISC"] -e (Join-Path $root "build\$name.elf") -D $stage -o $Out -n $cfg["DC_TITLE"] -s $cfg["DC_VOLUME_ID"] -N --allow-overwrite *>> $log   # -N: no padding to a full CD (images run from a GDemu SD card, small file)
 if ($LASTEXITCODE) { throw "mkdcdisc failed, see build\build.log" }
 Write-Host "image: $Out"
