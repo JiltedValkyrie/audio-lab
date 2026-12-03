@@ -25,9 +25,11 @@ When a test settles an item, move the answer into the ledger, update the page th
 | Q8 | Cutoff code for 250 Hz, 600 Hz and 16 kHz | Calibrate: capture a knock through three cutoff codes; measure each corner | AICA-062 |
 | Q9 | Does the channel low-pass act before the DSP send? | Door-tail test: direct send muted, tail on, low-pass on the voice | AICA-064 |
 | Q10 | ARM7 wait states on sound RAM | Time N loads on the ARM timer, with and without SH-4 bus traffic | AICA-006 |
-| Q11 | Free sound RAM after the driver and the reverb: 1600 KB or 1728 KB | Read free sound RAM after the load, with and without the allocator change | AICA-094 |
+| Q11 | Free sound RAM after the driver and the reverb: 1728 KB in two chunks (512 KB and 1216 KB), ring candidates 0x030000 and 0x0C0000. The 1600 KB figure is superseded | Read free sound RAM after the load at each ring candidate, with and without the allocator change | AICA-094 |
 | Q12 | Address offsets: the two register views agree | Read one register from the SH-4 base and the ARM base | AICA-012 |
 | Q13 | Pan ramps through DIPAN and TL: smooth enough for a turn? | Ramped pan test at 60 Hz, with captured output | AICA-050, AICA-058 |
+| Q14 | ARM7DI instruction set: the "ARMv3" label, and whether halfword loads and BX are present | Read the chip's own reference; or run one instruction of each class in a test program and observe whether it traps | AICA-009 |
+| Q15 | Sound RAM DMA rate: Sega's 11.3 and 14.4 MB/s against the measured 5.0 to 5.7 MB/s | Repeat the DMA timing with the settings the Sega figures assume, and compare with the measured rate | AICA-021 |
 
 ## Pro Logic II plan
 

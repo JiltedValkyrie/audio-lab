@@ -35,7 +35,7 @@ Short names used below. Repo-relative project files are cited by commit.
 ## 1. Recommendation
 
 1. **Demo in stereo first.** Room and distance effects come from per-voice level and filter, plus one reverb program on the DSP. Pro Logic II is an output mode that is switched on only after the two tests in section 7 pass on hardware.
-2. **Matrix encode on the DSP**, with the 90° phase network only if the sign-only version fails on a real receiver. Budget 2 to 6 DSP steps for the sign-only encode (2 in Senior's block table, section 5), or 40 to 60 for the 90° network.
+2. **Matrix encode on the DSP**, with the 90° phase network only if the sign-only version fails on a real receiver. Budget 2 DSP steps for the sign-only encode on one mono bus (section 5 block table), or 40 to 60 for the 90° network.
 3. **ARM7 streams parameters, nothing else.** It writes gains, filter codes and preset ids from tables. All geometry (angles, distance, air absorption) is computed on the SH-4 with SH4ZAM or KOSMOS, or precomputed on the host.
 4. **Per-sample Pro Logic II on the ARM7 is ruled out.** It is about 13 times over the ARM7's budget (ESTIMATE, section 4).
 5. **Offline Pro Logic II for music and cutscenes.** Encode on the host and stream the stereo Lt/Rt result. This costs no DSP steps. Positional sound effects cannot be pre-encoded.
@@ -94,12 +94,12 @@ The patent is a passive encoder description. It is not a Dolby licence, and it i
 
 | Option | DSP steps (ESTIMATE) | What it is | Status |
 |---|---|---|---|
-| A. Sign only | 2 to 6 (2 in Senior's block table) | Surround coefficients with signs, no phase shift | Unverified. Try first. |
+| A. Sign only | 2 (one mono bus) | Surround coefficients with signs, no phase shift | Unverified. Try first. |
 | B. 90° network | 40 to 60 | Four chains of first-order all-pass sections, 5 sections each (20 sections) for the 100 Hz to 15 kHz band: front L, front R, surround L, surround R | Phase fit checked (below). Used only if A fails. |
 
 **Why four chains, not two.** The surround must sit exactly 90° from the front inside each output. Both paths pass through an all-pass chain, so the difference is the phase fit (INFERRED). The front chains change front phase by a fixed all-pass amount; this is inaudible in theory and must be tested.
 
-**Phase fit (ESTIMATE, our own calculation; see wiki AICA-077).** Two chains of first-order all-pass sections, fitted so their phase difference is 90°. Two bands: 100 Hz to 7 kHz is the Dolby Surround encoder band (the original Pro Logic limit); 100 Hz to 15 kHz is our assumed PLII band. The PLII spec ties its upper limit to sample rate, and 15 kHz is our choice, not a Dolby figure. Sample rate 44.1 kHz for both.
+**Phase fit (ESTIMATE, our own calculation; see wiki AICA-077).** Each phase pair is two chains of first-order all-pass sections, fitted so the pair's phase difference is 90°. The encode uses two pairs (four chains in all). Two bands: 100 Hz to 7 kHz is the Dolby Surround encoder band (the original Pro Logic limit); 100 Hz to 15 kHz is our assumed PLII band. The PLII spec ties its upper limit to sample rate, and 15 kHz is our choice, not a Dolby figure. Sample rate 44.1 kHz for both.
 
 | Band | Sections per chain | Worst error, ideal arithmetic |
 |---|---|---|

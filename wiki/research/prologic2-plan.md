@@ -41,7 +41,7 @@ Every count here is an ESTIMATE with a 2x margin. The DSP opcode table is not in
 
 - Presets switch by rewriting COEF and MADRS: at most 192 register writes (AICA-096). The microcode does not reload.
 - The active preset's delay lines sit in one live ring of 16 to 128 KB. Presets are not limited by RAM; the limit is the DSP steps and that ring (AICA-095).
-- The free sound RAM for samples is open: 1600 KB or 1728 KB, depending on the allocator (AICA-094).
+- The free sound RAM for samples is open: 1728 KB in two chunks (512 KB and 1216 KB), with ring candidates at 0x030000 and 0x0C0000. The earlier 1600 KB figure is superseded (AICA-094).
 
 ## Rear placement and levels
 
