@@ -21,6 +21,10 @@ $cmd = "export PATH=/mingw64/bin:$cc/bin:`$PATH; export KOS_CC_BASE=$cc; source 
 if ($LASTEXITCODE) { throw "make failed, see build\build.log" }
 $stage = Join-Path $root "build\disc"
 New-Item -ItemType Directory -Force $stage | Out-Null   # -SkipAssets leaves no staging folder; T0 needs no files on the disc
+if ($App -eq "knock") {   # the Knock demo reads KNOCK.PCM and DOOR.PCM from the disc root: our own synthesis, written to the staging folder, never in git
+    & python (Join-Path $root "tools\stage_knock.py") $stage 2>&1 | Tee-Object -FilePath $log -Append
+    if ($LASTEXITCODE) { throw "stage_knock failed, see build\build.log" }
+}
 $dcout = $cfg["DC_OUT"]; New-Item -ItemType Directory -Force $dcout | Out-Null
 if (-not $Out) { $Out = Join-Path $dcout "dc-$name-test.cdi" }
 & $cfg["MKDCDISC"] -e (Join-Path $root "build\$name.elf") -D $stage -o $Out -n $cfg["DC_TITLE"] -s $cfg["DC_VOLUME_ID"] --allow-overwrite *>> $log
