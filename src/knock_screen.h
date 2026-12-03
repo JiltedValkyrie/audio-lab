@@ -1,9 +1,11 @@
 /* The Knock screen: PURE (ticks, S bar, door sliver) from the script cue table, DIAG overlay on demand. RGB565, clear colour 8,8,8.
  * Layout, colours and formulas: Cortana's mock (F-AUD-KNOCK row in docs/plans/FEATURE_GAPS.md); every number is ESTIMATE.
  * One translucent list, one frame per call. Maths: SH4ZAM, plus KOSMOS Maths ksma_expf for the knock decays. Cost (ESTIMATE, counted from the submit
- * code): TA commands per frame PURE alone 5.7 KB (6 soft shapes + 3 solid quads = 156 vertices + 21 headers); PURE + door 7.4 KB (8 soft shapes =
- * 204 vertices); DIAG text about 3.7 KB more, worst frame about 11.1 KB. Soft shape = 24 vertices. VRAM 2 KB font atlas. RAM: gains 16 B per cue
- * (allocated for the real cue count), atlas staging 2 KB on the stack during init only, cue table 12 B per cue is owned by the caller. */
+ * code; decimal KB, 1 KB = 1000 B, each header and each vertex is 32 B): TA commands per frame PURE alone 5.7 KB (5664 B: 6 soft shapes + 3 solid quads =
+ * 156 vertices + 21 headers); PURE + door 7.4 KB (7392 B: 8 soft shapes = 204 vertices + 27 headers); DIAG up to 3.7 KB more (3680 B: meters and ENCODER
+ * label, 115 commands), +1.3 KB (1280 B) per toggle label (CHAIN OFF, FADES OFF: 8 headers + 32 vertices), 6.2 KB (6240 B) with both; worst frame 13.6 KB
+ * (13632 B). Soft shape = 24 vertices. VRAM: font atlas 2 KB (2048 B). RAM: gains 16 B per cue (allocated for the real cue count), atlas staging 2 KB (2048 B)
+ * on the stack during init only, cue table 12 B per cue is owned by the caller. */
 #ifndef KNOCK_SCREEN_H
 #define KNOCK_SCREEN_H
 
@@ -19,6 +21,8 @@ typedef struct {
     uint8_t encoder_id;    /* 0 = label "ENCODER ON" (sign-only), 1 = "ENCODER OFF"; read only when diag && !blind */
     int16_t lt_w, rt_w;    /* cue weights x1000, signed, of the last fired knock (from the audio engine); read only when diag && !blind.
                             * The screen draws |w|/1000 * exp(-(now - last KS_KNOCK cue t_ms) / 300 ms) on Lt and Rt, and |Lt - Rt| / 2 on L-R. */
+    uint8_t chain_off;     /* label "CHAIN OFF" when set; read only when diag && !blind */
+    uint8_t fades_off;     /* label "FADES OFF" when set; read only when diag && !blind */
 } ks_diag_t;
 
 /* cues: the script table (sorted by t_ms), copied by pointer, must outlive the screen; n <= KS_MAX_CUES.

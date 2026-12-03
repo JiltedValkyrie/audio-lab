@@ -11,6 +11,7 @@ Usage: python tools/knockgen.py [--check]   (--check prints the host numbers and
 import math, random, sys, os
 
 FS = 44100.0
+FADE_N = 44        # raised-cosine edge baked into each sample at load: 44 samples = 2 ms at 22050 Hz (must equal KS_FADE_N in src/knock_data.h)
 
 # ---------------------------------------------------------------- assembler
 def ins(TRA=0, TWT=0, TWA=0, XSEL=0, YSEL=0, IRA=0, IWT=0, IWA=0, TABLE=0, MWT=0, MRD=0, EWT=0, EWA=0,
@@ -493,6 +494,7 @@ def emit(path):
     for p, m in zip(PRESETS, ms):
         L.append("    /* %s */ { %s }," % (p["name"], ", ".join("0x%04X" % x for x in m)))
     L.append("};")
+    L.append("const uint16_t ks_fade[KS_FADE_N] = { %s };" % ", ".join(str(int(round(32767 * 0.5 * (1 - math.cos(math.pi * (i + 0.5) / FADE_N))))) for i in range(FADE_N)))
     L.append("const uint64_t ks_probe_mpro[2] = { 0x%016XULL, 0x%016XULL };" % tuple(probe_program(False)))
     L.append("const uint64_t ks_probe_mpro_rel[2] = { 0x%016XULL, 0x%016XULL };" % tuple(probe_program(True)))
     L.append("")

@@ -39,7 +39,7 @@ int main(void) {
 
 #ifdef KS_HASH
     {   /* blind A/B: two different encoder states must give the same command stream */
-        ks_diag_t a = { 1, 1, 0, 100, 200 }, b = { 1, 1, 1, -900, 800 };
+        ks_diag_t a = { 1, 1, 0, 100, 200, 0, 0 }, b = { 1, 1, 1, -900, 800, 1, 1 };
         ks_screen_frame(11000u, 11000u, &a); uint32_t ha = ks_screen_last_hash();
         ks_screen_frame(11000u, 11000u, &b); uint32_t hb = ks_screen_last_hash();
         printf("KS: blind frames %s (%08lx %08lx)\n", ha == hb ? "equal" : "DIFFERENT", (unsigned long)ha, (unsigned long)hb);

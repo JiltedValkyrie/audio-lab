@@ -1,12 +1,12 @@
 /* The Knock demo engine: 90 s scripted audio on the AICA, with the screen from knock_screen.c.
  * Audio thread (thd_sleep(1); main calls thd_set_hz(1000) so a 1 ms sleep wakes within about 1 ms, KOS default is 100 Hz = 10 ms; wake jitter UNVERIFIED): per knock, voices are set up 120 ms early (KOS AICA_CMD_CHAN + AICA_CH_START_DELAY, not keyed), the AICA words are written
- * (aica_reg.c), then ONE KYONEX write keys the knock voice(s) and the reverb feed voice together. Each knock voice is stopped 330 ms after key-on (Q66: a finished
- * voice may keep KYONB = 1). Draw thread (main): pad, screen frame, meters. No maths at run time: every register value is in ks_acts (tools/knockgen.py).
- * Pad: A = start the script, then A = encoder on / off for the next knocks (blind A/B), B = mute / unmute all audio (script clock and screen go on), X held = DIAG overlay, Y = blind on / off, START = quit (voices TL ramp 30 ms then stop, DSP outputs fade 75 ms, screen fades to black 1 s).
+ * (aica_reg.c), then ONE KYONEX write keys the knock voice(s) and the reverb feed voice together. The knock's voices are keyed off together (sample length + 30 ms) after key-on: KYONB = 0 on each, one KYONEX (aica_keyoff_single; Q66: a finished
+ * voice may keep KYONB = 1, and a KOS stop strobes KYONEX per voice). Draw thread (main): pad, screen frame, meters. No maths at run time: every register value is in ks_acts (tools/knockgen.py).
+ * Pad: A = start the script, then A = encoder on / off for the next knocks (blind A/B), B = mute / unmute all audio (script clock and screen go on), X held = DIAG overlay (with X held: L trigger = chain off, R trigger = sample fades off), Y = blind on / off, START = quit (voices TL ramp 30 ms then stop, DSP outputs fade 75 ms, screen fades to black 1 s).
  * A to script t = 0: 500 ms (the screen fades its ticks in).
  * Samples: raw PCM16 mono 22050 Hz on the disc root, staged by the image build, never in git: KNOCK.PCM (the knock) and DOOR.PCM (door thunk).
  * Order in main: MPRO zero FIRST (before any snd_init), then the video, snd_init, the ring probe, samples.
- * Cost (ESTIMATE): AICA RAM 64 KB ring + 2 x 13.3 KB samples + driver 192 KB; AICA channels 3 of 64; SH-4 RAM: persistent about 7.3 KB (tables 6.1 KB in the ELF, 1.2 KB cue gains), transient peak about 13.3 KB (one sample file staged at a time, freed) (ESTIMATE); DSP 44 of 128 steps. */
+ * Cost (ESTIMATE; KB = 1000 B, bytes in brackets): AICA RAM ring 65.5 KB (65,536 B) + samples 44.4 KB (44,416 B = 2 copies x (6,688 + 15,520 B); each allocation is file size + 64 B margin rounded up to 32 B: 6,616 B -> 6,688 B, 15,436 B -> 15,520 B; base and raw copy of the two library clips, sizes read from the files) + driver region 196.6 KB (196,608 B); free sound RAM after the samples 1790.6 KB (1,790,592 B, ledger AICA-094); AICA channels 3 of 64; SH-4 RAM: persistent about 7.3 KB (tables 6.1 KB in the ELF, 1.2 KB cue gains), transient peak at most 22.2 KB (22,208 B = both clips together, the real peak is the larger one, one file staged at a time, freed); DSP 44 of 128 steps. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -27,11 +27,12 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 
 #define MAX_SAMPLES  65534
 #define PREP_MS      120u           /* voices set up this long before the key-on */
-#define STOP_MS      330u           /* a knock is 300 ms long (22050 Hz, 6615 samples) */
+#define STOP_GRACE_MS 30u           /* key-off at sample length + this. The same 3 channels serve every knock: the gap to the next knock must stay >= that length (prepare prints a warning if not), or a new setup would restart a voice still playing */
 #define READY_MS     60             /* wait for the ARM driver to land a voice setup */
 #define NVOICE       3
+#define SMP_MARGIN   64u            /* zero bytes uploaded after each sample */
 
-typedef struct { uint32_t base, count; } smp_t;
+typedef struct { uint32_t base, raw, count; } smp_t;      /* base = faded edges, raw = the same samples with no edge fade (DIAG R trigger) */
 
 static const char *const smp_path[2] = { "/cd/KNOCK.PCM", "/cd/DOOR.PCM" };
 static smp_t smp[2];
@@ -48,6 +49,8 @@ static volatile int req_quit, req_mute;
 static volatile int script_done;          /* audio thread: a run has ended; the MAIN thread then posts KS_WAITING (the screen mailbox has one writer) */
 static volatile int muted;                /* B: knocks are not keyed and the DSP outputs are closed until B again; the script clock and the screen go on */
 static volatile uint8_t enc_on = 1;       /* 1 = sign-only encode, 0 = encoder off */
+static volatile uint8_t chain_off;        /* DIAG L trigger: no DSP send, no feed voice, DSP outputs closed (rear voices fold to direct) */
+static volatile uint8_t fades_off;        /* DIAG R trigger: knocks play the raw sample copy (no edge fade) */
 static volatile int16_t meter_lt, meter_rt;
 
 /* Screen states (knock_screen.h): KS_WAITING = centre tick only; KS_RUNNING from the A press = the rest fades in over START_MS, the script clock runs after it;
@@ -64,7 +67,9 @@ static int16_t *file_load(const char *path, size_t *len) {
     file_t f = fs_open(path, O_RDONLY);
     if (f < 0) return NULL;
     size_t total = fs_total(f);
-    int16_t *buf = (total >= 2 && total / 2 <= MAX_SAMPLES) ? memalign(32, (total + 31) & ~(size_t)31) : NULL;
+    size_t cap = (total + SMP_MARGIN + 31) & ~(size_t)31;                   /* zero margin after the last sample: nothing uninitialised is ever uploaded or read ahead */
+    int16_t *buf = (total >= 2 && total / 2 <= MAX_SAMPLES) ? memalign(32, cap) : NULL;
+    if (buf) memset(buf, 0, cap);
     if (!buf || fs_read(f, buf, total) != (ssize_t)total) { free(buf); fs_close(f); return NULL; }
     fs_close(f);
     *len = total;
@@ -76,12 +81,26 @@ static bool samples_load(void) {
         size_t len = 0;
         int16_t *s = file_load(smp_path[i], &len);
         if (!s) { printf("KS: sample %s missing or too long\n", smp_path[i]); return false; }
-        size_t alloc = (len + 31) & ~(size_t)31;
+        size_t alloc = (len + SMP_MARGIN + 31) & ~(size_t)31;
+        uint32_t raw = snd_mem_malloc(alloc);                    /* second copy before the fade: the DIAG R trigger plays it */
+        if (raw) spu_memload(raw, s, alloc);
+        int16_t *p = s;                                          /* raised-cosine edges, integer Q15 table from the host (tools/knockgen.py) */
+        unsigned cnt = (unsigned)(len / 2);
+        for (unsigned k = 0; k < KS_FADE_N && k < cnt; ++k) {
+            p[k] = (int16_t)(((int32_t)p[k] * ks_fade[k]) >> 15);
+            p[cnt - 1 - k] = (int16_t)(((int32_t)p[cnt - 1 - k] * ks_fade[k]) >> 15);
+        }
         uint32_t at = snd_mem_malloc(alloc);
         if (at) spu_memload(at, s, alloc);
         free(s);
-        if (!at) { printf("KS: no sound RAM for %s\n", smp_path[i]); return false; }
+        if (!at || !raw) {
+            if (at) snd_mem_free(at);
+            if (raw) snd_mem_free(raw);
+            printf("KS: no sound RAM for %s\n", smp_path[i]);
+            return false;
+        }
         smp[i].base = at;
+        smp[i].raw = raw;
         smp[i].count = (uint32_t)(len / 2);
         printf("KS: %s %lu samples at 0x%lX\n", smp_path[i], (unsigned long)smp[i].count, (unsigned long)at);
     }
@@ -138,19 +157,23 @@ static uint8_t keyed[NVOICE];
 static uint8_t chs[NVOICE];
 static unsigned nkey;
 static int16_t pend_lt, pend_rt;
+static uint32_t pend_stop_ms;            /* key-off delay of the prepared knock: its own length at its own rate, integer */
 
 /* Set the knock's voices up (not keyed) and write their AICA words. Returns false when a voice did not land. */
 static bool prepare(const ka_t *a) {
     if (muted) return false;
-    bool dsp = ks_dsp_ok() != 0;
+    bool dsp = ks_dsp_ok() != 0 && !chain_off;                  /* chain off: same path as no DSP */
     bool enc = enc_on != 0;
-    const smp_t *s = &smp[a->sample];
+    smp_t sc = smp[a->sample];
+    if (fades_off) sc.base = sc.raw;
+    const smp_t *s = &sc;
     unsigned n = 0;
     for (int v = 0; v < NVOICE; ++v) {
         const ks_voice_t *vv = &a->v[v];
         if (!vv->on) continue;
         bool feed = vv->isel == KS_BUS_FEED && vv->imxl;
         if (feed && !dsp) continue;                             /* no reverb without the probe */
+        if (stop_at[v]) { static unsigned warned; if (warned < 4) { ++warned; printf("KS: knock at %lu ms starts before voice %d ended\n", (unsigned long)a->t_ms, v); } }
         voice_setup(chn[v], s, a->freq ? a->freq : 22050u);
     }
     for (int v = 0; v < NVOICE; ++v) {
@@ -169,6 +192,7 @@ static bool prepare(const ka_t *a) {
         keyed[v] = 1;
     }
     nkey = n;
+    pend_stop_ms = s->count * 1000u / (a->freq ? a->freq : 22050u) + STOP_GRACE_MS;
     pend_lt = enc && dsp ? a->m[0] : a->m[2];
     pend_rt = enc && dsp ? a->m[1] : a->m[3];
     return n != 0;
@@ -178,36 +202,51 @@ static void fire(void) {
     if (nkey) aica_keyon_single(chs, nkey);
     uint32_t now = ks_now_ms();
     for (int v = 0; v < NVOICE; ++v)
-        if (keyed[v]) { stop_at[v] = now + STOP_MS; keyed[v] = 0; }
+        if (keyed[v]) { stop_at[v] = now + pend_stop_ms; keyed[v] = 0; }
     meter_lt = pend_lt;
     meter_rt = pend_rt;
     nkey = 0;
 }
 
+/* All due voices of a knock key off together: KYONB = 0 on each, ONE KYONEX (aica_keyoff_single), not one strobe per voice (KOS snd_sfx_stop). */
 static void stop_due(uint32_t now) {
+    uint8_t off[NVOICE];
+    unsigned n = 0;
     for (int v = 0; v < NVOICE; ++v)
-        if (stop_at[v] && now >= stop_at[v]) { snd_sfx_stop(chn[v]); stop_at[v] = 0; }
+        if (stop_at[v] && now >= stop_at[v]) { off[n++] = (uint8_t)chn[v]; stop_at[v] = 0; }
+    if (n) aica_keyoff_single(off, n);
 }
 
-/* Every voice off without a click: TL ramp up to 255 in 6 steps of 5 ms (30 ms), then snd_sfx_stop, then TL back to 0 for the next setup. */
+/* Every voice off without a click: TL ramp up to 255 in 6 steps of 5 ms (30 ms), then ONE direct key-off write (aica_keyoff_single, no ARM driver in the path),
+ * a 5 ms wait for the release at TL 255, then TL back to 0 for the next setup. */
 static void voices_off(void) {
     static const uint8_t ramp[6] = { 0x18, 0x30, 0x50, 0x80, 0xC0, 0xFF };
+    uint8_t all[NVOICE];
     for (int r = 0; r < 6; ++r) {
         for (int v = 0; v < NVOICE; ++v) aica_voice_tl(chn[v], ramp[r]);
         thd_sleep(5);
     }
-    for (int v = 0; v < NVOICE; ++v) { snd_sfx_stop(chn[v]); stop_at[v] = 0; keyed[v] = 0; }
+    for (int v = 0; v < NVOICE; ++v) { all[v] = (uint8_t)chn[v]; stop_at[v] = 0; keyed[v] = 0; }
     nkey = 0;
-    thd_sleep(40);                           /* the ARM driver writes the stops before the next setup */
+    aica_keyoff_single(all, NVOICE);
+    thd_sleep(5);
     for (int v = 0; v < NVOICE; ++v) aica_voice_tl(chn[v], 0);
+}
+
+/* DSP outputs open only while not muted (B) and the chain is on (DIAG L trigger). Audio thread only; ks_dsp_start leaves them open, so a run starts from 1.
+ * Closing goes through ks_dsp_fade, which sleeps about 75 ms: the script loop stalls that long on a mute or an L press (the 120 ms PREP_MS lead absorbs it). */
+static int gate_state = 1;
+static void gate_apply(void) {
+    int open = !muted && !chain_off;
+    if (open != gate_state) { gate_state = open; ks_dsp_gate(open); }
 }
 
 /* B: mute on or off. Only the audio thread touches the AICA registers. */
 static void mute_toggle(void) {
     muted = !muted;
     printf("KS: audio %s\n", muted ? "MUTED" : "on");
-    if (muted) { voices_off(); ks_dsp_gate(0); }
-    else ks_dsp_gate(1);
+    if (muted) voices_off();
+    gate_apply();
 }
 
 /* ---- script runner */
@@ -215,6 +254,7 @@ static void run_script(void) {
     busy = 1;
     muted = 0;
     ks_dsp_start(KS_P_CLOSET);
+    gate_state = 1;
     while (!req_quit && (int32_t)(wall_ms() - (start_wall + START_MS)) < 0) thd_sleep(1);   /* script t = 0 is A + START_MS */
     t_start = wall_ms();
     running = 1;
@@ -224,6 +264,7 @@ static void run_script(void) {
     while (running && !req_quit && i < ks_act_count) {
         uint32_t now = ks_now_ms();
         if (req_mute) { req_mute = 0; mute_toggle(); }
+        gate_apply();
         stop_due(now);
         const ka_t *a = &ks_acts[i];
         switch (a->op) {
@@ -283,6 +324,7 @@ int main(void) {
     ks_diag_t diag;
     memset(&diag, 0, sizeof(diag));
     uint32_t prev = 0, quit_wall = 0;
+    uint8_t prev_lt = 0, prev_rt = 0;
     set_state(KS_WAITING);
     for (;;) {
         if (script_done) { script_done = 0; if (!req_quit) set_state(KS_WAITING); }
@@ -303,6 +345,16 @@ int main(void) {
         }
         if (down & CONT_Y) diag.blind = diag.blind ? 0 : 1;
         diag.diag = (now & CONT_X) ? 1 : 0;
+        /* DIAG only (X held): L trigger = chain off, R trigger = fades off, one toggle and one serial line per press (edge on 128). */
+        uint8_t lt = (st && st->ltrig > 128) ? 1 : 0, rt = (st && st->rtrig > 128) ? 1 : 0;
+        if (diag.diag && !req_quit) {
+            if (lt && !prev_lt) { chain_off = chain_off ? 0 : 1; printf("KS: chain %s\n", chain_off ? "OFF" : "on"); }
+            if (rt && !prev_rt) { fades_off = fades_off ? 0 : 1; printf("KS: sample fades %s\n", fades_off ? "OFF" : "on"); }
+        }
+        prev_lt = lt;
+        prev_rt = rt;
+        diag.chain_off = chain_off;
+        diag.fades_off = fades_off;
         diag.encoder_id = enc_on ? 0 : 1;
         diag.lt_w = meter_lt;
         diag.rt_w = meter_rt;

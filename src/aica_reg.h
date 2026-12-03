@@ -46,6 +46,10 @@ void aica_voice_send_raw(int ch, uint32_t word);        /* word 0x20 as given */
 int aica_keyon_single(const uint8_t *chs, unsigned n);
 int aica_keyon_each(const uint8_t *chs, unsigned n);
 
+/* Key off voices chs[0..n), n <= AICA_KEY_MAX: KYONB = 0 written on every voice, then ONE KYONEX write, all inside one g2_lock. KOS snd_sfx_stop (aica_stop) writes
+ * KYONEX once per voice; whether such a strobe restarts a finished sibling that still has KYONB = 1 is UNVERIFIED (wiki/hardware/ledger-aica.md). Returns 0, or -1 on bad arguments. */
+int aica_keyoff_single(const uint8_t *chs, unsigned n);
+
 /* Bulk word write for the DSP tables. Checks the G2 FIFO every 8 words (KOS g2_write_block_32 + g2_fifo_wait). */
 void aica_dsp_write(uint32_t off, const uint32_t *w, size_t n);
 

@@ -1,5 +1,5 @@
 /* DSP side of the Knock demo: boot ring probe, program and room preset load, output gate. SH-4 register path (aica_reg.h), sound RAM through KOS snd_mem_* and spu_*.
- * Cost: AICA RAM 64 KB (one ring, the second probe ring is freed), driver tables 44 MPRO steps + 44 COEF + 14 MADRS words per preset (SH-4 writes), SH-4 RAM: nothing persistent; transient peak about 6.6 KB at boot (4 KB read window on the heap for one call, 2 KB stack in aica_dsp_mpro_load / zero, 0.5 KB marker table) (ESTIMATE). */
+ * Cost (KB = 1000 B, bytes in brackets): AICA RAM 65.5 KB (65,536 B, one ring, the second probe ring is freed), driver tables 44 MPRO steps + 44 COEF + 14 MADRS words per preset (SH-4 writes), SH-4 RAM: nothing persistent; transient peak about 6.7 KB (6,656 B) at boot (4.1 KB (4,096 B) read window on the heap for one call, 2.0 KB (2,048 B) stack in aica_dsp_mpro_load / zero, 0.5 KB (512 B) marker table) (ESTIMATE). */
 #ifndef KNOCK_DSP_H
 #define KNOCK_DSP_H
 
@@ -14,9 +14,9 @@
 int ks_dsp_boot(void);
 int ks_dsp_ok(void);
 
-void ks_dsp_start(unsigned preset);    /* clear TEMP, MEMS, ring; load preset and program; open both outputs */
+void ks_dsp_start(unsigned preset);    /* stop program, clear TEMP, MEMS and the ring (64 slices of 1,024 B, 1 ms apart, about 64 ms, about 0.2 ms IRQ-off per slice, ESTIMATE); load preset and program; open both outputs */
 void ks_dsp_fade(void);                /* both outputs 15 -> 0, 15 steps, about 80 ms (blocks) */
-void ks_dsp_preset(unsigned preset);   /* gate is closed by the caller: clear ring, load COEF and MADRS, open outputs */
+void ks_dsp_preset(unsigned preset);   /* gate is closed by the caller: stop program, sliced ring clear (about 64 ms), load COEF, MADRS and program, open outputs */
 void ks_dsp_gate(int open);            /* B mute: 0 = fade both outputs to 0 and keep them closed (presets respect it), 1 = open */
 void ks_dsp_stop(void);                /* zero MPRO, close outputs */
 

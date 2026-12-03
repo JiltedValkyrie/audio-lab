@@ -3,18 +3,47 @@
 
   python tools/stage_knock.py OUT_DIR [--replace]       OUT_DIR is the disc staging folder (build/disc)
 
-Both are our own synthesis (tools/sampletool.py gen knock / gen door), peak -18 dBFS, deterministic, no library audio, no disc audio, no path
-from the config. KNOCK.PCM = knock E (shape 1, 0.3 s). DOOR.PCM = the door thunk only (SWELL 0, 0.3 s, the design pick).
-Prints the file sizes once. Never plays anything. A file that already exists with different content is left alone unless --replace is given.
-Needs numpy only (call it as plain python, not python -I).
+Source per file, printed once: LIBRARY when SFX_DIR is set in config/config.local and the file named in tools/knock_picks.cfg exists (cut, mono average,
+resample, 5 ms / 20 ms edge fades as listed, no gain, no EQ), otherwise SYNTHETIC (our own synthesis, tools/sampletool.py gen knock / gen door,
+peak -18 dBFS: knock E and the door thunk). Library audio is only written to the staging folder, never to git.
+Checks every file against the engine limit (65,534 samples). Never plays anything. A file that already exists with different content is left
+alone unless --replace is given. Needs numpy only (call it as plain python, not python -I).
 """
 import contextlib, io, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import numpy as np
 import sampletool as st
+import cfg as cfgmod
 
 RATE = 22050
-EXPECT_BYTES = 13230          # 6615 samples; the engine rounds the sound RAM block up to 32 B: 13,248 B
-EXPECT_ALLOC = 13248
+MAX_SAMPLES = 65534           # knock.c limit per file
+PICKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knock_picks.cfg")
+
+def picks():
+    out = {}
+    for line in open(PICKS, encoding="utf-8"):
+        line = line.strip()
+        if line and not line.startswith("#"):
+            f = [c.strip() for c in line.split("|")]
+            out[f[0]] = (f[1], float(f[2]), float(f[3]), float(f[4]), float(f[5]))
+    return out
+
+def library(sfx_dir, pick):
+    """Cut from the library file: mono average, fades on the cut, FFT resample to RATE, PCM16. No gain, no EQ. Returns (bytes, note) or None if missing."""
+    rel, start, length, fin, fout = pick
+    path = os.path.join(sfx_dir, *rel.split("/"))
+    if not os.path.isfile(path):
+        return None
+    x, r = st.read_wav_mix(path)
+    a = int(round(start * r)); n = int(round(length * r))
+    seg = x[a:a + n].copy()
+    ni, no = int(round(fin * r / 1000)), int(round(fout * r / 1000))
+    if ni: seg[:ni] *= np.hanning(2 * ni)[:ni]
+    if no: seg[-no:] *= np.hanning(2 * no)[no:]
+    y = seg if r == RATE else st.resample(seg, r, RATE)
+    pcm = st.to_int16(y)
+    pk = 20 * np.log10(max(abs(pcm).max(), 1) / 32768.0)
+    return pcm.astype("<i2").tobytes(), "%s, %d Hz source, %.3f s from %.3f s, fades %g/%g ms, peak %.1f dBFS" % (rel.split("/")[-1], r, length, start, fin, fout, pk)
 
 def synth(fn, *args):
     got = []
@@ -34,20 +63,28 @@ def main(argv):
         sys.exit(__doc__)
     out, replace = argv[1], len(argv) == 3
     os.makedirs(out, exist_ok=True)
-    files = (("KNOCK.PCM", synth(st.gen_knock, -18.0, 1)), ("DOOR.PCM", synth(st.gen_door, -18.0, 0)))
+    cfg = cfgmod.load()
+    sfx = cfg.get("SFX_DIR", "")
+    pk = picks()
+    synth_bytes = {"KNOCK.PCM": lambda: synth(st.gen_knock, -18.0, 1), "DOOR.PCM": lambda: synth(st.gen_door, -18.0, 0)}
     bad = 0
-    for name, data in files:
+    for name in ("KNOCK.PCM", "DOOR.PCM"):
+        lib = library(sfx, pk[name]) if sfx and name in pk else None
+        if lib:
+            data, note = lib; src = "LIBRARY " + note
+        else:
+            data = synth_bytes[name](); src = "SYNTHETIC (%s)" % ("SFX_DIR unset" if not sfx else "library file missing")
         path = os.path.join(out, name)
-        alloc = (len(data) + 31) & ~31
-        ok = len(data) == EXPECT_BYTES and alloc == EXPECT_ALLOC
+        n = len(data) // 2
+        ok = 0 < n <= MAX_SAMPLES
         bad += not ok
         if os.path.exists(path) and open(path, "rb").read() != data and not replace:
-            print("%s: exists with different content, left alone (pass --replace to overwrite)" % name)
+            print("%s: exists with different content, left alone (pass --replace to overwrite); would be %s" % (name, src))
             bad += 1
             continue
         with open(path, "wb") as f:
             f.write(data)
-        print("%s: %d bytes (%d samples, sound RAM block %d B), expected %d: %s" % (name, len(data), len(data) // 2, alloc, EXPECT_BYTES, "match" if ok else "MISMATCH"))
+        print("%s: %s: %d bytes (%d samples, sound RAM block %d B), limit %d samples: %s" % (name, src, len(data), n, (len(data) + 31) & ~31, MAX_SAMPLES, "ok" if ok else "TOO LONG"))
     return 1 if bad else 0
 
 if __name__ == "__main__":

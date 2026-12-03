@@ -60,6 +60,21 @@ int aica_keyon_each(const uint8_t *chs, unsigned n) {
     return 0;
 }
 
+/* Key-off twin of aica_keyon_single: KYONB cleared on every voice, then ONE KYONEX write (the strobe is global, so a per-voice stop strobes once per voice). */
+int aica_keyoff_single(const uint8_t *chs, unsigned n) {
+    uint32_t w[AICA_KEY_MAX];
+    if (!chs || n == 0 || n > AICA_KEY_MAX) return -1;
+    for (unsigned i = 0; i < n; ++i) w[i] = aica_rd(AICA_VOICE_OFF(chs[i], AICA_V_PLAY)) & ~(AICA_PLAY_KYONEX | AICA_PLAY_KYONB);
+
+    g2_ctx_t ctx = g2_lock();
+    for (unsigned i = 0; i < n; ++i)
+        g2_write_32_raw(AICA_REG_BASE + AICA_VOICE_OFF(chs[i], AICA_V_PLAY), w[i]);
+    g2_write_32_raw(AICA_REG_BASE + AICA_VOICE_OFF(chs[0], AICA_V_PLAY), w[0] | AICA_PLAY_KYONEX);
+    g2_fifo_wait();
+    g2_unlock(ctx);
+    return 0;
+}
+
 void aica_dsp_write(uint32_t off, const uint32_t *w, size_t n) {
     while (n) {
         size_t k = n < 8 ? n : 8;

@@ -37,6 +37,8 @@ extern const uint16_t ks_coef[KS_PRESETS][KS_STEPS];
 extern const uint16_t ks_madrs[KS_PRESETS][KS_MADRS];
 extern const uint64_t ks_probe_mpro[2];        /* ring length probe: write at MADRS + ring counter (TABLE = 0) */
 extern const uint64_t ks_probe_mpro_rel[2];    /* relative test and ring base probe: write at RBP + MADRS, no ring counter (TABLE = 1) */
+#define KS_FADE_N   44u     /* raised-cosine edge in samples (2 ms at 22050 Hz): first N samples scaled up, last N scaled down, at load */
+extern const uint16_t ks_fade[KS_FADE_N];   /* Q15, rising */
 extern const ka_t ks_acts[];
 extern const uint16_t ks_act_count;
 extern const ks_cue_t ks_cues[];

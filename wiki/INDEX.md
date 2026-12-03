@@ -42,6 +42,11 @@ Format: `path | title | tags | updated | summary`. `llms.txt` is the short guide
 - [research/prologic2-plan.md](research/prologic2-plan.md) | The Pro Logic II and room-effects plan | research, plan | 2026-12-03 | the encode, the DSP budgets, presets, rear levels, risks.
 - [research/the-knock.md](research/the-knock.md) | The Knock: the room demo script | research, demo | 2026-12-03 | the 90-second script, beat by beat, with the hardware each beat asks for.
 - [research/decoder-options.md](research/decoder-options.md) | Decoder and listening paths | research, decoder | 2026-12-03 | what the listening paths can show; the decoder options and their open points.
+- [research/concept-v2.md](research/concept-v2.md) | Concept v2: making the rear turn legible | research, demo, listening, cues | 2026-12-03 | rear cues without a decoder, staged turns, the first 3 seconds, and the CC0 pack fit.
+- [research/reference-title-sound.md](research/reference-title-sound.md) | Reference: what a 2001 action title did with sound | research, reference, audio, eax, music | 2026-12-03 | gunfire, bullet time, slow motion, music, and the open EAX and room questions.
+- [research/release-needs.md](research/release-needs.md) | What a release version needs | research, release, licence, trademark | 2026-12-03 | the notices already in place, own sounds, CC0 packs, the name restriction, and open items.
+- [research/walkable-v3-questions.md](research/walkable-v3-questions.md) | Walkable version: questions for the engine work | research, demo, v3, questions | 2026-12-03 | ring per room, live pan and occlusion, ARM7 work, latency and budgets, as questions.
+- [research/eaxefx.md](research/eaxefx.md) | EAX reverb on OpenAL EFX: a reference (eaxefx) | research, reference, eax, efx, reverb, licence | 2026-12-03 | the EAX-to-EFX reverb mapping with line citations, the preset values, the RT60 comparison and the licence terms.
 
 ## errata
 

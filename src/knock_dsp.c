@@ -16,6 +16,8 @@
 #define GUARD_BYTES  0x1000u
 #define PROBE2_MS    800            /* 35280 samples: one full lap of the 32768-word ring */
 
+#define SLICE_BYTES  0x400u         /* 1,024 B per run-time clear slice */
+
 #define NZ_FAIL      0xFFFFFFFFu
 
 static uint32_t ring_base;
@@ -43,6 +45,15 @@ static uint32_t word_at(uint32_t addr) {
 
 static void zero_ram(uint32_t addr, uint32_t bytes) {
     spu_memset_sq(addr, 0, bytes);
+}
+
+/* Run-time ring clear: 64 slices of 1,024 B, one spu_memset_sq each, 1 ms sleep between (about 64 ms in all). spu_memset_sq holds g2_lock (interrupts off,
+ * KOS spu.c) for the whole call: about 0.2 ms per slice at 5.7 MB/s (ESTIMATE), so the 1 kHz tick and a draw thread waiting on the SQ mutex lose at most one slice. The caller has stopped the DSP program first. */
+static void zero_ring_sliced(void) {
+    for (uint32_t o = 0; o < RING_BYTES; o += SLICE_BYTES) {
+        spu_memset_sq(ring_base + o, 0, SLICE_BYTES);
+        thd_sleep(1);
+    }
 }
 
 static void clear_state(void) {                 /* TEMP 128 and MEMS 32 words */
@@ -156,7 +167,7 @@ void ks_dsp_start(unsigned preset) {
     outputs(0);
     aica_dsp_mpro_zero();
     clear_state();
-    zero_ram(ring_base, RING_BYTES);
+    zero_ring_sliced();
     aica_dsp_ring_set(RBP_PROBE, AICA_RING_RBL_32K);
     load_preset(preset);
     aica_dsp_mpro_load(ks_mpro, KS_STEPS);
@@ -179,9 +190,11 @@ void ks_dsp_fade(void) {
 
 void ks_dsp_preset(unsigned preset) {
     if (!dsp_good) return;
-    zero_ram(ring_base, RING_BYTES);
+    aica_dsp_mpro_zero();                    /* program stopped: during the 64 ms sliced clear the old tail must not write back into cleared slices */
+    zero_ring_sliced();
     clear_state();
     load_preset(preset);
+    aica_dsp_mpro_load(ks_mpro, KS_STEPS);
     outputs(gate_open ? 15 : 0);
 }
 

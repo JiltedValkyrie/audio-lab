@@ -227,8 +227,8 @@ static void draw_door(float t, float L) {
     soft(xc, yc, col, 1.0f);
 }
 
-/* ---- DIAG: font atlas (5x7 glyphs in 8x8 cells, 64x64 PAL4 = 2 KB) ---- */
-static const char GLYPH_CHARS[] = " -?CDEFLNORt";
+/* ---- DIAG: font atlas (5x7 glyphs in 8x8 cells, 64x64 PAL4 = 2 KB, 2048 B) ---- */
+static const char GLYPH_CHARS[] = " -?CDEFLNORtHAIS";
 static const char *const GLYPH_ROWS[][7] = {
     { ".....", ".....", ".....", ".....", ".....", ".....", "....." },   /* space */
     { ".....", ".....", ".....", "#####", ".....", ".....", "....." },   /* - */
@@ -242,10 +242,14 @@ static const char *const GLYPH_ROWS[][7] = {
     { ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." },   /* O */
     { "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#" },   /* R */
     { ".#...", ".#...", "####.", ".#...", ".#...", ".#..#", "..##." },   /* t */
+    { "#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" },   /* H */
+    { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" },   /* A */
+    { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####" },   /* I */
+    { ".####", "#....", "#....", ".###.", "....#", "....#", "####." },   /* S */
 };
 
 static int build_atlas(void) {
-    uint8_t px[64 * 64 / 2];                                    /* staging on the stack (2 KB), gone after the upload */
+    uint8_t px[64 * 64 / 2];                                    /* staging on the stack (2 KB, 2048 B), gone after the upload */
     memset(px, 0, sizeof(px));
     for (unsigned g = 0; g < sizeof(GLYPH_CHARS) - 1; ++g) {
         unsigned ox = (g % 8) * 8 + 1, oy = (g / 8) * 8;
@@ -305,6 +309,10 @@ static void draw_diag(const ks_diag_t *d, uint32_t now_ms) {
         text(62.0f, 448.0f, 1, "L-R", LABEL);
     }
     text(36.0f, 30.0f, 2, d->blind ? "ENCODER ?" : (d->encoder_id == 0 ? "ENCODER ON" : "ENCODER OFF"), LABEL);
+    if (meters) {                                                   /* the split toggles of the engine: shown only while set, never in PURE, hidden in blind */
+        if (d->chain_off) text(36.0f, 52.0f, 2, "CHAIN OFF", LABEL);
+        if (d->fades_off) text(36.0f, 74.0f, 2, "FADES OFF", LABEL);
+    }
 }
 
 /* ---- public ---- */
