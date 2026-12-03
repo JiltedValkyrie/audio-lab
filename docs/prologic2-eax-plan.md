@@ -265,21 +265,21 @@ Tails are gated with an about 80 ms fade at each slot end (the reverb send ramps
   - **Holds for original Pro Logic.** The rear is one mono channel, low-passed at 7 kHz (SECONDHAND: the Wikipedia article on Dolby Pro Logic). The matching Dolby encoder spec for Dolby Surround sets the surround band at 100 Hz to 7 kHz, "limited-range", ±2 dB (DOCUMENTED: Dolby's product page for the DP563 encoder, https://professional.dolby.com/product/home-entertainment/dolby-surround-and-pro-logic-ii-encoder-dp563-support-only-267b7ee6/).
   - **Does not hold for Pro Logic II.** Dolby's PLII page and the DP563 page both describe "five full-range channels", with Left Surround and Right Surround as two outputs (DOCUMENTED: https://professional.dolby.com/tv/dolby-pro-logic-ii/ and the DP563 page). The PLII surround lower limit is 100 Hz, and the upper limit "depends on sample rate". No 7 kHz figure for PLII was found in a Dolby source (NOT FOUND).
   - **Mode by mode.** No Dolby source gives the surround bandwidth separately for Movie, Music or Game. Wikipedia says Game is similar to Movie with more bass to LFE, and Music has optimised channel delays (SECONDHAND). Manual summaries say PLII Movie and Music both have full-band surrounds, with rear left and right at the decoder outputs (SECONDHAND). Discrete rear pan through our encode, and sign-only steering, stay UNVERIFIED.
-  - **So:** if the owner's receiver is a Pro Logic I unit, the rear is mono and Gouache's claim holds. If it runs PLII, the rear left and right can be separate. The receiver model decides it (section 11).
-- **Which mode.** The owner's receiver and its modes are not known. The test must run in every mode the receiver offers (Movie, Music, and Game where it exists). Record which mode was used with each result.
+  - **So:** the claim is decided by the decoder, not by the listening path. A Pro Logic I decoder gives a mono rear, so Gouache's claim holds for it. A PLII decoder can give separate rear left and right. The Dolby Atmos path is not yet known to do either (section 7, test 16).
+- **Which decoder.** The owner has no surround receiver for this test. The listening path is the Dreamcast into a capture card, then Dolby Atmos for Windows. Nothing on that path is verified as a Pro Logic II decoder (section 7, test 16). A Pro Logic II result needs a verified decoder; section 11 lists the options. Record the decoder and its mode with each result.
 
 ## 7. Test plan
 
 Every result is written as measured on a console, or stays NOT RUN.
 
-1. **Knock at five positions through a PLII decoder.** A knock at C, L, R, Ls and Rs (the 1a positions, rear included) must come from its own speaker, with no hole at the back. Needs a decoder; none is in this repo (OPEN).
+1. **Knock at five positions through a PLII decoder.** A knock at C, L, R, Ls and Rs (the 1a positions, rear included) must come from its own speaker, with no hole at the back. Needs a verified PLII decoder (section 11). The Dolby Atmos listening path is not one until test 16 says otherwise.
 2. **DSP identity test.** Reverb program with the encode bypassed, on a stereo output. Confirms that the program runs and the odd-step rule holds. Step time is not measured by anything we have; use a knock as the test signal first.
 3. **Sign-only (A) against the 90° network (B)**, back to back, on a PLII receiver. Listen for front leakage on rear content.
 4. **Pan ramp test.** Turn the listener at camera speed, with steps and with ramps. Listen for zipper.
 5. **Occlusion test.** Door closed against open, using only the voice filter and TL. KOS `aica_play` sets the low-pass off (lpoff=1), so the test must rewrite register 0x28 after the voice starts (Parity audit of the KOS driver; not re-read here).
 6. **Sample lock (T0, Q64).** Being reworked by Senior around the knock; no result is claimed until that version lands. KOS sync-play is one write per channel, which does not prove sample lock. Lt and Rt pairs need this proof.
 7. **Ring base (T1, Q60).** An impulse in the ring, read back at both candidate bases (1K and 4K words). The Sega document disagrees with itself on this (D3).
-8. **Receiver modes (T2).** The 1c arc on the owner's receiver, sign-only against a baked 90° rear, in each mode. Record the mode.
+8. **Receiver modes (T2).** The 1c arc on a verified PLII decoder, sign-only against a baked 90° rear, in each mode the decoder offers. Record the mode.
 9. **Door tail (4a).** Direct send muted, tail on, low-pass on the voice. Listen: is the tail low-passed? If not, the filter sits after the DSP send, and the door needs another route.
 10. **Fold (1c).** The 1c knock arc, C to L to S. Listen for the side fold midway. Check the path against the encode weights, not against the decoder.
 11. **Slide and turn stepping (1b, 4b, 4d).** DIPAN steps are 3 dB each. Listen for steps in the 1b hops, the door slide and the 180° turn, with the ramp written in 1 step per tick and in finer steps through TL.
@@ -289,7 +289,9 @@ Every result is written as measured on a console, or stays NOT RUN.
 14. **Muted DSP (T5; Q59).** Set MRWINH bit 0 at 0x2880 (effects processor, [CORLETT]) and IMXL = 0 on every send. Check whether the DSP still computes from a preloaded tail. The Sega document says the ARM cannot write MRWINH (D6), so set it from the SH-4.
 15. **DSP path latency (T6).** Impulse through the DSP send, EFREG and output, counted in samples. NULLDC3's notes say the MIXS read is one sample late (a console claim, not re-run), so the rear lags the front by at least one sample. The baked rear encode takes that shift in.
 
-Tracker rows F-AUD-T0 to F-AUD-T6 in docs/plans/FEATURE_GAPS.md map to items 6 to 15: T0 is item 6, T1 item 7, T2 item 8, T3 item 12, T4 item 13, T5 item 14, T6 item 15.
+16. **Dolby Atmos path check (control; not a PLII verdict).** The owner has no surround receiver. Play a knock encoded to the rear (sign-only, then 90°) and a knock at the front through the capture card and Dolby Atmos for Windows, in headphone and home-theater modes if offered. Record whether the rear separates from the front, whether it sits behind or folds to one side, and whether the mode changes it. Windows applies spatial processing to playback endpoints, so the capture input needs a loopback to an output with Atmos enabled (INFERRED; the Atmos input handling is NOT FOUND in any Dolby page read). This test shows what that path does. It does not show that the path decodes Lt/Rt.
+
+Tracker rows F-AUD-T0 to F-AUD-T6 in docs/plans/FEATURE_GAPS.md map to items 6 to 15: T0 is item 6, T1 item 7, T2 item 8, T3 item 12, T4 item 13, T5 item 14, T6 item 15. Item 16 has no tracker row yet.
 
 ## 8. Maths policy and gaps
 
