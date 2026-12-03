@@ -11,6 +11,7 @@ Nothing from the source game's disc or files is in this repository. The owner su
 | KallistiOS (Simulant and contributors) | the Dreamcast SDK: PVR, AICA, maple, filesystem | v2.2.0-1050-g568c3404 | the KOS License (see its `LICENSE.KOS`) | external, `KOS_BASE` in `config/config.local` |
 | mkdcdisc | builds the .cdi image | 2b98b0d | see its repository | external, `MKDCDISC` in `config/config.local` |
 | FFmpeg | decodes the owner's source audio and video at build time (tools/build_assets.py, example) | any recent build | LGPL / GPL by build | installed tool, not shipped |
+| Owner's sound-effects library | source audio for The Knock, converted at build time into the disc image (CDI only) | not versioned | the owner's licence; each pack has its own terms (not checked); never committed, never shipped as files | external, `SFX_DIR` in `config/config.local`, never vendored |
 | <Reference port or reader, example line> | reading aid for how the source game loads, or a reader for the source's file format; no code copied into this repo unless named here | pin it: <commit or tag> | <its licence, e.g. GPL-3.0 or MIT> | external checkout (`SOURCE_READER` in `config/config.local`), never vendored |
 
 Delete the example line, or replace it with your own, before you publish the port. Any code you copy from another project keeps that project's licence and credit, and gets a row here.

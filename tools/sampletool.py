@@ -5,6 +5,11 @@
   python tools/sampletool.py decode  in.adpcm out.wav RATE      AICA ADPCM back to a 16-bit mono WAV
   python tools/sampletool.py negate  in.adpcm out.adpcm         XOR 0x88 on every byte: the negated signal
   python tools/sampletool.py hilbert in.wav OUT_PREFIX          writes OUT_PREFIX_S.wav, _HP.wav (+H(S)), _HN.wav (-H(S))
+  python tools/sampletool.py prep    in.wav out.wav RATE START LEN [PEAK_DB]   any 16-bit WAV: mono mix, cut LEN s from START s, 100 ms fade-out, resample, peak PEAK_DB (default -18)
+  python tools/sampletool.py gen tone  out.wav RATE FREQ CYCLES [PEAK_DB]        sine loop, whole cycles from phase 0 (default peak -20)
+  python tools/sampletool.py gen knock out.wav RATE [PEAK_DB]                    synthetic dry wood knock, 4 damped modes 310-790 Hz, 2 ms attack, 0.3 s (default peak -18)
+  python tools/sampletool.py gen noise out.wav RATE LEN LO HI [PEAK_DB]          band-limited pink-ish noise, exactly periodic so it loops (default peak -20)
+  python tools/sampletool.py pack    in.wav OUT_PREFIX [loop]     S, +H, -H, -S as WAV and raw PCM16, S/+H/-H also ADPCM (-H ADPCM = XOR 0x88 of +H); prints bytes, KB, peak, RMS
   python tools/sampletool.py selftest                           tone test, prints the numbers, no files written
 
 Needs numpy only. The ADPCM is the Yamaha AICA scheme as the FFmpeg adpcm_aica decoder and MAME model it (start predictor 0, step 127,
@@ -80,6 +85,93 @@ def write_wav(path, pcm, rate):
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
         w.writeframes(np.asarray(pcm, dtype="<i2").tobytes())
 
+def read_wav_mix(path):
+    """Any channel count, 16-bit PCM: float mono mix and the rate."""
+    with wave.open(path, "rb") as w:
+        if w.getsampwidth() != 2:
+            sys.exit("%s: need 16-bit PCM" % path)
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, w.getnchannels()).astype(np.float64)
+        return x.mean(axis=1), w.getframerate()
+
+def resample(x, r_in, r_out):
+    """FFT resample (zero or truncate the spectrum). numpy only: scipy.signal.resample_poly is not installed. Needs a faded-out end."""
+    n_out = int(round(len(x) * r_out / r_in))
+    f = np.fft.rfft(x)
+    g = np.zeros(n_out // 2 + 1, dtype=complex)
+    k = min(len(f), len(g))
+    g[:k] = f[:k]
+    return np.fft.irfft(g, n_out) * (n_out / len(x))
+
+def level(pcm):
+    """(peak dBFS, RMS dBFS) of an int16 array."""
+    x = np.asarray(pcm, dtype=np.float64) / 32768
+    return 20 * np.log10(max(np.abs(x).max(), 1e-9)), 20 * np.log10(max(np.sqrt(np.mean(x ** 2)), 1e-9))
+
+def scale_to_peak(x, peak_db):
+    return x * (10 ** (peak_db / 20) * 32768 / np.abs(x).max())
+
+def prep(src, dst, rate, start, length, peak_db=-18.0):
+    x, r = read_wav_mix(src)
+    a = int(round(start * r))
+    x = x[a:a + int(round(length * r))].copy()
+    n = int(0.1 * r)                                  # 100 ms fade-out; the attack is untouched
+    x[-n:] *= np.hanning(2 * n)[n:]
+    x = to_int16(scale_to_peak(resample(x, r, rate), peak_db))
+    write_wav(dst, x, rate)
+    print("%s: %d samples, %d Hz, %.3f s, first sample %d, peak %.1f dBFS, RMS %.1f dBFS" % ((dst, len(x), rate, len(x) / rate, x[0]) + level(x)))
+
+def gen_tone(dst, rate, freq, cycles, peak_db=-20.0):
+    n = int(round(cycles * rate / freq))
+    x = to_int16(scale_to_peak(np.sin(2 * np.pi * freq * np.arange(n) / rate), peak_db))
+    write_wav(dst, x, rate)
+    print("%s: %d samples, %.1f cycles, loop %s, peak %.1f dBFS, RMS %.1f dBFS" % ((dst, n, n * freq / rate, "seamless" if abs(n * freq / rate - round(n * freq / rate)) < 1e-9 else "NOT a whole number of cycles") + level(x)))
+
+# Hand-written: no library equivalent (a fixed modal wood knock, ours, no licence question).
+KNOCK_MODES = ((310.0, 1.0, 0.060), (480.0, 0.8, 0.050), (640.0, 0.6, 0.040), (790.0, 0.4, 0.030))   # Hz, amplitude, T60 in s
+
+def gen_knock(dst, rate, peak_db=-18.0, length=0.3):
+    n = int(round(length * rate))
+    t = np.arange(n) / rate
+    x = sum(a * np.exp(-6.908 * t / t60) * np.sin(2 * np.pi * f * t) for f, a, t60 in KNOCK_MODES)
+    na = int(round(0.002 * rate))
+    x[:na] *= np.hanning(2 * na)[:na]                  # 2 ms raised-cosine attack, starts at zero
+    nf = int(0.1 * rate)
+    x[-nf:] *= np.hanning(2 * nf)[nf:]                 # 100 ms fade-out (the modes are already at -200 dB by then)
+    x = to_int16(scale_to_peak(x, peak_db))
+    write_wav(dst, x, rate)
+    print("%s: %d samples, %d Hz, %.3f s, first sample %d, peak %.1f dBFS, RMS %.1f dBFS" % ((dst, n, rate, n / rate, x[0]) + level(x)))
+
+def gen_noise(dst, rate, length, lo, hi, peak_db=-20.0):
+    """Random phase on every FFT bin in lo..hi Hz, amplitude ~ 1/sqrt(f) (pink-ish). The signal is periodic in its length, so it loops without a seam."""
+    n = int(round(length * rate))
+    fr = np.fft.rfftfreq(n, 1 / rate)
+    mag = np.where((fr >= lo) & (fr <= hi), 1 / np.sqrt(np.maximum(fr, 1.0)), 0.0)
+    ph = np.exp(2j * np.pi * np.random.default_rng(1).random(len(fr)))
+    x = to_int16(scale_to_peak(np.fft.irfft(mag * ph, n), peak_db))
+    write_wav(dst, x, rate)
+    print("%s: %d samples, band %d-%d Hz, loops seamless, peak %.1f dBFS, RMS %.1f dBFS" % ((dst, n, lo, hi) + level(x)))
+
+def pack(src, prefix, loop=False):
+    """S, +H, -H. A one-shot is zero-padded to twice its length for the Hilbert shift, then cropped (no circular wrap)."""
+    s, rate = read_wav(src)
+    if loop:
+        h = hilbert(s)
+    else:
+        h = hilbert(np.concatenate([s, np.zeros(len(s), dtype=s.dtype)]))[:len(s)]
+    hp = to_int16(h)
+    enc = {"S": adpcm_encode(s), "HP": adpcm_encode(hp)}
+    enc["HN"] = adpcm_negate(enc["HP"])
+    total16 = total4 = 0
+    neg = lambda a: np.clip(-a.astype(np.int32), -32768, 32767).astype(np.int16)   # PCM16 negate: plain integer -x, +32767 at the rail
+    for tag, pcm in (("S", s), ("HP", hp), ("HN", to_int16(-h)), ("SN", neg(s))):
+        write_wav("%s_%s.wav" % (prefix, tag), pcm, rate)
+        open("%s_%s.pcm16" % (prefix, tag), "wb").write(np.asarray(pcm, dtype="<i2").tobytes())   # headerless little-endian, as AICA reads it
+        if tag != "SN":
+            open("%s_%s.adpcm" % (prefix, tag), "wb").write(enc[tag])
+            total16 += len(pcm) * 2; total4 += len(enc[tag])
+        print("%-3s %6d samples  16-bit %6d B  ADPCM %5s B  peak %.1f dBFS  RMS %.1f dBFS" % ((tag, len(pcm), len(pcm) * 2, len(enc[tag]) if tag != "SN" else "-") + level(pcm)))
+    print("S, +H, -H: 16-bit %.1f KB, ADPCM %.1f KB (1 KB = 1024 B)" % (total16 / 1024, total4 / 1024))
+
 def snr_db(ref, test):
     ref, test = ref.astype(np.float64), test.astype(np.float64)
     return 10 * np.log10(np.sum(ref ** 2) / max(np.sum((ref - test) ** 2), 1e-12))
@@ -132,6 +224,16 @@ def main(argv):
         write_wav(argv[3], adpcm_decode(open(argv[2], "rb").read()), int(argv[4]))
     elif len(argv) == 4 and argv[1] == "negate":
         open(argv[3], "wb").write(adpcm_negate(open(argv[2], "rb").read()))
+    elif len(argv) in (7, 8) and argv[1] == "prep":
+        prep(argv[2], argv[3], int(argv[4]), float(argv[5]), float(argv[6]), *map(float, argv[7:]))
+    elif len(argv) in (7, 8) and argv[1:3] == ["gen", "tone"]:
+        gen_tone(argv[3], int(argv[4]), float(argv[5]), float(argv[6]), *map(float, argv[7:]))
+    elif len(argv) in (5, 6) and argv[1:3] == ["gen", "knock"]:
+        gen_knock(argv[3], int(argv[4]), *map(float, argv[5:]))
+    elif len(argv) in (8, 9) and argv[1:3] == ["gen", "noise"]:
+        gen_noise(argv[3], int(argv[4]), float(argv[5]), float(argv[6]), float(argv[7]), *map(float, argv[8:]))
+    elif len(argv) in (4, 5) and argv[1] == "pack":
+        pack(argv[2], argv[3], len(argv) == 5 and argv[4] == "loop")
     elif len(argv) == 4 and argv[1] == "hilbert":
         pcm, rate = read_wav(argv[2]); h = hilbert(pcm)
         write_wav(argv[3] + "_S.wav", pcm, rate); write_wav(argv[3] + "_HP.wav", to_int16(h), rate); write_wav(argv[3] + "_HN.wav", to_int16(-h), rate)
