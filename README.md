@@ -34,7 +34,9 @@ The title screen is the first goal: a still and streamed music, on the Dreamcast
 
 | Library | Pin | Use | How it arrives |
 |---|---|---|---|
-| SH4ZAM | v0.10.0 | SH-4 math, always linked | `fresh_deps.py` clones `third_party/sh4zam` |
+| SH4ZAM | v0.11.0 | SH-4 math, always linked | `fresh_deps.py` clones `third_party/sh4zam` |
+| KOSMOS Maths | 1871c17 | SH-4 batch maths and kernels SH4ZAM lacks (header-only, needs SH4ZAM at 3cdff11 or later, so v0.11.0) | git submodule `third_party/kosmaths` |
+| ARM7fold | 5d595dd | Q16.16 maths for the AICA ARM7DI | git submodule `third_party/ARM7fold` |
 | SH4DER-PVR | 76d12c9c | post-processing, per-vertex light, soft character self-shadow; `USE_SH4DER=1` | `fresh_deps.py` clones `third_party/sh4der-pvr` |
 | KallistiOS | v2.2.0-1050-g568c3404 | the Dreamcast SDK | external, `KOS_BASE` |
 | mkdcdisc | 2b98b0d | disc image | external, `MKDCDISC` |

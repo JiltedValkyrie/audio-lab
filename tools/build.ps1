@@ -1,6 +1,6 @@
 # Build the title-screen image: assets from the owner's disc (tools/build_assets.py), ELF with KOS, disc image with mkdcdisc.
 # Reads config\config.local. Every child hidden, output to build\build.log. Image: $DC_OUT\dc-<PORT_NAME>-test.cdi (numbered images are the lead's job).
-param([switch]$SkipAssets, [string]$Out = "")
+param([switch]$SkipAssets, [string]$Out = "", [string]$App = "main")   # -App t0_lock builds the T0 lock test (no title assets needed: use -SkipAssets)
 $ErrorActionPreference = "Continue"   # native tools write progress to stderr; failures are caught by exit code
 $root = Split-Path -Parent $PSScriptRoot
 $cfg = @{}
@@ -16,7 +16,7 @@ $msys = $cfg["MSYS2_ROOT"]
 function U($p) { $p = $p.Replace([string][char]92, '/'); if ($p -match '^([A-Za-z]):(.*)') { return '/' + $Matches[1].ToLower() + $Matches[2] } return $p }
 $kos = U $cfg["KOS_BASE"]; $cc = U $cfg["KOS_CC_BASE"]; $proj = U $root
 $sh = Join-Path $msys "usr\bin\bash.exe"
-$cmd = "export PATH=/mingw64/bin:$cc/bin:`$PATH; export KOS_CC_BASE=$cc; source $kos/environ.sh; cd $proj && make -j2 PROJECT=$name"
+$cmd = "export PATH=/mingw64/bin:$cc/bin:`$PATH; export KOS_CC_BASE=$cc; source $kos/environ.sh; cd $proj && make -j2 PROJECT=$name APP=$App"
 & $sh -lc $cmd *>> $log
 if ($LASTEXITCODE) { throw "make failed, see build\build.log" }
 $stage = Join-Path $root "build\disc"

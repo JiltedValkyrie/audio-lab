@@ -1,0 +1,6 @@
+[submodule "third_party/ARM7fold"]
+	path = third_party/ARM7fold
+	url = https://github.com/JiltedValkyrie/ARM7fold.git
+[submodule "third_party/kosmaths"]
+	path = third_party/kosmaths
+	url = https://github.com/JiltedValkyrie/kosmaths.git

@@ -12,7 +12,7 @@ import pathlib, re, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # name: (folder, url, pin, file that proves the clone). A pin starting with "v" is a tag, else a commit.
 REPOS = {
-    "SH4ZAM": ("third_party/sh4zam", "https://github.com/gyrovorbis/sh4zam.git", "v0.10.0", "include/sh4zam/shz_sh4zam.h"),
+    "SH4ZAM": ("third_party/sh4zam", "https://github.com/gyrovorbis/sh4zam.git", "v0.11.0", "include/sh4zam/shz_sh4zam.h"),
     "SH4DER-PVR": ("third_party/sh4der-pvr", "https://github.com/JiltedValkyrie/SH4DER-PVR", "76d12c9c5d082c042157f3dca1d8ef621f2464bc", "include/sh4der_core.h"),
     "SH4DOW-DC": ("third_party/sh4dow-dc", "https://github.com/JiltedValkyrie/SH4DOW-DC", "bed4aa36e66cb4ec83d267fd0ccb0b24ec245e60", "include/sh4dow_dc.h"),
 }

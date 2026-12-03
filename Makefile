@@ -14,10 +14,11 @@ $(warning KOS_CFLAGS lacks -DNDEBUG -DDBGLOG_DISABLED: KOS asserts and debug log
 endif
 PROJECT ?= port
 SH4ZAM    ?= third_party/sh4zam
+KOSMATHS  ?= third_party/kosmaths
 SH4DER    ?= third_party/sh4der-pvr
 SH4DOW    ?= third_party/sh4dow-dc
 SH4ZAM_LIB = $(SH4ZAM)/build/libsh4zam.a
-MATHFLAGS = -I$(SH4ZAM)/include -ffast-math -ffp-contract=fast -mfsrra -mfsca -fno-math-errno
+MATHFLAGS = -I$(SH4ZAM)/include -I$(KOSMATHS)/include -ffast-math -ffp-contract=fast -mfsrra -mfsca -fno-math-errno
 # USE_SH4DOW=1 / USE_SH4DER=1: build and link the effect libraries (static archives, only the used parts are pulled in). Off by default: the title screen uses neither.
 USE_SH4DOW ?= 0
 USE_SH4DER ?= 0
@@ -47,7 +48,13 @@ SH4DER_SRCS = $(wildcard $(SH4DER)/src/*.c)
 LIBS += build/libsh4der_pvr.a
 endif
 TARGET = build/$(PROJECT).elf
-OBJS = build/main.o
+# APP picks the program: main (title screen skeleton, default) or t0_lock (F-AUD-T0 lock null test). tools/build.ps1 -App t0_lock.
+APP ?= main
+OBJS = build/$(APP).o
+ifeq ($(APP),t0_lock)
+OBJS += build/aica_reg.o
+LIBS =                          # T0 uses no SH4ZAM and no effect library
+endif
 all: $(TARGET)
 build/%.o: src/%.c
 	@mkdir -p build

@@ -1,4 +1,4 @@
-# SH4ZAM v0.10.0 source list (the pin in tools/fresh_deps.py). Upstream drops old files such as shz_matrix.c / shz_quat.c / shz_xmtrx.c; list only what this pin has.
+# SH4ZAM v0.11.0 source list (the pin in tools/fresh_deps.py). Upstream drops old files such as shz_matrix.c / shz_quat.c / shz_xmtrx.c; list only what this pin has.
 # Builds build/libsh4zam.a from this checkout's source/ with the KOS toolchain, same sources and same flags as the project's MATHFLAGS.
 SHZ_DIR := third_party/sh4zam
 SHZ_CSRC := $(SHZ_DIR)/source/sh4/shz_complex_sh4.c $(SHZ_DIR)/source/sh4/shz_matrix_sh4.c $(SHZ_DIR)/source/shz_version.c $(SHZ_DIR)/source/sw/shz_complex_sw.c $(SHZ_DIR)/source/sw/shz_matrix_sw.c $(SHZ_DIR)/source/sw/shz_xmtrx_sw.c

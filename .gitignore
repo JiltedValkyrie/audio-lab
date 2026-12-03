@@ -9,3 +9,5 @@ out/
 __pycache__/
 third_party/*
 HUMAN.md
+!third_party/ARM7fold
+!third_party/kosmaths
