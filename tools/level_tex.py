@@ -3,8 +3,8 @@
 
     python tools/level_tex.py <dir with tile_wall.pgm tile_floor.pgm tile_tile.pgm height_wall.pgm> <out TILES.BIN> [out HEIGHT.BIN]
 
-Three tiles in LV_TEX order (wall, floor, tile), each a 64 x 64 grey RGB565 twiddled texture, NO mip levels (owner, 2026-12-03:
-the single-pass trilinear mips banded on b7; the level draws them bilinear): 64 x 64 x 2 = 8,192 bytes a tile, 24,576 bytes the file
+Three tiles in LV_TEX order (wall, floor, tile), each a 64 x 64 grey RGB565 twiddled texture, NO mip levels
+(single-pass trilinear over a mip chain bands on the PVR; the level draws them bilinear): 64 x 64 x 2 = 8,192 bytes a tile, 24,576 bytes the file
 (build output, never committed). Twiddle: texel (x, y) is texel number spread(y) | spread(x) << 1, spread() puts bit k of its argument
 at bit 2k (KOS TWIDOUT). Grey 8 bit packed r5 g6 b5 with rounding.
 """

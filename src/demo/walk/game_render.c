@@ -7,7 +7,7 @@
 #include "level_data.h"
 #include "sh4der_normalmap.h"
 
-#define TILE_BYTES 8192u                            /* one 64 x 64 16-bit twiddled tile, no mip levels (owner: mips banded): 8,192 B */
+#define TILE_BYTES 8192u                            /* one 64 x 64 16-bit twiddled tile, no mip levels (single-pass trilinear mips band): 8,192 B */
 #define TILE_FILE  "/cd/TILES.BIN"                   /* wall, floor, tile in LV_TEX order, written by tools/level_tex.py at disc build */
 #define HEIGHT_FILE "/cd/HEIGHT.BIN"                 /* the wall tile's height, 64 x 64 bytes, row 0 = v 0 (the bottom of the panel), the same rows as the picture (tools/level_tex.py) */
 #define GREY_BYTES (GN_SIDE * GN_SIDE)
@@ -153,7 +153,7 @@ static unsigned send_cell(const gv_cell_t *c, int which) {
     sh4der_normalmap_vert_t t[GV_NM_VERTS];
     for (int k = 0; k < c->n; ++k) {
         t[k].x = c->v[k].x; t[k].y = c->v[k].y; t[k].z = c->v[k].z; t[k].u = c->v[k].u; t[k].v = c->v[k].v;
-        t[k].argb = which < 0 ? grey(0.5f * (1.0f - c->sv[k] * c->k)) : which < GV_NM_PASSES ? grey(c->w[which] * c->sv[k]) : c->v[k].argb;
+        t[k].argb = which < 0 ? grey(0.5f * shz_fmaf(-c->sv[k], c->k, 1.0f)) : which < GV_NM_PASSES ? grey(c->w[which] * c->sv[k]) : c->v[k].argb;
     }
     return sh4der_normalmap_send_fan(t, c->n);
 }

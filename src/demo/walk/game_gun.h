@@ -1,4 +1,4 @@
-/* First-person pistol, shot trace (hit and ricochet) and the additive effects. Pure math, no PVR (-DGM_HOST builds on a PC).
+/* First-person pistol, shot trace (hit and ricochet) and the additive effects. Pure math, no PVR (builds on a PC on SH4ZAM's portable C path).
  * The pistol is gun_data.c (KATAM4RI rs_model_p365, tools/gun_model.py); the tracer follows rs_tracer / rs_draw_tracers (a camera-facing triangle, head 0.12 m).
  * Own: the 4-frame kick, the trace against lv_seg and the floor and ceiling planes, the mirror bounce, the sparks and the muzzle flash.
  * gg_build gives two batches of strips in the format of game_view (screen x y, z = depth key, flat colour):
@@ -19,10 +19,10 @@
 #define GG_FX_S      0.10f      /* tracer, bounce and sparks fade out in this time */
 #define GG_RANGE_M   60.0f
 #define GG_BOUNCE_M  12.0f
-#define GG_LAMP_PEAK  GV_LIGHT_PEAK      /* muzzle light: peak, x GG_LAMP_DECAY every frame, off after GG_LAMP_S (Cortana) */
+#define GG_LAMP_PEAK  GV_LIGHT_PEAK      /* muzzle light: peak, x GG_LAMP_DECAY every frame, off after GG_LAMP_S */
 #define GG_LAMP_DECAY 0.55f
 #define GG_LAMP_S     0.12f
-#define GG_LAMP_VIEW  0.5f      /* the pistol is brighter by this x lamp (ASSUMPTION: Cortana gave no number) */
+#define GG_LAMP_VIEW  0.5f      /* the pistol is brighter by this x lamp (ASSUMPTION: tuned by eye, not measured) */
 #define GG_PING_S    0.060f     /* the ping (second IMPACT, id 1) follows the first impact by this long, so the two read as two sounds */
 
 typedef struct { gv_vert_t v[GG_OP_VERTS]; uint16_t strip_len[GG_OP_STRIPS]; int nv, ns; } gg_batch_op_t;

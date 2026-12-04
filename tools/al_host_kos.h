@@ -1,9 +1,8 @@
-/* Host stand-ins for the KOS and SH4ZAM calls src/core/al_pool.c makes, for tools/al_pool_check.c only (built with -DAL_HOST). Says nothing about the chip.
+/* Host stand-ins for the KOS calls src/core/al_pool.c makes (KOS does not build for the host; maths is the real SH4ZAM, never faked), for tools/al_pool_check.c only (built with -DAL_HOST). Says nothing about the chip.
  * Command layout copied in shape from KOS dc/sound/aica_comm.h (aica_cmd_t, aica_channel_t, AICA_CMDSTR_CHANNEL); the values the check needs are the ones al_pool.c sets. */
 #ifndef AL_HOST_KOS_H
 #define AL_HOST_KOS_H
 
-#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -36,11 +35,5 @@ typedef struct { uint32_t cmd, base, type, length, loop, loopstart, loopend, fre
 #define AICA_SM_16BIT       0
 int snd_sh4_to_aica(void *packet, uint32_t size);
 
-typedef struct { float sin, cos; } shz_sincos_t;
-static inline shz_sincos_t shz_sincosf(float r) { shz_sincos_t s = { sinf(r), cosf(r) }; return s; }
-static inline float shz_atan2f(float y, float x) { return atan2f(y, x); }
-static inline float shz_sqrtf(float x) { return sqrtf(x); }
-static inline float shz_log2f(float x) { return log2f(x); }
-#define SHZ_F_PI 3.14159265359f
 
 #endif

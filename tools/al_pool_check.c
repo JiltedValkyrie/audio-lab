@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "al_host_kos.h"
+#include <sh4zam/shz_sh4zam.h>
 #include "aica_reg.h"
 #include "al_shadow.h"
 #include "al_pool.h"

@@ -49,7 +49,7 @@ def tile_wall():
     for i in range(N):
         t[0][i] = 0.77; t[i][0] = 0.77               # the joint (designer: thin, quiet up close)
     for x, y in TIE:
-        t[y][x] = 0.85                               # one texel (3 cm): bilinear makes it a soft dot (no mips: owner, 2026-12-03)
+        t[y][x] = 0.85                               # one texel (3 cm): bilinear makes it a soft dot (no mip levels)
     return t
 
 def tile_floor():

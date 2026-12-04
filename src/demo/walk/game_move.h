@@ -1,4 +1,4 @@
-/* First-person movement, collision and room id against the baked level (level_data.h). Pure math, no KOS: host-testable (-DGM_HOST).
+/* First-person movement, collision and room id against the baked level (level_data.h). Pure math, no KOS: host-testable (SH4ZAM's portable C path).
  * Axes as the mailbox: metres, x right, y forward, z up; yaw radians about +z, 0 = facing +y, counter-clockwise positive.
  * Cost: state 64 B, code about 2 KB, per frame about 0.05 ms (137 wall segments, circle test, 2 substeps). RAM/VRAM/AICA otherwise 0. */
 #ifndef GAME_MOVE_H

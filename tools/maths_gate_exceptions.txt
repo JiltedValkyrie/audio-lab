@@ -1,0 +1,9 @@
+# Maths gate exceptions: one site per line,  path:line-text | reason  (matched on the line's text). tools/maths_gate.py reads it.
+# A stale entry (no longer matches) fails the gate. No maths entries: every maths hit in src/ was swapped to SH4ZAM / Kosmaths.
+# Maths sites kept on purpose but outside the gate's rules ((int)(x + 0.5f) roundings, fsrra helpers, Kosmaths exp, sums whose fused product
+# would change) are listed with reasons in the maths pass report.
+src/apps/main.c:bytes asked for both channels | comment words: "asked" is the stream callback's byte request, not a person
+src/demo/knock/knock.c:the 120 ms PREP_MS lead absorbs it | comment words: "lead" is a lead time
+tools/level_lights.cfg:pools lead north | comment words: "lead" is a verb (the light pools run north)
+tools/sampletool.py:a cosine lead is -cos here | comment words: "lead" is a phase lead
+tools/lod/cross_quads.py:corners ordered | comment words: "ordered" is vertex order

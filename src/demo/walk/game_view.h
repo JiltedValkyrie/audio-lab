@@ -1,4 +1,4 @@
-/* First-person view of the baked level: room cull, back-face cull, near-plane clip, projection to 640x480. Pure math, no PVR (-DGM_HOST builds on a PC).
+/* First-person view of the baked level: room cull, back-face cull, near-plane clip, projection to 640x480. Pure math, no PVR (builds on a PC on SH4ZAM's portable C path).
  * Output is a list of convex strips (vertex order already zig-zag, vertex colour, texture coordinates, one texture id a strip: LV_TEX_*) that game_render.c copies into the PVR opaque list, one header a texture.
  * Cost: RAM 38.4 KB (vertex buffer 1536 x 24 B = 36,864 B + strip lengths 1,024 B + strip textures 512 B); ELF code about 1.5 KB; per frame about 0.4 ms for the hall in view (ESTIMATE, FTRV per vertex). */
 #ifndef GAME_VIEW_H
@@ -16,8 +16,8 @@
 typedef struct { float x, y, z; uint32_t argb; float u, v; } gv_vert_t;    /* x,y screen pixels, z = 1/depth (PVR depth), u,v in repeats (0 when untextured), 24 B */
 /* The muzzle light of a shot: a point light, reach per room (no ray): the muzzle's room whole, rooms through an open edge x GV_LIGHT_NEAR. k = peak x decay (0 = off). */
 #define GV_LIGHT_NEAR 0.4f
-#define GV_LIGHT_R    8.0f                 /* metres (owner: 8 m) */
-#define GV_LIGHT_R_C  1.00f                /* colour, Cortana */
+#define GV_LIGHT_R    8.0f                 /* metres */
+#define GV_LIGHT_R_C  1.00f                /* colour: warm, a powder flash */
 #define GV_LIGHT_G_C  0.72f
 #define GV_LIGHT_B_C  0.38f
 typedef struct { float x, y, z, k; int room; } gv_light_t;

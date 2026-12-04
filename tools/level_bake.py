@@ -47,7 +47,7 @@ def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
 REPEAT_M = {1: 2.0, 2: 2.0, 3: 0.6}      # metres a texture repeat: wall tile, floor tile, room E's tile (tools/level_tiles.py)
 
 def face_tex(matname, n, p):
-    """Texture id and the vertices' texture coordinates (int, 8.8 fixed, one tile = 256). Rules from Cortana's set B: material 'tile' takes the 0.6 m tile on every
+    """Texture id and the vertices' texture coordinates (int, 8.8 fixed, one tile = 256). Rules of tile set B: material 'tile' takes the 0.6 m tile on every
     surface of its room but the ceiling; otherwise a floor (normal z > 0.7) the floor tile, a wall the wall tile, a ceiling none. Box projection in world metres: the face's dominant
     normal axis picks the plane (z: x,y; x: y,z; y: x,z), uv = metres / repeat; row 0 of the tile is v = 0. A whole number of tiles is taken off each face so the numbers stay small."""
     if n[2] < -0.7 or min(q[2] for q in p) > 3.9: tex = 0     # a ceiling, or any face wholly above 3.9 m (the sloped roof of room E): flat, one rule for the level

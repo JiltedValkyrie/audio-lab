@@ -1,6 +1,6 @@
 /* Normal map on the walls, flash only: SH4DER-PVR's highlight-power-2 method (sh4der_normalmap.h, pinned) with two grey passes, N.x N.z and N.y N.z.
  * The picture is the wall tile; the relief is the height tile (tools/level_tiles.py height_wall, 64 x 64, staged as HEIGHT.BIN). The light is the muzzle flash.
- * Pure math, no PVR (-DGM_HOST builds on a PC): the maps and the passes' weights are made here, game_render.c uploads and draws them.
+ * Pure math, no PVR (builds on a PC on SH4ZAM's portable C path): the maps and the passes' weights are made here, game_render.c uploads and draws them.
  *
  * What it takes: a wall face (tile_wall) of the muzzle's room within GV_LIGHT_R of the muzzle becomes a cell: game_view.c draws it as a flat level in the opaque list (grey, kept
  * at half), then game_render.c adds the grey maps (translucent list, ONE x ONE, vertex colour = pass weight x the cell's strength) and last the wall tile with
@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define GN_SIDE   64
-#define GN_RELIEF 2.0f          /* depth of the full height range in texels (ASSUMPTION: a joint 2 texels deep); Cortana tunes */
+#define GN_RELIEF 2.0f          /* depth of the full height range in texels (ASSUMPTION: a joint 2 texels deep; a look value) */
 #define GN_GAIN   1.0f          /* highlight gain on SH4DER_NORMALMAP_STRENGTH 0.65 (ASSUMPTION) */
 #define GN_PASSES 2             /* grey passes a cell takes: one for N.x N.z, one for N.y N.z (the sign picks the + or - copy) */
 enum { GN_XZP, GN_XZN, GN_YZP, GN_YZN, GN_MAPS };

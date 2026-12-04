@@ -1,19 +1,12 @@
 #include "game_gun.h"
 #include "gun_data.h"
 #include "level_data.h"
-#ifdef GM_HOST
-#include <math.h>
-static void sincos_(float a, float *s, float *c) { *s = sinf(a); *c = cosf(a); }
-static float sqrt_(float x) { return sqrtf(x); }
-static float inv_(float x) { return 1.0f / x; }
-#else
 #include <sh4zam/shz_sh4zam.h>
 static void sincos_(float a, float *s, float *c) { shz_sincos_t r = shz_sincosf(a); *s = r.sin; *c = r.cos; }
 static float sqrt_(float x) { return shz_sqrtf(x); }
 static float inv_(float x) { return shz_invf_fsrra(x); }
-#endif
 
-#define GUN_FOCAL     457.0f    /* the pistol is projected with the 70 degree field it was posed in (Cortana's mock), not the world's 75 */
+#define GUN_FOCAL     457.0f    /* the pistol is projected with the 70 degree field it was posed in (the mock's pose), not the world's 75 */
 #define GUN_DEPTH     7.0f      /* key added to 1 / y: above the near plane's 1 / 0.15 = 6.7, so no wall hides the pistol */
 #define FLASH_DEPTH   7.2f      /* above the pistol */
 #define TRACER_HALF_M 0.06f     /* KATAM4RI's P365 tracer_width 0.12 m */
@@ -28,8 +21,8 @@ void gg_init(gg_state_t *g) {
 
 void gg_step(gg_state_t *g, float dt) {
     g->kick_age += dt; g->fx_age += dt; g->flash = 0;
-    if (g->kick_age > 99.0f) g->kick_age = 99.0f;
-    if (g->fx_age > 99.0f) g->fx_age = 99.0f;
+    g->kick_age = shz_fminf(99.0f, g->kick_age);
+    g->fx_age = shz_fminf(99.0f, g->fx_age);
     if (g->ping_wait) g->ping_age += dt;
     g->lamp = g->fx_age < GG_LAMP_S ? g->lamp * GG_LAMP_DECAY : 0.0f;       /* per frame, as costed: x 0.55 a frame, gone at 120 ms */
 }
@@ -47,12 +40,12 @@ int gg_ping_due(gg_state_t *g, gg_hit_t *out) {
 
 static float kick_of(const gg_state_t *g) {
     float k = 1.0f - g->kick_age * (1.0f / GG_KICK_S);
-    return k < 0.0f ? 0.0f : k;
+    return shz_fmaxf(0.0f, k);
 }
 
 /* the first thing the ray o + t d (unit d) meets within maxt: a wall (2D ray against lv_seg), the floor z = 0, or the ceiling z = H */
 static int trace(float ox, float oy, float oz, const float d[3], float maxt, float H, int room, gg_hit_t *h) {
-    float hl = sqrt_(d[0] * d[0] + d[1] * d[1]), best = maxt, wnx = 0.0f, wny = 0.0f;
+    float hl = sqrt_(shz_vec2_magnitude_sqr(shz_vec2_init(d[0], d[1]))), best = maxt, wnx = 0.0f, wny = 0.0f;
     int kind = GG_NONE, wtag = 0;
     if (hl > 1e-4f) {
         float dist, nx, ny; int tag;
@@ -91,7 +84,7 @@ void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
     sh->h1.kind = sh->h2.kind = GG_NONE;
     if (trace(ex, ey, ez, d, GG_RANGE_M, H, s->room, &sh->h1)) {
         const gg_hit_t *h = &sh->h1;
-        float dn = d[0] * h->nx + d[1] * h->ny + d[2] * h->nz;
+        float dn = shz_dot6f(d[0], d[1], d[2], h->nx, h->ny, h->nz);
         float rd[3] = { d[0] - 2.0f * dn * h->nx, d[1] - 2.0f * dn * h->ny, d[2] - 2.0f * dn * h->nz };
         trace(h->x + h->nx * 0.02f, h->y + h->ny * 0.02f, h->z + h->nz * 0.02f, rd, GG_BOUNCE_M, H, s->room, &sh->h2);
     }
@@ -154,12 +147,12 @@ static void tracer(gg_batch_tr_t *bt, const float a_in[3], const float b_in[3], 
     if (a[2] < GV_NEAR || b[2] < GV_NEAR) {
         float *in = a[2] < GV_NEAR ? b : a, *out = a[2] < GV_NEAR ? a : b;
         float t = (GV_NEAR - in[2]) / (out[2] - in[2]);
-        for (int i = 0; i < 3; ++i) out[i] = in[i] + (out[i] - in[i]) * t;
+        for (int i = 0; i < 3; ++i) out[i] = shz_lerpf(in[i], out[i], t);
         out[2] = GV_NEAR;
     }
     float pa[3], pb[3]; to_screen(a[0], a[1], a[2], GV_FOCAL, pa); to_screen(b[0], b[1], b[2], GV_FOCAL, pb);
-    float half = TRACER_HALF_M * GV_FOCAL * pb[2]; if (half < TRACER_MIN_PX) half = TRACER_MIN_PX;
-    float dx = pb[0] - pa[0], dy = pb[1] - pa[1], l2 = dx * dx + dy * dy;
+    float half = TRACER_HALF_M * GV_FOCAL * pb[2]; half = shz_fmaxf(TRACER_MIN_PX, half);
+    float dx = pb[0] - pa[0], dy = pb[1] - pa[1], l2 = shz_vec2_magnitude_sqr(shz_vec2_init(dx, dy));
     if (l2 < 1e-6f) return;
     float k = half * inv_(sqrt_(l2));
     float q[3][3] = { { pa[0], pa[1], pa[2] }, { pb[0] - dy * k, pb[1] + dx * k, pb[2] }, { pb[0] + dy * k, pb[1] - dx * k, pb[2] } };
@@ -175,12 +168,12 @@ void gg_build(const gg_state_t *g, const gm_state_t *s, gg_batch_op_t *op, gg_ba
         if (g->lamp > 0.0f) {                                       /* the flash lights the pistol: warm, x (1 + view x lamp) */
             float sr = 1.0f + GG_LAMP_VIEW * g->lamp * GV_LIGHT_R_C, sg = 1.0f + GG_LAMP_VIEW * g->lamp * GV_LIGHT_G_C, sb = 1.0f + GG_LAMP_VIEW * g->lamp * GV_LIGHT_B_C;
             float r = (float)((cargb >> 16) & 255) * sr, gg = (float)((cargb >> 8) & 255) * sg, b = (float)(cargb & 255) * sb;
-            cargb = (cargb & 0xFF000000u) | ((uint32_t)(r > 255.0f ? 255.0f : r) << 16) | ((uint32_t)(gg > 255.0f ? 255.0f : gg) << 8) | (uint32_t)(b > 255.0f ? 255.0f : b);
+            cargb = (cargb & 0xFF000000u) | ((uint32_t)shz_fminf(255.0f, r) << 16) | ((uint32_t)shz_fminf(255.0f, gg) << 8) | (uint32_t)shz_fminf(255.0f, b);
         }
         static const uint8_t ord[4] = { 0, 1, 3, 2 };
         for (int i = 0; i < 4; ++i) {
             const float *a = c->p0[ord[i]], *b = c->p1[ord[i]];
-            float x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k, z = a[2] + (b[2] - a[2]) * k;
+            float x = shz_lerpf(a[0], b[0], k), y = shz_lerpf(a[1], b[1], k), z = shz_lerpf(a[2], b[2], k);
             float iy = inv_(y);
             gv_vert_t *o = &op->v[op->nv++];
             o->x = 320.0f + GUN_FOCAL * x * iy; o->y = 240.0f - GUN_FOCAL * z * iy; o->z = iy + GUN_DEPTH; o->argb = cargb; o->u = o->v = 0.0f;
@@ -198,7 +191,7 @@ void gg_build(const gg_state_t *g, const gm_state_t *s, gg_batch_op_t *op, gg_ba
         int ok1 = sh->h1.kind != GG_NONE;
         if (ok1) {
             float run = g->fx_age * (1.0f / GG_FX_S) * 0.7f;                    /* the tail runs toward the hit: 0 to 70 % */
-            float tail[3] = { m[0] + (hit1[0] - m[0]) * run, m[1] + (hit1[1] - m[1]) * run, m[2] + (hit1[2] - m[2]) * run }, ct[3];
+            float tail[3] = { shz_lerpf(m[0], hit1[0], run), shz_lerpf(m[1], hit1[1], run), shz_lerpf(m[2], hit1[2], run) }, ct[3];
             world_to_cam(&r, &f, &u, e, tail, ct); world_to_cam(&r, &f, &u, e, hit1, c1);
             tracer(tr, ct, c1, argb_a(0.70f * fade, 0xffc04du));
             if (sh->h2.kind != GG_NONE) {

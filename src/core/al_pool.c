@@ -11,8 +11,8 @@
 #include <dc/sound/sfxmgr.h>
 #include <dc/sound/aica_comm.h>
 #include <dc/spu.h>
-#include <sh4zam/shz_sh4zam.h>
 #endif
+#include <sh4zam/shz_sh4zam.h>
 #include "aica_reg.h"
 #include "al_shadow.h"
 #include "al_pool.h"
@@ -152,13 +152,13 @@ static void place(int i, const al_mix_t *mix) {
     if (have_lis) {
         float dx = s->x - lis.x, dy = s->y - lis.y, dz = s->z - lis.z;
         shz_sincos_t sc = shz_sincosf(lis.yaw);
-        float lat = dx * sc.cos + dy * sc.sin;                         /* right of the listener: facing (-sin, cos), right (cos, sin) */
-        float fr = -dx * sc.sin + dy * sc.cos;
-        if (lat * lat + fr * fr > 0.09f) {                             /* closer than 0.3 m in plan (own feet): straight ahead */
+        float lat = shz_vec2_dot(shz_vec2_init(dx, dy), shz_vec2_init(sc.cos, sc.sin));                         /* right of the listener: facing (-sin, cos), right (cos, sin) */
+        float fr = shz_vec2_dot(shz_vec2_init(-dx, dy), shz_vec2_init(sc.sin, sc.cos));
+        if (shz_vec2_magnitude_sqr(shz_vec2_init(lat, fr)) > 0.09f) {                             /* closer than 0.3 m in plan (own feet): straight ahead */
             float az = shz_atan2f(lat, fr);                            /* 0 ahead, + right */
             idx = (unsigned)(int)((az + SHZ_F_PI) * ((float)AL_PAN_N / (2.0f * SHZ_F_PI)) + 0.5f) & (AL_PAN_N - 1u);
         }
-        float d = shz_sqrtf(dx * dx + dy * dy + dz * dz);
+        float d = shz_sqrtf(shz_mag_sqr3f(dx, dy, dz));
         if (d > NEAR_M) {
             float t = TL_PER_DOUBLING * shz_log2f(d / NEAR_M);
             tld = t >= (float)TL_DIST_MAX ? TL_DIST_MAX : (unsigned)t;

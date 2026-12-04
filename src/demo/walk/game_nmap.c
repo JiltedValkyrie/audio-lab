@@ -33,10 +33,10 @@ int gn_make_maps(const uint8_t *height, uint8_t grey[GN_MAPS][GN_SIDE * GN_SIDE]
             const float nx = (float)p[0] * (1.0f / 127.0f), ny = (float)p[1] * (1.0f / 127.0f), nz = (float)p[2] * (1.0f / 127.0f);
             const float xz = nx * nz / mxz, yz = ny * nz / myz;
             const unsigned t = sh4der_normalmap_twiddle(x, y);
-            grey[GN_XZP][t] = to_byte(0.5f + 0.5f * xz);
-            grey[GN_XZN][t] = to_byte(0.5f - 0.5f * xz);
-            grey[GN_YZP][t] = to_byte(0.5f + 0.5f * yz);
-            grey[GN_YZN][t] = to_byte(0.5f - 0.5f * yz);
+            grey[GN_XZP][t] = to_byte(shz_fmaf(0.5f, xz, 0.5f));
+            grey[GN_XZN][t] = to_byte(shz_fmaf(-0.5f, xz, 0.5f));
+            grey[GN_YZP][t] = to_byte(shz_fmaf(0.5f, yz, 0.5f));
+            grey[GN_YZN][t] = to_byte(shz_fmaf(-0.5f, yz, 0.5f));
         }
     }
     sc->m_xz = mxz; sc->m_yz = myz;

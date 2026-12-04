@@ -1,17 +1,6 @@
 #include "game_view.h"
 #include "game_nmap.h"
 #include "level_data.h"
-#ifdef GM_HOST
-#include <math.h>
-static float g_m[16];
-static void xm_set(const float *m) { for (int i = 0; i < 16; ++i) g_m[i] = m[i]; }
-static void xm_tf(float x, float y, float z, float *o) {
-    for (int r = 0; r < 3; ++r) o[r] = g_m[r] * x + g_m[4 + r] * y + g_m[8 + r] * z + g_m[12 + r];
-}
-static void sincos_(float a, float *s, float *c) { *s = sinf(a); *c = cosf(a); }
-static float inv_(float x) { return 1.0f / x; }
-static float inv_sqrt_(float x) { return 1.0f / sqrtf(x); }
-#else
 #include <sh4zam/shz_sh4zam.h>
 static shz_mat4x4_t g_mat;
 static void xm_set(const float *m) { for (int i = 0; i < 16; ++i) g_mat.elem[i] = m[i]; shz_xmtrx_load_4x4(&g_mat); }
@@ -19,14 +8,13 @@ static void xm_tf(float x, float y, float z, float *o) { shz_vec4_t r = shz_xmtr
 static void sincos_(float a, float *s, float *c) { shz_sincos_t r = shz_sincosf(a); *s = r.sin; *c = r.cos; }
 static float inv_(float x) { return shz_invf_fsrra(x); }
 static float inv_sqrt_(float x) { return shz_inv_sqrtf_fsrra(x); }  /* FSRRA: 1 / sqrt(x) (shz_invf_fsrra is 1 / x) */
-#endif
 
 typedef struct { float x, y, z; float r, g, b; float u, v; } cv_t;       /* camera space + colour + texture coordinates */
 
 static cv_t lerp_cv(const cv_t *a, const cv_t *b, float t) {
-    cv_t o; o.x = a->x + (b->x - a->x) * t; o.y = a->y + (b->y - a->y) * t; o.z = a->z + (b->z - a->z) * t;
-    o.r = a->r + (b->r - a->r) * t; o.g = a->g + (b->g - a->g) * t; o.b = a->b + (b->b - a->b) * t;
-    o.u = a->u + (b->u - a->u) * t; o.v = a->v + (b->v - a->v) * t; return o;
+    cv_t o; o.x = shz_lerpf(a->x, b->x, t); o.y = shz_lerpf(a->y, b->y, t); o.z = shz_lerpf(a->z, b->z, t);
+    o.r = shz_lerpf(a->r, b->r, t); o.g = shz_lerpf(a->g, b->g, t); o.b = shz_lerpf(a->b, b->b, t);
+    o.u = shz_lerpf(a->u, b->u, t); o.v = shz_lerpf(a->v, b->v, t); return o;
 }
 
 static void emit(gv_frame_t *f, const cv_t *p, int n, int tex) {
@@ -52,10 +40,10 @@ static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, con
     if (n > GV_NM_VERTS) return 0;
     float sv[GV_NM_VERTS], vmax = 0.0f;
     for (int k = 0; k < n; ++k) {
-        const float dx = p[k].x - lc[0], dy = p[k].y - lc[1], dz = p[k].z - lc[2], d2 = dx * dx + dy * dy + dz * dz;
+        const float dx = p[k].x - lc[0], dy = p[k].y - lc[1], dz = p[k].z - lc[2], d2 = shz_mag_sqr3f(dx, dy, dz);
         const float fall = d2 < GV_LIGHT_R * GV_LIGHT_R && d2 > 1e-6f ? 1.0f - d2 * inv_sqrt_(d2) * (1.0f / GV_LIGHT_R) : 1.0f;
         sv[k] = d2 < GV_LIGHT_R * GV_LIGHT_R ? strength * fall * fall : 0.0f;
-        if (sv[k] > vmax) vmax = sv[k];
+        vmax = shz_fmaxf(sv[k], vmax);
     }
     if (vmax < 0.004f) return 0;
     float c[3] = { 0.0f, 0.0f, 0.0f };
@@ -90,7 +78,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
     float ux = sy * sp, uy = -cy * sp, uz = cp;                 /* up */
     /* column-major view matrix: camera x = r.(p-e), y = u.(p-e), z = f.(p-e) */
     float m[16] = { rx, ux, fx, 0, ry, uy, fy, 0, rz, uz, fz, 0,
-                    -(rx * ex + ry * ey + rz * ez), -(ux * ex + uy * ey + uz * ez), -(fx * ex + fy * ey + fz * ez), 1 };
+                    -shz_dot6f(rx, ry, rz, ex, ey, ez), -shz_dot6f(ux, uy, uz, ex, ey, ez), -shz_dot6f(fx, fy, fz, ex, ey, ez), 1 };
     xm_set(m);
     /* Portal narrowing: screen rectangle per room, grown through the open edges. The room the player is in sees the whole screen; a neighbour only sees
      * the screen box of the opening between them (clipped by the rectangle of the room it is entered from). An opening that cannot be projected
@@ -112,16 +100,16 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
                     xm_tf((c & 1) ? E->x1 : E->x0, (c & 1) ? E->y1 : E->y0, (c & 2) ? E->h : 0.0f, o);
                     if (o[2] < GV_NEAR) { behind = 1; continue; }
                     float iz = inv_(o[2]), px = 320.0f + GV_FOCAL * o[0] * iz, py = 240.0f - GV_FOCAL * o[1] * iz;
-                    if (px < bx0) bx0 = px;
-                    if (px > bx1) bx1 = px;
-                    if (py < by0) by0 = py;
-                    if (py > by1) by1 = py;
+                    bx0 = shz_fminf(px, bx0);
+                    bx1 = shz_fmaxf(px, bx1);
+                    by0 = shz_fminf(py, by0);
+                    by1 = shz_fmaxf(py, by1);
                 }
                 if (!behind) {
-                    if (bx0 > nr[0]) nr[0] = bx0;
-                    if (by0 > nr[1]) nr[1] = by0;
-                    if (bx1 < nr[2]) nr[2] = bx1;
-                    if (by1 < nr[3]) nr[3] = by1;
+                    nr[0] = shz_fmaxf(bx0, nr[0]);
+                    nr[1] = shz_fmaxf(by0, nr[1]);
+                    nr[2] = shz_fminf(bx1, nr[2]);
+                    nr[3] = shz_fminf(by1, nr[3]);
                     ok = nr[0] < nr[2] && nr[1] < nr[3];
                 }
                 if (!ok) continue;
@@ -149,7 +137,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
         /* room behind the near plane is skipped whole: forward . (centre - eye) + box half-extent sum (>= radius, conservative) */
         float cx = (R->bmin[0] + R->bmax[0]) * 0.5f - ex, cyy = (R->bmin[1] + R->bmax[1]) * 0.5f - ey, cz = (R->bmin[2] + R->bmax[2]) * 0.5f - ez;
         float rad = (R->bmax[0] - R->bmin[0] + R->bmax[1] - R->bmin[1] + R->bmax[2] - R->bmin[2]) * 0.5f;
-        if (fx * cx + fy * cyy + fz * cz + rad < GV_NEAR) continue;
+        if (shz_dot6f(fx, fy, fz, cx, cyy, cz) + rad < GV_NEAR) continue;
         ++f->rooms_drawn;
         const float lk = !light || light->k <= 0.0f ? 0.0f : light->room == ri ? light->k : (nbr & (1u << ri)) ? light->k * GV_LIGHT_NEAR : 0.0f;   /* its own room whole, the rooms through open edges less, no ray */
         const int lit = lk > 0.0f;
@@ -158,7 +146,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
         if (nm) { xm_tf(light->x, light->y, light->z, lc); lw[0] = light->x; lw[1] = light->y; lw[2] = light->z; }
         for (int fi = R->f0; fi < R->f0 + R->fn; ++fi) {
             const lv_face_t *F = &lv_face[fi]; ++f->faces_in;
-            if (F->nx * ex + F->ny * ey + F->nz * ez + F->d <= 0.0f) { ++f->faces_back; continue; }
+            if (shz_dot6f(F->nx, F->ny, F->nz, ex, ey, ez) + F->d <= 0.0f) { ++f->faces_back; continue; }
             cv_t p[4]; int behind = 0; unsigned all = 15;
             for (int k = 0; k < F->n; ++k) {
                 const lv_vert_t *V = &lv_vert[R->v0 + F->v + k]; float o[3];
@@ -167,15 +155,15 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
                 p[k].r = (float)((V->argb >> 16) & 255); p[k].g = (float)((V->argb >> 8) & 255); p[k].b = (float)(V->argb & 255);
                 p[k].u = (float)V->u * (1.0f / 256.0f); p[k].v = (float)V->v * (1.0f / 256.0f);
                 if (lit) {                                           /* added to the baked colour: k (1 - d/R)^2 n.l, the face normal, no ray */
-                    float dx = light->x - V->x, dy = light->y - V->y, dz = light->z - V->z, d2 = dx * dx + dy * dy + dz * dz;
+                    float dx = light->x - V->x, dy = light->y - V->y, dz = light->z - V->z, d2 = shz_mag_sqr3f(dx, dy, dz);
                     if (d2 < GV_LIGHT_R * GV_LIGHT_R && d2 > 1e-4f) {
-                        float iv = inv_sqrt_(d2), nl = (F->nx * dx + F->ny * dy + F->nz * dz) * iv, fall = 1.0f - d2 * iv * (1.0f / GV_LIGHT_R);
+                        float iv = inv_sqrt_(d2), nl = shz_dot6f(F->nx, F->ny, F->nz, dx, dy, dz) * iv, fall = 1.0f - d2 * iv * (1.0f / GV_LIGHT_R);
                         if (nl > 0.0f) {
                             float w = 255.0f * lk * fall * fall * nl;
                             p[k].r += w * GV_LIGHT_R_C; p[k].g += w * GV_LIGHT_G_C; p[k].b += w * GV_LIGHT_B_C;
-                            if (p[k].r > 255.0f) p[k].r = 255.0f;
-                            if (p[k].g > 255.0f) p[k].g = 255.0f;
-                            if (p[k].b > 255.0f) p[k].b = 255.0f;
+                            p[k].r = shz_fminf(255.0f, p[k].r);
+                            p[k].g = shz_fminf(255.0f, p[k].g);
+                            p[k].b = shz_fminf(255.0f, p[k].b);
                         }
                     }
                 }
@@ -188,10 +176,10 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
                 float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;      /* screen box of the face against the room's portal rectangle */
                 for (int k = 0; k < F->n; ++k) {
                     float iz = inv_(p[k].z), px = 320.0f + GV_FOCAL * p[k].x * iz, py = 240.0f - GV_FOCAL * p[k].y * iz;
-                    if (px < x0) x0 = px;
-                    if (px > x1) x1 = px;
-                    if (py < y0) y0 = py;
-                    if (py > y1) y1 = py;
+                    x0 = shz_fminf(px, x0);
+                    x1 = shz_fmaxf(px, x1);
+                    y0 = shz_fminf(py, y0);
+                    y1 = shz_fmaxf(py, y1);
                 }
                 if (x1 < rr[ri][0] || x0 > rr[ri][2] || y1 < rr[ri][1] || y0 > rr[ri][3]) { ++f->faces_side; continue; }
                 if (!(nm && F->tex == LV_TEX_WALL && add_cell(f, p, F->n, F, R, lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, p, F->n, F->tex);

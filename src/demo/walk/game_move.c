@@ -1,14 +1,8 @@
 #include "game_move.h"
 #include "level_data.h"
-#ifdef GM_HOST
-#include <math.h>
-static void sincos_(float a, float *s, float *c) { *s = sinf(a); *c = cosf(a); }
-static float sqrt_(float x) { return sqrtf(x); }
-#else
 #include <sh4zam/shz_sh4zam.h>
 static void sincos_(float a, float *s, float *c) { shz_sincos_t r = shz_sincosf(a); *s = r.sin; *c = r.cos; }
 static float sqrt_(float x) { return shz_sqrtf(x); }
-#endif
 
 #define TWO_PI 6.2831853f
 
@@ -49,11 +43,11 @@ static void collide(float *px, float *py) {
         const lv_seg_t *g = &lv_seg[i];
         float ex = g->x1 - g->x0, ey = g->y1 - g->y0;
         float qx = x - g->x0, qy = y - g->y0;
-        float l2 = ex * ex + ey * ey;
-        float t = l2 > 0.0f ? (qx * ex + qy * ey) / l2 : 0.0f;
-        t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+        float l2 = shz_vec2_magnitude_sqr(shz_vec2_init(ex, ey));
+        float t = l2 > 0.0f ? shz_vec2_dot(shz_vec2_init(qx, qy), shz_vec2_init(ex, ey)) / l2 : 0.0f;
+        t = shz_saturatef(t);
         float dx = qx - t * ex, dy = qy - t * ey;
-        float d2 = dx * dx + dy * dy;
+        float d2 = shz_vec2_magnitude_sqr(shz_vec2_init(dx, dy));
         if (d2 >= r2) continue;
         if (d2 > 1e-8f) { float d = sqrt_(d2), k = (r - d) / d; x += dx * k; y += dy * k; }
         else { float l = sqrt_(l2); if (l > 0.0f) { x += -ey / l * r; y += ex / l * r; } }   /* centre on the wall: push along its left normal */
@@ -65,18 +59,18 @@ void gm_update(gm_state_t *s, const gm_input_t *in, float dt) {
     s->yaw += in->turn * GM_TURN * dt;
     if (s->yaw > TWO_PI) s->yaw -= TWO_PI; else if (s->yaw < -TWO_PI) s->yaw += TWO_PI;
     s->pitch += in->look * GM_TURN * 0.5f * dt;
-    if (s->pitch > 1.0f) s->pitch = 1.0f; else if (s->pitch < -1.0f) s->pitch = -1.0f;
+    s->pitch = shz_clampf(s->pitch, -1.0f, 1.0f);
     float sn, cs; sincos_(s->yaw, &sn, &cs);
     /* facing (-sin yaw, cos yaw): yaw 0 = +y, CCW positive; right = (cos yaw, sin yaw) */
-    float vx = (in->sx * cs - in->sy * sn) * GM_SPEED, vy = (in->sx * sn + in->sy * cs) * GM_SPEED;
-    float len2 = in->sx * in->sx + in->sy * in->sy;
+    float vx = shz_vec2_cross(shz_vec2_init(in->sx, in->sy), shz_vec2_init(sn, cs)) * GM_SPEED, vy = shz_vec2_dot(shz_vec2_init(in->sx, in->sy), shz_vec2_init(sn, cs)) * GM_SPEED;
+    float len2 = shz_vec2_magnitude_sqr(shz_vec2_init(in->sx, in->sy));
     if (len2 > 1.0f) { float k = 1.0f / sqrt_(len2); vx *= k; vy *= k; }
     float ox = s->x, oy = s->y, nx = ox + vx * dt, ny = oy + vy * dt;
     int sub = 2; float hx = (nx - ox) / sub, hy = (ny - oy) / sub, x = ox, y = oy;
     for (int i = 0; i < sub; ++i) { x += hx; y += hy; collide(&x, &y); }
     s->x = x; s->y = y;
     float mx = x - ox, my = y - oy;
-    s->step_acc += sqrt_(mx * mx + my * my);
+    s->step_acc += sqrt_(shz_vec2_magnitude_sqr(shz_vec2_init(mx, my)));
     if (s->step_acc >= GM_STEP_M) { s->step_acc -= GM_STEP_M; s->stepped = 1; }
     int r = gm_room_at(x, y);
     if (r != s->room) { s->room = r; s->visible = r < 0 ? 0 : gm_visible(r, 2, 0); }
@@ -86,7 +80,7 @@ int gm_floor_tag(float x, float y, int room) {
     int tag = 0; float best = 1e30f;
     for (int i = 0; i < lv_floor_count; ++i) {
         if (lv_floor[i].room != room) continue;
-        float dx = lv_floor[i].x - x, dy = lv_floor[i].y - y, d = dx * dx + dy * dy;
+        float dx = lv_floor[i].x - x, dy = lv_floor[i].y - y, d = shz_vec2_magnitude_sqr(shz_vec2_init(dx, dy));
         if (d < best) { best = d; tag = lv_floor[i].tag; }
     }
     return tag;
@@ -102,16 +96,16 @@ int gm_ray_n(float x, float y, float dx, float dy, float maxd, float *dist, int 
     for (int i = 0; i < lv_seg_count; ++i) {
         const lv_seg_t *g = &lv_seg[i];
         float ex = g->x1 - g->x0, ey = g->y1 - g->y0;
-        float den = dx * ey - dy * ex;
-        if (den > -1e-6f && den < 1e-6f) continue;                 /* parallel */
+        float den = shz_vec2_cross(shz_vec2_init(dx, dy), shz_vec2_init(ex, ey));
+        if (shz_fabsf(den) < 1e-6f) continue;                 /* parallel */
         float qx = g->x0 - x, qy = g->y0 - y;
-        float t = (qx * ey - qy * ex) / den, u = (qx * dy - qy * dx) / den;
+        float t = shz_vec2_cross(shz_vec2_init(qx, qy), shz_vec2_init(ex, ey)) / den, u = shz_vec2_cross(shz_vec2_init(qx, qy), shz_vec2_init(dx, dy)) / den;
         if (t > 0.0f && t < best && u >= 0.0f && u <= 1.0f) { best = t; *tag = g->tag; hit = 1; bx = ey; by = -ex; }
     }
     if (hit) {
-        float l = sqrt_(bx * bx + by * by);                         /* the wall's unit normal on the side the ray came from */
+        float l = sqrt_(shz_vec2_magnitude_sqr(shz_vec2_init(bx, by)));                         /* the wall's unit normal on the side the ray came from */
         bx /= l; by /= l;
-        if (bx * dx + by * dy > 0.0f) { bx = -bx; by = -by; }
+        if (shz_vec2_dot(shz_vec2_init(bx, by), shz_vec2_init(dx, dy)) > 0.0f) { bx = -bx; by = -by; }
         *dist = best; *nx = bx; *ny = by;
     }
     return hit;

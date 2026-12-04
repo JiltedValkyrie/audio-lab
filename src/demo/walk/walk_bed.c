@@ -1,9 +1,8 @@
-/* Walk demo bed levels by position, see walk_bed.h. Maths: SH4ZAM (shz_sincosf, shz_log2f); the host check uses the libm stand-ins of al_host_kos.h. */
+/* Walk demo bed levels by position, see walk_bed.h. Maths: SH4ZAM (shz_sincosf, shz_log2f), its portable C path on the host check. */
 #ifdef AL_HOST
 #include "al_host_kos.h"
-#else
-#include <sh4zam/shz_sh4zam.h>
 #endif
+#include <sh4zam/shz_sh4zam.h>
 #include "al_rooms.h"
 #include "level_data.h"
 #include "walk_bed.h"
@@ -15,21 +14,21 @@
 
 /* distance from (x, y) to the opening's floor span */
 static float seg_dist(const lv_edge_t *e, float x, float y) {
-    float dx = e->x1 - e->x0, dy = e->y1 - e->y0, L2 = dx * dx + dy * dy;
-    float u = L2 > 0.0f ? ((x - e->x0) * dx + (y - e->y0) * dy) / L2 : 0.0f;
-    u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
-    float px = x - (e->x0 + u * dx), py = y - (e->y0 + u * dy);
-    return shz_sqrtf(px * px + py * py);
+    float dx = e->x1 - e->x0, dy = e->y1 - e->y0, L2 = shz_vec2_magnitude_sqr(shz_vec2_init(dx, dy));
+    float u = L2 > 0.0f ? shz_vec2_dot(shz_vec2_init(x - e->x0, y - e->y0), shz_vec2_init(dx, dy)) / L2 : 0.0f;
+    u = shz_saturatef(u);
+    float px = x - shz_lerpf(e->x0, e->x1, u), py = y - shz_lerpf(e->y0, e->y1, u);
+    return shz_vec2_magnitude(shz_vec2_init(px, py));
 }
 
 /* signed distance to the opening's line, + toward room b (its plan centre) */
 static float side_b(const lv_edge_t *e, float x, float y) {
-    float nx = -(e->y1 - e->y0), ny = e->x1 - e->x0, L = shz_sqrtf(nx * nx + ny * ny);
+    float nx = -(e->y1 - e->y0), ny = e->x1 - e->x0, L = shz_vec2_magnitude(shz_vec2_init(nx, ny));
     if (L <= 0.0f) return 0.0f;
     nx /= L; ny /= L;
     const float *pb = lv_room[e->b].plan;
-    if (((pb[0] + pb[2]) * 0.5f - e->x0) * nx + ((pb[1] + pb[3]) * 0.5f - e->y0) * ny < 0.0f) { nx = -nx; ny = -ny; }
-    return (x - e->x0) * nx + (y - e->y0) * ny;
+    if (shz_vec2_dot(shz_vec2_init((pb[0] + pb[2]) * 0.5f - e->x0, (pb[1] + pb[3]) * 0.5f - e->y0), shz_vec2_init(nx, ny)) < 0.0f) { nx = -nx; ny = -ny; }
+    return shz_vec2_dot(shz_vec2_init(x - e->x0, y - e->y0), shz_vec2_init(nx, ny));
 }
 
 void walk_bed_eval(float x, float y, int room, walk_bed_t *o) {
@@ -53,7 +52,7 @@ void walk_bed_eval(float x, float y, int room, walk_bed_t *o) {
             int n = e->a == room ? e->b : e->a;
             float s = side_b(e, x, y);
             float tn = ((e->a == room ? s : -s) + WALK_BED_BAND_M) / (2.0f * WALK_BED_BAND_M);   /* t toward the neighbour */
-            tn = tn < 0.0f ? 0.0f : tn > 0.5f ? 0.5f : tn;
+            tn = shz_clampf(tn, 0.0f, 0.5f);
             shz_sincos_t sc = shz_sincosf(tn * SHZ_F_PI * 0.5f);
             o->rev_room[o->rev_n + 1] = n;                               /* [0] = the room, set after the loop */
             o->rev_w[o->rev_n + 1] = sc.cos > 1e-6f ? (sc.sin * sc.sin) / (sc.cos * sc.cos) : 1e12f;   /* t is clamped to 0.5: guard only */
@@ -66,7 +65,7 @@ void walk_bed_eval(float x, float y, int room, walk_bed_t *o) {
     if (best >= 0) {
         const lv_edge_t *e = &lv_edge[best];
         float t = (side_b(e, x, y) + WALK_BED_BAND_M) / (2.0f * WALK_BED_BAND_M);
-        t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+        t = shz_saturatef(t);
         shz_sincos_t sc = shz_sincosf(t * SHZ_F_PI * 0.5f);
         ga = sc.cos; gb = sc.sin;
         ra = e->a; rb = e->b;
@@ -83,7 +82,7 @@ void walk_bed_eval(float x, float y, int room, walk_bed_t *o) {
     }
     for (unsigned i = 0; i < AL_BEDS; ++i) {
         if (p[i] < P_FLOOR || base[i] == AL_BED_SILENT) { o->tl[i] = AL_BED_SILENT; continue; }
-        float tl = (float)base[i] - TL_PER_LOG2 * shz_log2f(p[i] > 1.0f ? 1.0f : p[i]);
+        float tl = (float)base[i] - TL_PER_LOG2 * shz_log2f(shz_fminf(p[i], 1.0f));
         o->tl[i] = tl >= 254.5f ? AL_BED_SILENT : (uint8_t)(tl + 0.5f);
     }
 }

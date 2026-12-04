@@ -37,7 +37,7 @@ static gg_batch_tr_t fx_tr;             /* tracer, ricochet, sparks, flash: addi
 static float axis(int v) {              /* signed 8-bit stick, 15 % dead zone */
     float f = (float)v / 127.0f;
     if (f > -0.15f && f < 0.15f) return 0.0f;
-    return f > 1.0f ? 1.0f : (f < -1.0f ? -1.0f : f);
+    return shz_clampf(f, -1.0f, 1.0f);
 }
 
 static uint16_t room_u16(int room) { return (uint16_t)(room < 0 ? (int)AL_ROOM_NONE : room); }
@@ -67,7 +67,7 @@ int main(void) {
     for (;;) {
         uint64_t t0 = timer_us_gettime64();
         float dt = (float)(t0 - t_prev) * 1e-6f; t_prev = t0;
-        if (dt > 0.05f) dt = 0.05f;
+        dt = shz_fminf(dt, 0.05f);
         maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
         cont_state_t *st = dev ? (cont_state_t *)maple_dev_status(dev) : NULL;
         uint32_t b = st ? st->buttons : 0;
@@ -85,9 +85,9 @@ int main(void) {
             in.turn += -axis(st->joyx);                                                          /* stick left = turn left (joyx negative left: ASSUMPTION, boot check with joyy) */
             in.look += -axis(st->joyy);                                                          /* stick up = look up (joyy negative up: ASSUMPTION, the same one the old forward used) */
 #endif
-            in.sx = in.sx > 1.0f ? 1.0f : (in.sx < -1.0f ? -1.0f : in.sx); in.sy = in.sy > 1.0f ? 1.0f : (in.sy < -1.0f ? -1.0f : in.sy);
-            in.turn = in.turn > 1.0f ? 1.0f : (in.turn < -1.0f ? -1.0f : in.turn);
-            in.look = in.look > 1.0f ? 1.0f : (in.look < -1.0f ? -1.0f : in.look);
+            in.sx = shz_clampf(in.sx, -1.0f, 1.0f); in.sy = shz_clampf(in.sy, -1.0f, 1.0f);
+            in.turn = shz_clampf(in.turn, -1.0f, 1.0f);
+            in.look = shz_clampf(in.look, -1.0f, 1.0f);
         }
         gm_update(&s, &in, dt);
         gg_step(&gun, dt);
@@ -125,7 +125,7 @@ int main(void) {
         gg_build(&gun, &s, &gun_op, &fx_tr);
         gr_draw(&frame, &gun_op, &fx_tr);
         float ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
-        ms_avg = 0.95f * ms_avg + 0.05f * ms; if (ms > ms_max) ms_max = ms;
+        ms_avg = 0.95f * ms_avg + 0.05f * ms; ms_max = shz_fmaxf(ms, ms_max);
         if (gun.lamp > 0.0f && frame.ncell && t0 - t_nm >= 1000000u && nm_prints < 64) {
             const gr_nm_stats_t *nm = gr_nm_stats();
             t_nm = t0; ++nm_prints;
