@@ -69,7 +69,7 @@ An outline is irregular and not convex, but every straight line from the centre 
 
 | Stage | What | Status |
 |---|---|---|
-| Mirror pass and layer | `sh4der_pl4nar`: 128 x 64 RGB565 target (16,384 B VRAM), yard walls, towers, far ring, own-building quads and the barrel mirrored; layer per puddle with Fresnel alpha, ripple strips across the view, smear 2.5 on v, triangles cut at depth ratio 1.25 | OPEN |
+| Mirror pass and layer | `sh4der_pl4nar`: 128 x 64 RGB565 target (16,384 B VRAM), yard walls, towers, far ring, own-building quads and the barrel mirrored; layer per puddle with Fresnel alpha, ripple strips 0.20 m deep across the view with every other one 1 texel aside, smear 4.0 on v (the layer dials in `sky_puddles.txt`), triangles cut at depth ratio 1.25 | OPEN |
 | Patch as joined strips | about 2.8 KB TA instead of 5.8 KB, if the yard's TA gets tight | OPEN |
 | Boot | the patches and the splash step on hardware | OPEN |
 
