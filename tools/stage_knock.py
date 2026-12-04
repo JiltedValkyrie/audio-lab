@@ -16,7 +16,9 @@ import sampletool as st
 import cfg as cfgmod
 
 RATE = 22050
-GAME_CLIPS = ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.PCM", "STEP_S2.PCM", "STEP_S3.PCM", "SHOT.PCM", "HIT.PCM")   # game disc: library picks only, never synthetic
+BED_RATE = 11025
+BED_CLIPS = ("BED_HALL.PCM", "BED_CORR.PCM", "BED_SMALL.PCM")   # ambient loops: whole file is the loop, seam crossfade baked here, no edge fade in the engine
+GAME_CLIPS = BED_CLIPS + ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.PCM", "STEP_S2.PCM", "STEP_S3.PCM", "SHOT.PCM", "HIT.PCM")   # game disc: library picks only, never synthetic
 MAX_SAMPLES = 65534           # knock.c limit per file
 PICKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knock_picks.cfg")
 
@@ -75,6 +77,30 @@ def library(sfx_dir, pick):
     pk = 20 * np.log10(max(abs(pcm).max(), 1) / 32768.0)
     return pcm.astype("<i2").tobytes(), "%s%s, %d Hz source, %.3f s from %.3f s, fades %g/%g ms, peak %.1f dBFS" % ((pid + " " if pid else "") , rel.split("/")[-1], r, length, start, fin, fout, pk)
 
+def bed(sfx_dir, pick):
+    """Ambient loop. pick = (path, start s, length s, seam crossfade ms, unused). Mono average, FFT resample to BED_RATE, exactly length x BED_RATE samples.
+    Loop-continuous seam by construction: the file is seg[0:N] where the first X samples are an equal-power blend of seg[i] (rising) and seg[N+i] (falling);
+    the last sample seg[N-1] is then followed by the first sample, which is seg[N]: the wave runs on without a step. No edge fades (they would dip the loop point).
+    Base wave otherwise as is, no gain, no EQ. Returns (bytes, note) or None if the file is missing."""
+    rel, start, length, xf_ms = pick[:4]
+    path = os.path.join(sfx_dir, *rel.split("/"))
+    if not os.path.isfile(path):
+        return None
+    x, r = read_any(path)
+    n = int(round(length * BED_RATE)); xs = int(round(xf_ms * BED_RATE / 1000.0)); m = int(round(0.2 * BED_RATE))   # margin each side keeps the FFT resample wrap off the cut
+    need = m + n + xs + m
+    a = int(round((start - 0.2) * r)); ln = int(round(need * r / BED_RATE))
+    if a < 0 or a + ln > len(x):
+        raise SystemExit("%s: the cut %.3f s + %.3f s + seam is longer than the file" % (os.path.basename(path), start, length))
+    y = st.resample(x[a:a + ln].copy(), r, BED_RATE) if r != BED_RATE else x[a:a + ln].copy()
+    seg = y[m:m + n + xs]
+    w = (np.arange(xs) + 0.5) / xs
+    out = seg[:n].copy()
+    out[:xs] = seg[:xs] * np.sin(w * np.pi / 2) + seg[n:n + xs] * np.cos(w * np.pi / 2)
+    pcm = st.to_int16(out)
+    pk = 20 * np.log10(max(abs(pcm).max(), 1) / 32768.0)
+    return pcm.astype("<i2").tobytes(), "%s, %d Hz source, %.3f s from %.3f s at %d Hz, %g ms equal-power seam, peak %.1f dBFS" % (os.path.basename(path), r, length, start, BED_RATE, xf_ms, pk)
+
 def synth(fn, *args):
     got = []
     real = st.write_wav
@@ -99,7 +125,7 @@ def main(argv):
     synth_bytes = {"KNOCK.PCM": lambda: synth(st.gen_knock, -18.0, 1), "DOOR.PCM": lambda: synth(st.gen_door, -18.0, 0)}
     bad = 0
     for name in GAME_CLIPS:      # owner rule: no tones, sweeps or noise on the disc. No pick or no library file = the clip is OPEN: left off, the event is silent
-        lib = library(sfx, pk[name]) if (sfx or name == "SHOT.PCM") and name in pk else None
+        lib = (bed if name in BED_CLIPS else library)(sfx, pk[name]) if (sfx or name == "SHOT.PCM") and name in pk else None
         path = os.path.join(out, name)
         if not lib:
             print("%s: OPEN (no pick or library file missing): not staged, that event is silent" % name)
