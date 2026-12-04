@@ -1,12 +1,13 @@
 /* Walk demo audio: the audio thread that turns the mailbox (al_mbox.h, posted by game_app.c) into sound. Sole AICA writer while it runs.
  * Events: STEP -> one of three step clips (soft floors reuse the hard set, quieter and darker: no soft clip in the library, DEPARTURE in the tracker), FIRE -> shot,
- * IMPACT -> hit. Every sound goes through the voice pool (al_pool.c): direct pan by azimuth, distance in TL, and a feed to the room reverb.
+ * IMPACT -> hit (on metal: the hit or ping clip pitched down, a clang), ONESHOT WALK_SND_BLAST -> blast; a step on water adds a
+ * splash layer to the hard step. Every sound goes through the voice pool (al_pool.c): direct pan by azimuth, distance in TL, and a feed to the room reverb.
  * Room reverb: the Knock's 44-step DSP program with the listener's room preset (al_rooms.h, baked from the level). Inside a room: its preset. Across an opening
  * (+-1.5 m band, walk_bed.h) the COEF words follow the listener's position t (same delay class, no ring clear); a class change (the hall door) swaps at t 0.5
  * (fade about 75 ms, sliced clear about 64 ms: a tail dip of about 140 ms, under the bed blend). A side with no preset (the junction) takes the other side's.
  * Ambient beds (al_bed.c): BED_HALL, BED_CORR, BED_SMALL.PCM, PCM16 mono 11025 Hz 5.0 s loops, one voice each, levels by position (walk_bed.c: equal-power
  * cos/sin across the opening band, the same t as the reverb); al_bed slews 0.375 dB/ms at most. A missing bed file = that bed silent.
- * Disc files: STEP_C1..3.PCM, STEP_S1..3.PCM (optional), SHOT.PCM, HIT.PCM, raw PCM16 mono 22050 Hz, staged by the image build, never in git. A missing file = that sound silent.
+ * Disc files: STEP_C1..3.PCM, STEP_S1..3.PCM (optional), SHOT.PCM, HIT.PCM, PING.PCM, BLAST.PCM, SPLASH.PCM, raw PCM16 mono 22050 Hz, staged by the image build, never in git. A missing file = that sound silent.
  * Cost (sh-elf-size): SH-4 RAM static 0.4 KB here (385 B: clip table, morph state), code 2.1 KB (2,071 B) + al_pool + al_shadow; AICA RAM ring 65.5 KB (65,536 B) + clips (sizes printed at load);
  * AICA voices 27 of 64 (24 pool + 3 beds); AICA RAM beds 330.8 KB (3 x 110,272 B = 330,816 B, 32 B rounding); DSP 44 of 128 steps; VRAM 0. Audio thread wakes every 1 ms (game_app sets thd_set_hz(1000)).
  */
@@ -25,6 +26,7 @@
 #include "knock_data.h"
 #include "al_dsp.h"
 #include "level_data.h"
+#include "walk_sounds.h"
 
 #define FS_CLIP       22050u
 #define FS_BED        11025u
@@ -40,11 +42,15 @@
 #define SOFT_FLV      0x1DFCu       /* 2 kHz cutoff code (tools/knockgen.py flv(2000), the spike CUTOFF block measures it) */
 #define HIT_TL        8u
 #define PING_TL       13u           /* PING peak 1.8 dB over HIT in the file: +5 TL (1.9 dB) over HIT, same peak as the nail hit (ESTIMATE, the TL figure is DISPUTED) */
+#define CLANG_FREQ    16538u        /* 3/4 of 22050 Hz: the nail clips a fourth lower, a heavier body */
+#define BLAST_TL      40u           /* -15 dB: 6 dB under the shot, RMS over the first 0.3 s */
+#define SPLASH_TL     48u           /* splash layer 3 dB under the step */
 #define PRIO_STEP     1u
 #define PRIO_HIT      2u
 #define PRIO_SHOT     3u
 
-static al_clip_t step_h[3], step_s[3], shot, hit, ping;
+static al_clip_t step_h[3], step_s[3], shot, hit, ping, blast, splash;
+static al_clip_t hit_low, ping_low;      /* hit and ping at CLANG_FREQ: same sound RAM */
 static int soft_own;                     /* 1 = STEP_S clips on the disc */
 static unsigned step_next;
 
@@ -96,6 +102,8 @@ static void listener_pos(const al_listener_t *l) {
     reverb_pos(&o);
 }
 
+/* Plays the sound of one mailbox event e (positions in metres) through the voice pool at audio
+ * thread time now (ms). A clip that is not loaded plays nothing. */
 static void event(const al_event_t *e, uint32_t now) {
     switch (e->type) {
     case AL_EV_STEP: {
@@ -104,12 +112,28 @@ static void event(const al_event_t *e, uint32_t now) {
         unsigned v = step_next++ % 3u;
         uint8_t tl = (uint8_t)(STEP_TL + (soft && !soft_own ? SOFT_TL : 0u));
         al_pool_play(&set[v], PRIO_STEP, e->x, e->y, e->z, tl, soft && !soft_own ? SOFT_FLV : 0u, now);
+        if (e->arg == WALK_TAG_WATER) {                 /* no splash clip: the step alone */
+            al_pool_play(&splash, PRIO_STEP, e->x, e->y, e->z, SPLASH_TL, 0u, now);
+        }
         break;
     }
-    case AL_EV_FIRE:   al_pool_play(&shot, PRIO_SHOT, e->x, e->y, e->z, 0, 0, now); break;
-    case AL_EV_IMPACT:                                                 /* id 1 = the ricochet landing: PING.PCM, the nail hit when it is missing */
-        al_pool_play(e->id == 1 && ping.base ? &ping : &hit, PRIO_HIT, e->x, e->y, e->z, e->id == 1 && ping.base ? PING_TL : HIT_TL, 0, now); break;
-    default: break;                                                    /* DOOR, ONESHOT: no clip on this disc */
+    case AL_EV_FIRE:
+        al_pool_play(&shot, PRIO_SHOT, e->x, e->y, e->z, 0, 0, now);
+        break;
+    case AL_EV_IMPACT: {                                /* id 1 = the ricochet landing */
+        int pg = e->id == 1 && ping.base;               /* no PING.PCM: the nail hit */
+        int metal = e->arg == LV_TAG_METAL;
+        const al_clip_t *c = pg ? (metal ? &ping_low : &ping) : (metal ? &hit_low : &hit);
+        al_pool_play(c, PRIO_HIT, e->x, e->y, e->z, pg ? PING_TL : HIT_TL, 0, now);
+        break;
+    }
+    case AL_EV_ONESHOT:
+        if (e->id == WALK_SND_BLAST) {                  /* no BLAST.PCM: silent */
+            al_pool_play(&blast, PRIO_SHOT, e->x, e->y, e->z, BLAST_TL, 0, now);
+        }
+        break;
+    default:                                            /* DOOR: no clip on this disc */
+        break;
     }
 }
 
@@ -151,6 +175,16 @@ void al_audio_start(void) {
     if (al_clip_load(&shot, "/cd/SHOT.PCM", FS_CLIP) < 0) printf("AL: SHOT.PCM missing, shots silent\n");
     if (al_clip_load(&hit, "/cd/HIT.PCM", FS_CLIP) < 0) printf("AL: HIT.PCM missing, impacts silent\n");
     if (al_clip_load(&ping, "/cd/PING.PCM", FS_CLIP) < 0) printf("AL: PING.PCM missing, ricochet landing uses the nail hit\n");
+    hit_low = hit;
+    hit_low.freq = CLANG_FREQ;
+    ping_low = ping;
+    ping_low.freq = CLANG_FREQ;
+    if (al_clip_load(&blast, "/cd/BLAST.PCM", FS_CLIP) < 0) {
+        printf("AL: BLAST.PCM missing, blasts silent\n");
+    }
+    if (al_clip_load(&splash, "/cd/SPLASH.PCM", FS_CLIP) < 0) {
+        printf("AL: SPLASH.PCM missing, water steps are plain steps\n");
+    }
     static const char *const bp[3] = {                       /* index = al_bed_rooms bed */
         "/cd/BED_HALL.PCM", "/cd/BED_CORR.PCM", "/cd/BED_SMALL.PCM"
     };

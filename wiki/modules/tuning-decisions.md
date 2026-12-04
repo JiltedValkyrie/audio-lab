@@ -52,6 +52,8 @@ Source comments state what a value does, not who chose it. The kind of origin an
 - The OBSERVED rows marked "not recorded" have no test record. Test: repeat the look or listening test and record date and result here.
 | TD-32 | Outdoor source TL (`OUTDOOR` in game_rooms.py) | wind 76, rain 84 (-28.5 / -31.5 dB) | set soft by reasoning; a listening test sets them | 2026-12-04 | ESTIMATE | tools/game_rooms.py, wiki/modules/walk-outdoor.md |
 | TD-33 | Outdoor law and outside cutoff (`OUT_NEAR_M`, `OUT_TL_HOP`, `OUT_FLV_HZ`); outside voice key-on lag | 3 dB a doubling past 1.5 m, 1 dB a further opening; open, 6, 4, 2.5, 1.5 kHz a doubling; lag half a loop (wind 2,500 ms, rain 1,250 ms) | design spec: area source, approved in review | 2026-12-04 | ESTIMATE | src/demo/walk/walk_bed.c, src/demo/walk/walk_audio.c, tools/game_rooms.py |
+| TD-34 | Barrel blast level (`BLAST_TL`, walk_audio.c) | TL 40: 6 dB under the shot by RMS of the first 0.3 s; the clip and the shot peak alike (-0.3 and -0.5 dBFS), the blast is 8.8 dB louder by RMS | cap rule: no sound louder than 6 dB under the loudest existing one; clip pick by fastest decay of 18 candidates | 2026-12-04 | MEASURED (clip levels), ESTIMATE (the cap reading by RMS) | src/demo/walk/walk_audio.c, tools/knock_picks.cfg |
+| TD-35 | Metal clang pitch (`CLANG_FREQ`) and splash layer level (`SPLASH_TL`) | hit and ping at 16,538 Hz (3/4 rate, a fourth lower); splash TL 48, 3 dB under the step | design spec: a heavier body from the nail clips; the splash sits under the step | 2026-12-04 | ESTIMATE | src/demo/walk/walk_audio.c |
 
 ## Related
 
