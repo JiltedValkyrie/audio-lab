@@ -1,7 +1,7 @@
 # Build the title-screen image: assets from the user's own disc (tools/build_assets.py), ELF with KOS, disc image with mkdcdisc.
 # Reads config\config.local. Every child hidden, output to build\build.log. Image: $DC_OUT\dc-<PORT_NAME>-test.cdi.
 # Numbered images come from the release process, not tools/build.ps1.
-param([switch]$SkipAssets, [string]$Out = "", [string]$App = "main")   # -App t0_lock builds the T0 lock test (no title assets needed: use -SkipAssets)
+param([switch]$SkipAssets, [switch]$SkipChecks, [string]$Out = "", [string]$App = "main")   # -App t0_lock builds the T0 lock test (no title assets needed: use -SkipAssets)
 $ErrorActionPreference = "Continue"   # native tools write progress to stderr; failures are caught by exit code
 $root = Split-Path -Parent $PSScriptRoot
 $cfg = @{}
@@ -12,6 +12,15 @@ foreach ($k in @("PORT_NAME", "DC_TITLE", "DC_VOLUME_ID", "MSYS2_ROOT", "KOS_BAS
 $name = $cfg["PORT_NAME"]
 $log = Join-Path $root "build\build.log"
 New-Item -ItemType Directory -Force (Join-Path $root "build") | Out-Null
+# Check step: maths gate, style gate, host checks (tools/checks.py). Red = no image. -SkipChecks is for
+# dev builds only and refuses a numbered image name (audio-v0.PP-bN.cdi).
+if ($SkipChecks) {
+    if ($Out -match '-v\d+\.\d+-b\d+') { throw "-SkipChecks never builds a numbered image: $Out" }
+    Write-Host "checks skipped (dev build)"
+} else {
+    & python -I (Join-Path $root "tools\checks.py") 2>&1 | Tee-Object -FilePath $log
+    if ($LASTEXITCODE) { throw "checks red: no image built, see build\build.log" }
+}
 if (-not $SkipAssets) { & python -I (Join-Path $root "tools\build_assets.py") 2>&1 | Tee-Object -FilePath $log; if ($LASTEXITCODE) { throw "assets failed" } }
 $msys = $cfg["MSYS2_ROOT"]
 function U($p) { $p = $p.Replace([string][char]92, '/'); if ($p -match '^([A-Za-z]):(.*)') { return '/' + $Matches[1].ToLower() + $Matches[2] } return $p }
