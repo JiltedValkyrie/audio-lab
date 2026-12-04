@@ -66,7 +66,7 @@ Block 1 (timing) on voice 63, which this app does not use (KOS gives out low cha
 |---|---|---|
 | G2 write | 2,000 writes of the direct word, average | ns |
 | G2 read | 500 reads, average | ns |
-| SQ 1 KB slice | worst of 64 `spu_memset_sq` of 1,024 B | us |
+| SQ 1 KiB slice | worst of 64 `spu_memset_sq` of 1,024 B | us |
 | sleep(1) | worst of 200 `thd_sleep(1)` (the average goes to serial) | us |
 | Preset swap | one `al_dsp_tables` | ms |
 | Key-off call | 20 `aica_keyoff_single` of one voice, average | us |
