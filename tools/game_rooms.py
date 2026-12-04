@@ -3,9 +3,11 @@
 Per room, in the level's room order (src/demo/walk/level_data.c, same as the export): COEF (44 words) and MADRS (14 words) for the 44-step program of tools/knockgen.py,
 the delay class, the reverb send step and the design RT. A room the bake skipped (no preset) gets has = 0: the engine keeps the reverb it has when the listener walks in.
 It also prints the doorways where the delay class changes: those swap the preset with the sliced ring clear (a dip in the tail), every other doorway morphs the COEF only.
+Outdoor beds (OUTDOOR): the open-top room's sounds, an inside and an outside bed per source, and per opening the shortest path through other
+openings to the outdoor room (centre to centre), so the engine hears the outside only through openings.
 Usage:  python tools/game_rooms.py [build/rooms_baked.json]
 """
-import json, os, re, sys
+import json, math, os, re, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
@@ -15,15 +17,44 @@ CLS = {"small": 0, "medium": 1, "large": 2}
 # Ambient bed per room type (src/core/al_bed.h): bed 0 hall, 1 corridor, 2 small room. TL about -30 dB under the demo level, start soft (ESTIMATE, set by ear);
 # cutoff: open, a closet and an alcove 4 kHz (small, soft: darker). Junction = corridor bed.
 BED = {"hall": (0, 80, "open"), "corridor": (1, 84, "open"), None: (1, 84, "open"), "room": (2, 88, "open"), "alcove": (2, 88, 4000), "closet": (2, 88, 4000)}
+BED_ROOM = {"R03": (255, 255, "open")}    # the yard: no room bed, its outdoor beds instead (OUTDOOR)
 OPEN = 0x1F95   # al_bed.h AL_BED_OPEN = flv(11000)
+# Outdoor beds: the open-top room, and per source (in bed, out bed, TL) in al_bed.h order. TL set by ear, start soft (ESTIMATE).
+OUTDOOR = dict(room="R03", src=[("wind", 3, 4, 76), ("rain", 5, 6, 84)])
+# Outside cutoff, one row a doubling of distance past 1.5 m (and one a further opening): open up to 3 m, then 6, 4, 2.5, 1.5 kHz (ESTIMATE).
+OUT_FLV_HZ = ["open", 6000, 4000, 2500, 1500]
 
 
 def level_rooms_and_edges(path):
     s = open(path, encoding="utf-8").read()
     ids = re.findall(r'\{\s*"([A-Z]\d\d)"', s.split("lv_room[")[1].split("};")[0])
     body = s.split("lv_edge[")[1].split("};")[0].split("\n", 1)[1]
-    edges = [tuple(int(float(v)) for v in m.split(",")) for m in re.findall(r"\{\s*([^{}]+?)\s*\}", body)]
-    return ids, [(e[0], e[1], e[7]) for e in edges]
+    edges = [tuple(float(v) for v in m.split(",")) for m in re.findall(r"\{\s*([^{}]+?)\s*\}", body)]
+    return ids, [(int(e[0]), int(e[1]), int(e[7]), (e[2] + e[4]) / 2.0, (e[3] + e[5]) / 2.0) for e in edges]
+
+
+def out_paths(edges, out_room):
+    """Per opening: (path m, hops, reach). Shortest walk from the opening's centre to an opening of out_room, through openings
+    that share a room (centre to centre, straight); hops = openings passed after this one. Openings of out_room: 0 m, 0 hops."""
+    inf = float("inf")
+    best = [(inf, 0)] * len(edges)
+    todo = []
+    for i, (a, b, _, _, _) in enumerate(edges):
+        if out_room in (a, b):
+            best[i] = (0.0, 0)
+            todo.append(i)
+    while todo:
+        todo.sort(key=lambda i: best[i][0])
+        i = todo.pop(0)
+        a, b, _, x, y = edges[i]
+        for j, (c, d, _, u, v) in enumerate(edges):
+            if j == i or not ({a, b} & {c, d}) - {out_room}:
+                continue
+            nd = best[i][0] + math.hypot(u - x, v - y)
+            if nd < best[j][0] - 1e-9:
+                best[j] = (nd, best[i][1] + 1)
+                todo.append(j)
+    return [(dm, h, 1) if dm < inf else (0.0, 0, 0) for dm, h in best]
 
 
 def main():
@@ -33,7 +64,7 @@ def main():
     rows, beds = [], []
     for rid in ids:
         r = baked.get(rid)
-        b, tl, cut = BED[r.get("type") if r else None]
+        b, tl, cut = BED_ROOM.get(rid) or BED[r.get("type") if r else None]
         beds.append((rid, b, tl, OPEN if cut == "open" else k.flv(cut), cut))
         if not r or "skip" in r:
             rows.append(dict(id=rid, has=0, cls=0, send=0, rt=0, coef=[0] * k.NSTEPS, madrs=[0] * 14, note=r.get("skip", "not baked") if r else "not baked"))
@@ -73,6 +104,22 @@ def main():
         L.append("    { %d, %d, 0x%04X },   /* %s %s */" % (b, tl, fl, rid, "open" if cut == "open" else "%d Hz" % cut))
     L.append("};")
     L.append("")
+    oi = ids.index(OUTDOOR["room"]) if OUTDOOR["room"] in ids else -1
+    paths = out_paths(edges, oi) if oi >= 0 else [(0.0, 0, 0)] * len(edges)
+    L.append("const int al_out_room = %d;   /* %s */" % (oi, OUTDOOR["room"] if oi >= 0 else "none"))
+    L.append("const al_out_src_t al_out_src[AL_OUT_SRC] = {")
+    for name, ib, ob, tl in OUTDOOR["src"]:
+        L.append("    { %d, %d, %d },   /* %s */" % (ib, ob, tl, name))
+    L.append("};")
+    L.append("const int al_out_edge_count = %d;" % len(edges))
+    L.append("const al_out_edge_t al_out_edge[%d] = {" % len(edges))
+    for (a, b, _, _, _), (dm, h, ok) in zip(edges, paths):
+        L.append("    { %.2ff, %d, %d },   /* %s - %s */" % (dm, h, ok, ids[a], ids[b]))
+    L.append("};")
+    L.append("/* outside cutoff rows: %s */" % ", ".join(str(hz) for hz in OUT_FLV_HZ))
+    L.append("const uint16_t al_out_flv[AL_OUT_FLV_N] = { %s };" % (
+        ", ".join("0x%04X" % (OPEN if hz == "open" else k.flv(hz)) for hz in OUT_FLV_HZ)))
+    L.append("")
     out =os.path.join(here, "..", "src", "demo", "walk", "al_rooms_data.c")
     assert len(rows) == 10, "AL_ROOMS in src/core/al_rooms.h is 10; the level has %d rooms" % len(rows)
     with open(out, "w", encoding="utf-8", newline="\n") as f:
@@ -81,7 +128,7 @@ def main():
     for i, x in enumerate(rows):
         print("  %d %s %s" % (i, x["id"], ("class %d send %d RT %.2f s" % (x["cls"], x["send"], x["rt"] / 1000.0)) if x["has"] else "no preset (%s): keeps the reverb it is entered with" % x["note"]))
     print("doorways (room pair, portal id; -1 = open connection):")
-    for a, b, p in edges:
+    for a, b, p, _, _ in edges:
         ra, rb = rows[a], rows[b]
         if not ra["has"] or not rb["has"]:
             kind = "no change (one side has no preset)"
@@ -90,6 +137,10 @@ def main():
         else:
             kind = "COEF morph, no dip"
         print("  %s - %s (portal %d): %s" % (ra["id"], rb["id"], p, kind))
+    if oi >= 0:
+        print("outdoor room %s: path to it per opening (m, further openings):" % OUTDOOR["room"])
+        for (a, b, _, _, _), (dm, h, ok) in zip(edges, paths):
+            print("  %s - %s: %s" % (ids[a], ids[b], "%.2f m, %d" % (dm, h) if ok else "no path"))
     print("wrote src/demo/walk/al_rooms_data.c")
 
 

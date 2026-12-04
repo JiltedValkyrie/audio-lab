@@ -89,7 +89,27 @@ const al_bed_room_t al_bed_rooms[AL_ROOMS] = {
     { 1, 84, 0x1F95 },   /* J06 open */
     { 0, 80, 0x1F95 },   /* R01 open */
     { 2, 88, 0x1F95 },   /* R02 open */
-    { 2, 88, 0x1F95 },   /* R03 open */
+    { 255, 255, 0x1F95 },   /* R03 open */
     { 2, 88, 0x1EBD },   /* R04 4000 Hz */
     { 2, 88, 0x1EBD },   /* R05 4000 Hz */
 };
+
+const int al_out_room = 7;   /* R03 */
+const al_out_src_t al_out_src[AL_OUT_SRC] = {
+    { 3, 4, 76 },   /* wind */
+    { 5, 6, 84 },   /* rain */
+};
+const int al_out_edge_count = 9;
+const al_out_edge_t al_out_edge[9] = {
+    { 13.41f, 2, 1 },   /* C07 - J06 */
+    { 31.41f, 3, 1 },   /* C07 - R01 */
+    { 13.41f, 2, 1 },   /* C08 - J06 */
+    { 21.48f, 3, 1 },   /* C08 - R04 */
+    { 28.45f, 3, 1 },   /* C08 - R05 */
+    { 14.00f, 2, 1 },   /* C09 - J06 */
+    { 30.03f, 3, 1 },   /* C09 - R02 */
+    { 12.00f, 1, 1 },   /* C10 - J06 */
+    { 0.00f, 0, 1 },   /* C10 - R03 */
+};
+/* outside cutoff rows: open, 6000, 4000, 2500, 1500 */
+const uint16_t al_out_flv[AL_OUT_FLV_N] = { 0x1F95, 0x1F26, 0x1EBD, 0x1E33, 0x1D8A };

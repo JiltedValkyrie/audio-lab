@@ -27,6 +27,7 @@
 - [Night sky and skyline of the yard](modules/level-sky.md): level_sky, the generator of the yard's static night backdrop; format, cost, reasons
 - [Level detail tiles](modules/level-tiles.md): level_tiles, the eight generated tiles and the per-panel wall detail rule; cost, reasons
 - [Disc streaming check](modules/main.md): main, the default program; disc music through a RAM read-ahead ring into snd_stream
+- [Outdoor beds of the yard](modules/walk-outdoor.md): walk_out_eval and al_bed_share, wind and rain through the openings; law, tables, cost
 - [Tuning decisions](modules/tuning-decisions.md): where each hand-set constant came from, by test kind and date
 
 ## Research

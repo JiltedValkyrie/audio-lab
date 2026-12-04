@@ -4,12 +4,12 @@
   python tools/stage_knock.py OUT_DIR [--replace]       OUT_DIR is the disc staging folder (build/disc)
 
 Source per file, printed once: LIBRARY when SFX_DIR is set in config/config.local and the file named in tools/knock_picks.cfg exists (cut, mono average,
-resample, 5 ms / 20 ms edge fades as listed, no gain, no EQ), otherwise SYNTHETIC (our own synthesis, tools/sampletool.py gen knock / gen door,
+resample, 5 ms / 20 ms edge fades as listed, no gain, no EQ; a path 'archive.zip!member.wav' reads the member from the zip), otherwise SYNTHETIC (our own synthesis, tools/sampletool.py gen knock / gen door,
 peak -18 dBFS: knock E and the door thunk). Library audio is only written to the staging folder, never to git.
 Checks every file against the engine limit (65,534 samples). Never plays anything. A file that already exists with different content is left
 alone unless --replace is given. Needs numpy only (call it as plain python, not python -I).
 """
-import contextlib, io, os, shutil, subprocess, sys
+import contextlib, io, os, shutil, subprocess, sys, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import sampletool as st
@@ -17,7 +17,7 @@ import cfg as cfgmod
 
 RATE = 22050
 BED_RATE = 11025
-BED_CLIPS = ("BED_HALL.PCM", "BED_CORR.PCM", "BED_SMALL.PCM")   # ambient loops: whole file is the loop, seam crossfade baked here, no edge fade in the engine
+BED_CLIPS = ("BED_HALL.PCM", "BED_CORR.PCM", "BED_SMALL.PCM", "BED_WIND.PCM", "BED_RAIN.PCM")   # ambient loops: whole file is the loop, seam crossfade baked here, no edge fade in the engine
 GAME_CLIPS = BED_CLIPS + ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.PCM", "STEP_S2.PCM", "STEP_S3.PCM", "SHOT.PCM", "HIT.PCM", "PING.PCM")   # game disc: library picks only, never synthetic
 MAX_SAMPLES = 65534           # knock.c limit per file
 PICKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knock_picks.cfg")
@@ -41,8 +41,21 @@ def picks():
             out[name] = cand[key] + (sel.get(name, ""),)
     return out
 
+def lib_path(base, rel):
+    """Library file of rel under base: a plain path, or 'archive.zip!member' (the zip must exist). None when it is missing."""
+    arc, _, member = rel.partition("!")
+    path = os.path.join(base, *arc.split("/"))
+    if not os.path.isfile(path):
+        return None
+    return path + "!" + member if member else path
+
 def read_any(path):
-    """WAV through sampletool; MP3 decoded by ffmpeg (a pipe, no temp file), channels averaged. Returns float mono and the rate."""
+    """WAV through sampletool (a zip member 'archive.zip!member.wav' read in memory); MP3 decoded by ffmpeg (a pipe, no temp file),
+    channels averaged. Returns float mono and the rate."""
+    if "!" in path:
+        arc, _, member = path.partition("!")
+        with zipfile.ZipFile(arc) as z:
+            return st.read_wav_mix(io.BytesIO(z.read(member)))
     if not path.lower().endswith(".mp3"):
         return st.read_wav_mix(path)
     ff = shutil.which("ffmpeg")
@@ -78,28 +91,30 @@ def library(sfx_dir, pick):
     return pcm.astype("<i2").tobytes(), "%s%s, %d Hz source, %.3f s from %.3f s, fades %g/%g ms, peak %.1f dBFS" % ((pid + " " if pid else "") , rel.split("/")[-1], r, length, start, fin, fout, pk)
 
 def bed(sfx_dir, pick):
-    """Ambient loop. pick = (path, start s, length s, seam crossfade ms, unused). Mono average, FFT resample to BED_RATE, exactly length x BED_RATE samples.
+    """Ambient loop. pick = (path, start s, length s, seam crossfade ms, rate Hz or 0 = BED_RATE). Mono average, FFT resample to the rate, exactly
+    length x rate samples.
     Loop-continuous seam by construction: the file is seg[0:N] where the first X samples are an equal-power blend of seg[i] (rising) and seg[N+i] (falling);
     the last sample seg[N-1] is then followed by the first sample, which is seg[N]: the wave runs on without a step. No edge fades (they would dip the loop point).
     Base wave otherwise as is, no gain, no EQ. Returns (bytes, note) or None if the file is missing."""
     rel, start, length, xf_ms = pick[:4]
-    path = os.path.join(sfx_dir, *rel.split("/"))
-    if not os.path.isfile(path):
+    rate = int(pick[4]) or BED_RATE
+    path = lib_path(sfx_dir, rel)
+    if not path:
         return None
     x, r = read_any(path)
-    n = int(round(length * BED_RATE)); xs = int(round(xf_ms * BED_RATE / 1000.0)); m = int(round(0.2 * BED_RATE))   # margin each side keeps the FFT resample wrap off the cut
+    n = int(round(length * rate)); xs = int(round(xf_ms * rate / 1000.0)); m = int(round(0.2 * rate))   # margin each side keeps the FFT resample wrap off the cut
     need = m + n + xs + m
-    a = int(round((start - 0.2) * r)); ln = int(round(need * r / BED_RATE))
+    a = int(round((start - 0.2) * r)); ln = int(round(need * r / rate))
     if a < 0 or a + ln > len(x):
         raise SystemExit("%s: the cut %.3f s + %.3f s + seam is longer than the file" % (os.path.basename(path), start, length))
-    y = st.resample(x[a:a + ln].copy(), r, BED_RATE) if r != BED_RATE else x[a:a + ln].copy()
+    y = st.resample(x[a:a + ln].copy(), r, rate) if r != rate else x[a:a + ln].copy()
     seg = y[m:m + n + xs]
     w = (np.arange(xs) + 0.5) / xs
     out = seg[:n].copy()
     out[:xs] = seg[:xs] * np.sin(w * np.pi / 2) + seg[n:n + xs] * np.cos(w * np.pi / 2)
     pcm = st.to_int16(out)
     pk = 20 * np.log10(max(abs(pcm).max(), 1) / 32768.0)
-    return pcm.astype("<i2").tobytes(), "%s, %d Hz source, %.3f s from %.3f s at %d Hz, %g ms equal-power seam, peak %.1f dBFS" % (os.path.basename(path), r, length, start, BED_RATE, xf_ms, pk)
+    return pcm.astype("<i2").tobytes(), "%s, %d Hz source, %.3f s from %.3f s at %d Hz, %g ms equal-power seam, peak %.1f dBFS" % (os.path.basename(path), r, length, start, rate, xf_ms, pk)
 
 def synth(fn, *args):
     got = []

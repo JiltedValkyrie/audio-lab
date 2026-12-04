@@ -15,6 +15,7 @@
 #include "aica_reg.h"
 #include "al_shadow.h"
 #include "al_bed.h"
+#include "al_rooms.h"
 
 #define READY_MS    60u
 #define MAX_SAMPLES 65535u          /* KOS writes loop end as 16 bits (arm/aica.c CHNREG32(ch, 12)) */
@@ -23,17 +24,39 @@ typedef struct {
     int ch;                              /* -1 = not loaded */
     uint8_t tl, tl_to;
     uint16_t flv, flv_to;
+    uint32_t base;                       /* sound RAM address of the clip, 0 = none */
+    unsigned cnt;                        /* samples */
+    uint8_t keyed;                       /* 0 = set up, key on waits for key_delay_ms */
+    uint8_t pan;                         /* al_pan index, AL_BED_CENTRE = centre direct */
+    uint32_t key_delay_ms;
+    uint32_t key_at;                     /* audio-thread time of the key on, 0 = not set yet */
 } bed_t;
 
-static bed_t bed[AL_BEDS] = { { -1, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN }, { -1, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN }, { -1, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN } };
+static bed_t bed[AL_BEDS];
+static int bed_init_done;
 static uint32_t tick_next;
+
+/* Marks every bed unloaded and silent. Runs once, before the first use. */
+static void bed_init(void) {
+    if (bed_init_done) {
+        return;
+    }
+    for (unsigned i = 0; i < AL_BEDS; ++i) {
+        bed[i] = (bed_t){ -1, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN, 0, 0, 0,
+                          AL_BED_CENTRE, 0, 0 };
+    }
+    bed_init_done = 1;
+}
 
 static int ready(int c, uint32_t base) {
     uint32_t play = aica_rd(AICA_VOICE_OFF(c, AICA_V_PLAY));
     return (play & AICA_PLAY_KYONB) == 0 && (play & 0x7F) == ((base >> 16) & 0x7F) && aica_rd(AICA_VOICE_OFF(c, AICA_V_SA_LO)) == (base & 0xFFFF);
 }
 
+static int voice_setup(unsigned i, uint32_t at, unsigned cnt, uint16_t freq);
+
 int al_bed_load(unsigned i, const char *path, uint16_t freq) {
+    bed_init();
     if (i >= AL_BEDS || bed[i].ch >= 0) return -1;
     file_t f = fs_open(path, O_RDONLY);
     if (f < 0) { printf("AL: %s missing, bed %u silent\n", path, i); return -1; }
@@ -47,9 +70,43 @@ int al_bed_load(unsigned i, const char *path, uint16_t freq) {
     if (at) spu_memload(at, buf, alloc);
     free(buf);
     if (!at) { printf("AL: no sound RAM for %s\n", path); return -1; }
-    int c = snd_sfx_chn_alloc();
-    if (c < 0) { snd_mem_free(at); printf("AL: no channel for %s\n", path); return -1; }
     unsigned cnt = (unsigned)(total / 2);
+    if (voice_setup(i, at, cnt, freq) < 0) {
+        snd_mem_free(at);
+        return -1;
+    }
+    uint8_t k = (uint8_t)bed[i].ch;
+    aica_keyon_single(&k, 1);
+    bed[i].keyed = 1;
+    printf("AL: bed %u %s %u samples, %u B at 0x%lX, looping silent\n", i, path, cnt, (unsigned)alloc, (unsigned long)at);
+    return 0;
+}
+
+/* Bed i as a second voice on bed src's clip at freq Hz, keyed delay_ms after the first tick.
+ * Returns 0, or -1 when src has no clip or no voice is free. */
+int al_bed_share(unsigned i, unsigned src, uint16_t freq, uint32_t delay_ms) {
+    bed_init();
+    if (i >= AL_BEDS || src >= AL_BEDS || bed[i].ch >= 0 || bed[src].base == 0) {
+        return -1;
+    }
+    if (voice_setup(i, bed[src].base, bed[src].cnt, freq) < 0) {
+        return -1;
+    }
+    bed[i].key_delay_ms = delay_ms;
+    printf("AL: bed %u shares the clip of bed %u, key on %lu ms after start\n", i, src,
+           (unsigned long)delay_ms);
+    return 0;
+}
+
+/* Sets up the voice of bed i on the clip at sound RAM address at (cnt samples, freq Hz): looping,
+ * silent, centre, not keyed. Returns 0, or -1 when no channel is free or the setup did not land
+ * (the bed stays silent). */
+static int voice_setup(unsigned i, uint32_t at, unsigned cnt, uint16_t freq) {
+    int c = snd_sfx_chn_alloc();
+    if (c < 0) {
+        printf("AL: no channel for bed %u\n", i);
+        return -1;
+    }
 
     AICA_CMDSTR_CHANNEL(tmp, cmd, ch);
     aica_wr(AICA_VOICE_OFF(c, AICA_V_SA_LO), 0xFFFF);                  /* poison, as al_pool.c */
@@ -70,20 +127,21 @@ int al_bed_load(unsigned i, const char *path, uint16_t freq) {
     snd_sh4_to_aica(tmp, cmd->size);
     unsigned w = 0;
     while (!ready(c, at) && w < READY_MS) { thd_sleep(1); ++w; }
-    if (w >= READY_MS) { printf("AL: bed %u setup did not land, silent\n", i); snd_mem_free(at); return -1; }   /* channel kept: KOS has no channel free here */
+    if (w >= READY_MS) {                       /* channel kept: KOS has no channel free here */
+        printf("AL: bed %u setup did not land, silent\n", i);
+        return -1;
+    }
 
     al_sh_kos_start(c);
     al_sh_tl(c, AL_BED_SILENT);
-    al_sh_direct(c, 15, 0);                                            /* full direct level, centre: the level is TL alone */
+    al_sh_direct(c, 15, 0);                    /* full direct, centre: level is TL alone */
     al_sh_send(c, 0);
     al_sh_lpf(c, 1, 4);
     al_sh_flv(c, AL_BED_OPEN);
     al_sh_rates(c, 0, 0);
     al_sh_flush_voice(c);
-    uint8_t k = (uint8_t)c;
-    aica_keyon_single(&k, 1);
-    bed[i] = (bed_t){ c, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN };
-    printf("AL: bed %u %s %u samples, %u B at 0x%lX, looping silent\n", i, path, cnt, (unsigned)alloc, (unsigned long)at);
+    bed[i] = (bed_t){ c, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN, at, cnt, 0,
+                      AL_BED_CENTRE, 0, 0 };
     return 0;
 }
 
@@ -96,8 +154,23 @@ static int toward(int v, int to, int step) { return v < to ? (to - v > step ? v 
 void al_bed_tick(uint32_t now) {
     if ((int32_t)(now - tick_next) < 0) return;
     tick_next = now + 1;
+    bed_init();
     int any = 0;
-    for (unsigned i = 0; i < AL_BEDS; ++i) {                          /* slew only: the position sets the target, this just stops a step in TL */
+    for (unsigned i = 0; i < AL_BEDS; ++i) {           /* a shared voice keys on late: */
+        bed_t *b = &bed[i];                             /* its loop runs out of step */
+        if (b->ch < 0 || b->keyed) {
+            continue;
+        }
+        if (b->key_at == 0) {
+            b->key_at = now + b->key_delay_ms + 1u;
+        }
+        if ((int32_t)(now - b->key_at) >= 0) {
+            uint8_t k = (uint8_t)b->ch;
+            aica_keyon_single(&k, 1);
+            b->keyed = 1;
+        }
+    }
+    for (unsigned i = 0; i < AL_BEDS; ++i) {           /* slew only: no step in TL */
         bed_t *b = &bed[i];
         uint8_t tl = (uint8_t)toward(b->tl, b->tl_to, AL_BED_SLEW_TL);
         uint16_t fl = (uint16_t)toward(b->flv, b->flv_to, AL_BED_SLEW_FLV);
@@ -112,10 +185,38 @@ void al_bed_tick(uint32_t now) {
 
 uint8_t al_bed_tl(unsigned i) { return i < AL_BEDS ? bed[i].tl : AL_BED_SILENT; }
 
+/* Direction of bed i: al_pan index pan (AL_BED_CENTRE = centre), direct pan and rear bus when
+ * dsp is 1, the folded direct values when 0. Writes the voice and flushes only on a change. */
+void al_bed_place(unsigned i, uint8_t pan, int dsp) {
+    if (i >= AL_BEDS || bed[i].ch < 0 || bed[i].pan == pan) {
+        return;
+    }
+    int c = bed[i].ch;
+    bed[i].pan = pan;
+    if (pan >= AL_PAN_N) {
+        al_sh_direct(c, 15, 0);
+        al_sh_send(c, 0);
+    } else if (dsp) {
+        const al_pan_t *p = &al_pan[pan];
+        al_sh_direct(c, p->disdl, p->dipan);
+        al_sh_send(c, p->rim ? (uint16_t)((p->rim << 4) | p->rbus) : 0u);
+    } else {
+        const al_pan_t *p = &al_pan[pan];
+        al_sh_direct(c, p->fdl, p->fdp);
+        al_sh_send(c, 0);
+    }
+    al_sh_flush();
+}
+
 void al_bed_off(void) {
     uint8_t c[AL_BEDS];
     unsigned n = 0;
-    for (unsigned i = 0; i < AL_BEDS; ++i) if (bed[i].ch >= 0) { al_sh_tl(bed[i].ch, AL_BED_SILENT); c[n++] = (uint8_t)bed[i].ch; }
+    for (unsigned i = 0; i < AL_BEDS; ++i) {
+        if (bed[i].ch >= 0 && bed[i].keyed) {
+            al_sh_tl(bed[i].ch, AL_BED_SILENT);
+            c[n++] = (uint8_t)bed[i].ch;
+        }
+    }
     al_sh_flush();
     if (n) aica_keyoff_single(c, n);
 }

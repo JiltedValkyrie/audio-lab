@@ -3,6 +3,11 @@
  *    gains monotonic, power sum 1 (no dip), the same TL walking back at the same spot (reversible), standing still holds.
  * 2. Walk at 1.4 m/s across the hall door with the 1 ms al_bed slew: the largest TL change in 1 ms, the TL the slew lags the target by.
  * 3. The old time ramp (300 ms, 10 steps, linear in TL from 255 / to 255) for comparison: the level of both beds a step.
+ * 4. Outdoor beds (walk_out_eval): across the yard opening the inside and outside power add to 1 per source (equal power, no
+ *    dip, within the library log's error), no TL jump over 6 a 0.1 m step (2.25 dB) within 15 dB of the source; spot levels by the area-source law (3 dB a doubling past 1.5 m, 1 dB a further
+ *    opening) in the corridor, the junction, the hall and the west room; the west room hears it from its own doorway
+ *    (openings only), and deep in the yard only the inside bed plays; on the junction's midline
+ *    where the wind's opening switches, small steps do not flip its direction.
  * Build: gcc -O2 -DAL_HOST -Isrc/core -Isrc/demo/walk -Itools tools/al_bed_check.c src/demo/walk/walk_bed.c src/core/al_bed.c src/demo/walk/level_data.c src/demo/walk/al_rooms_data.c -o <scratch>/al_bed_check -lm
  */
 #include <math.h>
@@ -163,6 +168,184 @@ static void rev_walk(const char *name, float x0, float y0, float x1, float y1) {
     if (spread && maxstep * 5 > spread) { ++fails; printf("  COEF STEP over 20 %% of the spread\n"); }
 }
 
+/* linear power of a bed TL against TL ref: 2^(-(tl - ref) / 8.0274), 0 for silent */
+static float pw(uint8_t tl, float ref) { return tl == AL_BED_SILENT ? 0.0f : powf(2.0f, -((float)tl - ref) / 8.0274f); }
+
+/* the outdoor beds of listener (x, y) facing yaw, with no memory of the last opening */
+static void out_at(float x, float y, float yaw, walk_bed_t *o) {
+    int r = room_at(x, y);
+    walk_out_reset();
+    walk_bed_eval(x, y, r, o);
+    walk_out_eval(x, y, yaw, r, o);
+}
+
+static void out_spot(const char *name, float x, float y, int want_tl, int behind) {
+    walk_bed_t o;
+    out_at(x, y, 0.0f, &o);
+    const al_out_src_t *S = &al_out_src[0];
+    int ok = abs((int)o.tl[S->out_bed] - want_tl) <= 1;
+    int az_ok = 1;
+    if (behind) {
+        unsigned p = o.pan[S->out_bed];
+        az_ok = p != AL_BED_CENTRE && (p <= 5u || p >= AL_PAN_N - 5u);    /* within 34 degrees of behind */
+    }
+    printf("  %-34s room %-4s  out TL %3u (law %3d)  in TL %3u  cutoff 0x%04X  pan %2u%s\n", name,
+           room_at(x, y) >= 0 ? lv_room[room_at(x, y)].id : "-", o.tl[S->out_bed], want_tl, o.tl[S->in_bed],
+           o.flv[S->out_bed], o.pan[S->out_bed], ok && az_ok ? "" : "  <- WRONG");
+    if (!ok || !az_ok) {
+        ++fails;
+    }
+}
+
+/* Midline of the junction J06 where the wind's opening changes: along a line 0.4 m inside its
+ * north wall, bisect for the point where the chosen opening (with no memory) switches, then step
+ * the listener +-0.05 m across it 40 times. With the memory of the last opening the direction
+ * must not change; without it, it flips every step. */
+static void out_midline(void) {
+    int j = -1;
+    for (int r = 0; r < lv_room_count; ++r) {
+        if (strcmp(lv_room[r].id, "J06") == 0) {
+            j = r;
+        }
+    }
+    if (j < 0) {
+        printf("  midline: no J06 in this level, skipped\n");
+        return;
+    }
+    const float *pb = lv_room[j].plan;
+    float y = pb[3] - 0.4f, x0 = pb[0] + 0.1f, x1 = pb[2] - 0.5f;   /* over 0.3 m from an opening */
+    unsigned ob = al_out_src[0].out_bed;
+    walk_bed_t o;
+    out_at(x0, y, 0.0f, &o);
+    uint8_t p0 = o.pan[ob];
+    out_at(x1, y, 0.0f, &o);
+    if (o.pan[ob] == p0) {
+        printf("  midline: one opening wins all along J06's north wall, skipped\n");
+        return;
+    }
+    float lo = x0, hi = x1;
+    for (int i = 0; i < 40; ++i) {
+        float m = (lo + hi) * 0.5f;
+        out_at(m, y, 0.0f, &o);
+        if (o.pan[ob] == p0) {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    float xm = (lo + hi) * 0.5f;
+    int flips_mem = 0;
+    int flips_none = 0;
+    uint8_t p_mem = 0, p_none = 0;
+    walk_out_reset();
+    for (int i = 0; i < 40; ++i) {                                      /* memory kept */
+        float x = xm + (i & 1 ? 0.05f : -0.05f);
+        walk_bed_eval(x, y, j, &o);
+        walk_out_eval(x, y, 0.0f, j, &o);
+        flips_mem += i && o.pan[ob] != p_mem;
+        p_mem = o.pan[ob];
+    }
+    for (int i = 0; i < 40; ++i) {                                      /* no memory */
+        out_at(xm + (i & 1 ? 0.05f : -0.05f), y, 0.0f, &o);
+        flips_none += i && o.pan[ob] != p_none;
+        p_none = o.pan[ob];
+    }
+    printf("  midline of J06 at (%.2f, %.2f), where the wind's opening switches; 40 steps of +-0.05 m: "
+           "direction changes %d with memory (limit 0), %d without (expect 39)\n", xm, y, flips_mem, flips_none);
+    if (flips_mem != 0 || flips_none != 39) {
+        ++fails;
+    }
+}
+
+static void outdoor(void) {
+    if (al_out_room < 0) {
+        printf("\noutdoor beds: none in this level\n");
+        return;
+    }
+    printf("\noutdoor beds, room %s (wind TL %u, rain TL %u):\n", lv_room[al_out_room].id, al_out_src[0].tl, al_out_src[1].tl);
+    if (al_out_edge_count != lv_edge_count) {
+        printf("  OUTDOOR TABLE for %d openings, level has %d\n", al_out_edge_count, lv_edge_count);
+        ++fails;
+        return;
+    }
+    int k = -1;
+    for (int i = 0; i < lv_edge_count; ++i) {
+        if (lv_edge[i].a == al_out_room || lv_edge[i].b == al_out_room) {
+            k = i;
+        }
+    }
+    const lv_edge_t *e = &lv_edge[k];
+    float mx = (e->x0 + e->x1) * 0.5f, my = (e->y0 + e->y1) * 0.5f;
+    float nx = -(e->y1 - e->y0), ny = e->x1 - e->x0, L = sqrtf(nx * nx + ny * ny);
+    nx /= L; ny /= L;
+    const float *pb = lv_room[al_out_room].plan;
+    if (((pb[0] + pb[2]) * 0.5f - mx) * nx + ((pb[1] + pb[3]) * 0.5f - my) * ny < 0) { nx = -nx; ny = -ny; }
+    printf("  across opening %d, s = metres past the line into the yard:\n    s     room  wind in  wind out  sum dB   rain in  rain out  sum dB\n", k);
+    uint8_t last[AL_BEDS];
+    int maxjump = 0;
+    float worst = 0.0f;
+    for (int i = 0; i <= 50; ++i) {
+        float sd = -2.5f + 0.1f * i, x = mx + sd * nx, y = my + sd * ny;
+        walk_bed_t o;
+        out_at(x, y, 0.0f, &o);
+        float sum[AL_OUT_SRC];
+        for (unsigned q = 0; q < AL_OUT_SRC; ++q) {
+            const al_out_src_t *S = &al_out_src[q];
+            sum[q] = 10.0f * log10f(pw(o.tl[S->in_bed], S->tl) + pw(o.tl[S->out_bed], S->tl));
+            if (sd >= -1.5f && fabsf(sum[q]) > fabsf(worst)) {
+                worst = sum[q];
+            }
+            if (i) {
+                for (int b = 0; b < 2; ++b) {
+                    uint8_t bed = b ? S->out_bed : S->in_bed;
+                    int lt = last[bed] == AL_BED_SILENT ? 255 : last[bed], nt = o.tl[bed] == AL_BED_SILENT ? 255 : o.tl[bed];
+                    int loud = (int)S->tl + 40;                 /* within 15 dB of the source: the fade-in tail not counted */
+                    if (lt < loud && nt < loud && abs(nt - lt) > maxjump) {
+                        maxjump = abs(nt - lt);
+                    }
+                }
+            }
+        }
+        memcpy(last, o.tl, AL_BEDS);
+        if (i % 5 == 0) {
+            printf("  %+5.1f  %-4s   %3u      %3u     %+5.2f     %3u      %3u     %+5.2f\n", sd, room_at(x, y) >= 0 ? lv_room[room_at(x, y)].id : "-",
+                   o.tl[al_out_src[0].in_bed], o.tl[al_out_src[0].out_bed], sum[0], o.tl[al_out_src[1].in_bed], o.tl[al_out_src[1].out_bed], sum[1]);
+        }
+    }
+    printf("  power sum inside + outside within 1.5 m of the line and in the yard: worst %+.2f dB (limit 0.5 dB: shz_log2f error plus TL rounding, per bed); largest TL step a 0.1 m within 15 dB of the source %d (limit 6)\n", worst, maxjump);
+    if (fabsf(worst) > 0.5f || maxjump > 6) {
+        ++fails;
+    }
+    printf("  spot levels, wind (listener facing north):\n");
+    float ofs = 3.0f;
+    int law3 = (int)(al_out_src[0].tl + 8.0274f * log2f(ofs / 1.5f) + 0.5f);
+    out_spot("corridor, 3 m from the yard opening", mx - nx * ofs, my - ny * ofs, law3, 0);
+    for (int i = 0; i < lv_edge_count; ++i) {                          /* every other room: centre of its exit opening + 3 m */
+        const lv_edge_t *x = &lv_edge[i];
+        if (x->a == al_out_room || x->b == al_out_room) {
+            continue;
+        }
+        if (strcmp(lv_room[x->b].id, "R01") == 0 || strcmp(lv_room[x->b].id, "R02") == 0) {
+            float cx = (x->x0 + x->x1) * 0.5f, cy = (x->y0 + x->y1) * 0.5f;
+            const float *q = lv_room[x->b].plan;
+            float ux = (q[0] + q[2]) * 0.5f - cx, uy = (q[1] + q[3]) * 0.5f - cy, ul = sqrtf(ux * ux + uy * uy);
+            float px = cx + ux / ul * 5.0f, py = cy + uy / ul * 5.0f;
+            float d = 5.0f + al_out_edge[i].path_m;
+            int law = (int)(al_out_src[0].tl + 8.0274f * log2f(d / 1.5f) + 2.6667f * al_out_edge[i].hops + 0.5f);
+            char name[64];
+            snprintf(name, sizeof(name), "%s, 5 m in from its doorway", lv_room[x->b].id);
+            out_spot(name, px, py, law, uy > 0.0f);                  /* facing north, doorway south of the listener: behind */
+        }
+    }
+    walk_bed_t o;
+    out_at(pb[2] - 1.0f, pb[3] - 1.0f, 0.0f, &o);
+    printf("  deep in the yard: wind in TL %u, out TL %u (expect %u and silent)\n", o.tl[al_out_src[0].in_bed], o.tl[al_out_src[0].out_bed], al_out_src[0].tl);
+    if (o.tl[al_out_src[0].in_bed] != al_out_src[0].tl || o.tl[al_out_src[0].out_bed] != AL_BED_SILENT) {
+        ++fails;
+    }
+    out_midline();
+}
+
 static void old_ramp(void) {
     printf("\nold time ramp (al_bed_go, 300 ms, linear in TL), corridor bed 84 -> 255, hall bed 255 -> 80:\n  ms    out TL  out dB   in TL  in dB\n");
     for (int k = 0; k <= 10; ++k) {
@@ -174,13 +357,15 @@ static void old_ramp(void) {
 int main(void) {
     printf("ambient beds by position, band +-%.1f m, equal power\n", WALK_BED_BAND_M);
     for (int k = 0; k < lv_edge_count; ++k)
-        if (al_bed_rooms[lv_edge[k].a].bed != al_bed_rooms[lv_edge[k].b].bed) sweep(k);
+        if (al_bed_rooms[lv_edge[k].a].bed != al_bed_rooms[lv_edge[k].b].bed
+            && al_bed_rooms[lv_edge[k].a].bed < AL_BEDS && al_bed_rooms[lv_edge[k].b].bed < AL_BEDS) sweep(k);
     for (int k = 0; k < lv_edge_count; ++k)
         if (lv_edge[k].portal == 1) { printf("\nslew, walking through opening %d (hall door) at 1.4 m/s, 1 ms ticks:\n", k); walk_slew(k); }
     rev_walk("junction along x = 0 (C08 -> J06 -> C07)", 0.0f, -4.0f, 0.0f, 4.0f);
     rev_walk("junction along y = 0 (C09 -> J06 -> C10)", -4.0f, 0.0f, 4.0f, 0.0f);
     rev_walk("hall door forward (C07 -> R01)", 0.0f, 16.0f, 0.0f, 22.0f);
     rev_walk("hall door back (R01 -> C07)", 0.0f, 22.0f, 0.0f, 16.0f);
+    outdoor();
     old_ramp();
     printf("\n%s\n", fails ? "FAIL" : "PASS");
     return fails ? 1 : 0;

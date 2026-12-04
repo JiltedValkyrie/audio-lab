@@ -28,6 +28,13 @@
 
 #define FS_CLIP       22050u
 #define FS_BED        11025u
+#define FS_RAIN       22050u        /* rain is hiss: most of it lies above 5.5 kHz */
+#define BED_WIND_IN   3u
+#define BED_WIND_OUT  4u
+#define BED_RAIN_IN   5u
+#define BED_RAIN_OUT  6u
+#define WIND_OUT_LAG_MS 2500u       /* the outside voice keys on half a loop late: out of step */
+#define RAIN_OUT_LAG_MS 1250u
 #define STEP_TL       40u           /* -15 dB at the working 0.375 dB a unit: steps under the shots (design, ESTIMATE) */
 #define SOFT_TL       6u            /* soft floor with the hard clips: a further -2.25 dB */
 #define SOFT_FLV      0x1DFCu       /* 2 kHz cutoff code (tools/knockgen.py flv(2000), the spike CUTOFF block measures it) */
@@ -79,8 +86,13 @@ static void reverb_pos(const walk_bed_t *o) {
 
 static void listener_pos(const al_listener_t *l) {
     walk_bed_t o;
-    walk_bed_eval(l->x, l->y, l->room == AL_ROOM_NONE ? -1 : (int)l->room, &o);
+    int room = l->room == AL_ROOM_NONE ? -1 : (int)l->room;
+    walk_bed_eval(l->x, l->y, room, &o);
+    walk_out_eval(l->x, l->y, l->yaw, room, &o);
     al_bed_target(o.tl, o.flv);
+    for (unsigned i = 0; i < AL_BEDS; ++i) {
+        al_bed_place(i, o.pan[i], al_dsp_ok());
+    }
     reverb_pos(&o);
 }
 
@@ -139,8 +151,18 @@ void al_audio_start(void) {
     if (al_clip_load(&shot, "/cd/SHOT.PCM", FS_CLIP) < 0) printf("AL: SHOT.PCM missing, shots silent\n");
     if (al_clip_load(&hit, "/cd/HIT.PCM", FS_CLIP) < 0) printf("AL: HIT.PCM missing, impacts silent\n");
     if (al_clip_load(&ping, "/cd/PING.PCM", FS_CLIP) < 0) printf("AL: PING.PCM missing, ricochet landing uses the nail hit\n");
-    static const char *const bp[AL_BEDS] = { "/cd/BED_HALL.PCM", "/cd/BED_CORR.PCM", "/cd/BED_SMALL.PCM" };   /* index = al_bed_rooms bed */
-    for (unsigned i = 0; i < AL_BEDS; ++i) al_bed_load(i, bp[i], FS_BED);
+    static const char *const bp[3] = {                       /* index = al_bed_rooms bed */
+        "/cd/BED_HALL.PCM", "/cd/BED_CORR.PCM", "/cd/BED_SMALL.PCM"
+    };
+    for (unsigned i = 0; i < 3; ++i) {
+        al_bed_load(i, bp[i], FS_BED);
+    }
+    if (al_bed_load(BED_WIND_IN, "/cd/BED_WIND.PCM", FS_BED) == 0) {  /* index = al_out_src */
+        al_bed_share(BED_WIND_OUT, BED_WIND_IN, FS_BED, WIND_OUT_LAG_MS);
+    }
+    if (al_bed_load(BED_RAIN_IN, "/cd/BED_RAIN.PCM", FS_RAIN) == 0) {
+        al_bed_share(BED_RAIN_OUT, BED_RAIN_IN, FS_RAIN, RAIN_OUT_LAG_MS);
+    }
     printf("AL: sound RAM free %lu KB after the clips\n", (unsigned long)(snd_mem_available() / 1024));
     quit = 0;
     th = thd_create(0, audio_main, NULL);

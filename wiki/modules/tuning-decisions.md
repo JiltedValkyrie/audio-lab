@@ -50,6 +50,8 @@ Source comments state what a value does, not who chose it. The kind of origin an
 ## Open
 
 - The OBSERVED rows marked "not recorded" have no test record. Test: repeat the look or listening test and record date and result here.
+| TD-32 | Outdoor source TL (`OUTDOOR` in game_rooms.py) | wind 76, rain 84 (-28.5 / -31.5 dB) | set soft by reasoning; a listening test sets them | 2026-12-04 | ESTIMATE | tools/game_rooms.py, wiki/modules/walk-outdoor.md |
+| TD-33 | Outdoor law and outside cutoff (`OUT_NEAR_M`, `OUT_TL_HOP`, `OUT_FLV_HZ`); outside voice key-on lag | 3 dB a doubling past 1.5 m, 1 dB a further opening; open, 6, 4, 2.5, 1.5 kHz a doubling; lag half a loop (wind 2,500 ms, rain 1,250 ms) | design spec: area source, approved in review | 2026-12-04 | ESTIMATE | src/demo/walk/walk_bed.c, src/demo/walk/walk_audio.c, tools/game_rooms.py |
 
 ## Related
 
