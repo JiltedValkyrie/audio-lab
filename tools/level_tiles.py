@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Detail tiles of the level look: eight grey 64 x 64 tiles, made here, no asset in git. Host only, plain python, no numpy.
+"""Detail tiles of the level look: nine grey 64 x 64 tiles, made here, no asset in git. Host only, plain python, no numpy.
 
     python tools/level_tiles.py <out dir>
 
@@ -9,8 +9,9 @@ Writes binary PGM (P5, 8 bit, 64 x 64 = 4,096 bytes of pixels each), build outpu
   tile_tile.pgm    room E: 0.3 m tiles, 2 x 2 a repeat of 0.6 m, grout lines
   height_wall.pgm  the wall panel's HEIGHT (255 = the face, lower = deeper): the chamfered joint and the dished tie holes, no mottle. Feeds
                    sh4der_normalmap_from_height for the muzzle flash relief (a later step); the static look does not need it.
-  tile_wall_base.pgm, tile_wall_streak.pgm, tile_wall_repair.pgm   variants of the wall tile, one a 2 m panel: the floor row's wear band,
-                   run marks on an upper panel, a plaster repair on a floor panel. panel_tile() says which panel takes which.
+  tile_wall_base.pgm, tile_wall_streak.pgm, tile_wall_repair.pgm, tile_wall_repair_b.pgm   variants of the wall tile, one a 2 m panel: the floor
+                   row's wear band, run marks on an upper panel, a plaster repair on a floor panel (two shapes). panel_tile() says which panel
+                   takes which.
   tile_floor_lane.pgm   the floor tile with a worn lane on its u edge, for corridor floors (u across the corridor).
 Grey only: a tile multiplies the baked vertex colour (PVR modulate), so the tones and the light stay the bake's. The wall tile's
 joint has its lower lip a little lighter: light from above, baked, no bump pass. Mean of a tile is about 0.95 (measured 0.948 to 0.952): the bake's gain
@@ -25,7 +26,7 @@ import sys
 
 N = 64
 REPEAT_M = {"tile_wall": 2.0, "tile_floor": 2.0, "tile_tile": 0.6, "height_wall": 2.0,
-            "tile_wall_base": 2.0, "tile_wall_streak": 2.0, "tile_wall_repair": 2.0, "tile_floor_lane": 2.0}
+            "tile_wall_base": 2.0, "tile_wall_streak": 2.0, "tile_wall_repair": 2.0, "tile_floor_lane": 2.0, "tile_wall_repair_b": 2.0}
 
 def _hash(x, y, seed):
     h = (x * 374761393 + y * 668265263 + seed * 2246822519) & 0xFFFFFFFF
@@ -87,7 +88,8 @@ BAND_ROWS, BAND_DEPTH = 12, 0.07                    # base wear band: 36 cm up f
 STREAKS = ((11, 1.6, 0.110), (29, 2.4, 0.077), (50, 1.3, 0.100))      # column, half width (texels), depth at the top
 STREAK_FOOT = 20                                    # a streak dies at this row (0.6 m up the panel)
 PATCH = (22, 44, 42, 58)                            # plaster repair: x0, y0, x1, y1 (0.6 x 0.42 m, 1.3 to 1.7 m up)
-PATCH_LIFT, PATCH_EDGE, PATCH_NOTCH = 0.05, 0.11, 4
+PATCH_B = (30, 33, 44, 50)                          # the second repair: narrower, taller, lower (0.42 x 0.51 m, 1.0 to 1.5 m up)
+PATCH_LIFT, PATCH_EDGE, PATCH_NOTCH = 0.05, 0.08, 4
 LANE_HALF, LANE_DEPTH = 9, 0.06                     # floor lane: 0.5 m wide, centred on the tile's u edge
 
 def tile_wall_base():
@@ -109,19 +111,29 @@ def tile_wall_streak():
             t[y][x] *= 1.0 - s * fall
     return t
 
-def tile_wall_repair():
-    """The floor panel with a plaster repair: a lighter patch with a darker edge and one notched corner."""
+def _repair(patch, side):
+    """The floor panel with a plaster repair: a lighter patch, a darker lip on its lower side and on one other side, the top corner away from that
+    side notched. side: -1 the lip is on the left, +1 on the right."""
     t = tile_wall_base()
-    x0, y0, x1, y1 = PATCH
+    x0, y0, x1, y1 = patch
     def inside(x, y):
-        return x0 <= x < x1 and y0 <= y < y1 and not (x >= x1 - PATCH_NOTCH and y >= y1 - PATCH_NOTCH)
+        if not (x0 <= x < x1 and y0 <= y < y1):
+            return False
+        far = (x >= x1 - PATCH_NOTCH) if side < 0 else (x < x0 + PATCH_NOTCH)
+        return not (far and y >= y1 - PATCH_NOTCH)
     for y in range(y0, y1):
         for x in range(x0, x1):
             if not inside(x, y):
                 continue
-            edge = not (inside(x - 1, y) and inside(x + 1, y) and inside(x, y - 1) and inside(x, y + 1))
+            edge = not (inside(x + side, y) and inside(x, y - 1))     # the other two sides sit flush
             t[y][x] = min(1.0, t[y][x] * ((1.0 - PATCH_EDGE) if edge else (1.0 + PATCH_LIFT)))
     return t
+
+def tile_wall_repair():
+    return _repair(PATCH, -1)
+
+def tile_wall_repair_b():
+    return _repair(PATCH_B, 1)
 
 def tile_floor_lane():
     """The corridor floor slab with a worn lane along its u edge (half on each side of the wrap)."""
@@ -134,11 +146,14 @@ def tile_floor_lane():
 
 def panel_tile(axis, plane, cu, cv):
     """Which wall tile a 2 m wall panel takes. axis: 0 the wall faces x, 1 it faces y; plane: the wall's coordinate on that axis, rounded to a whole
-    metre; cu, cv: floor(u), floor(v) of the panel in tile repeats (v = 0 is the floor row). Returns "wall_base", "wall_repair", "wall_streak" or "wall".
-    The floor row carries the wear band, one floor panel in four the repair, one upper panel in three the streaks."""
+    metre; cu, cv: floor(u), floor(v) of the panel in tile repeats (v = 0 is the floor row). Returns "wall_base", "wall_repair", "wall_repair_b",
+    "wall_streak" or "wall". The floor row carries the wear band, one floor panel in eight a repair (either of the two), one upper panel in three
+    the streaks."""
     h = int(_hash(cu * 31 + plane * 7 + axis, cv, 52) * 65535.0)
     if cv == 0:
-        return "wall_repair" if h % 4 == 1 else "wall_base"
+        if h % 8 != 1:
+            return "wall_base"
+        return "wall_repair" if (h // 8) % 2 == 0 else "wall_repair_b"
     return "wall_streak" if h % 3 == 0 else "wall"
 
 def write_pgm(path, t):
@@ -153,7 +168,7 @@ def main(a):
     os.makedirs(a[1], exist_ok=True)
     for name, fn in (("tile_wall", tile_wall), ("tile_floor", tile_floor), ("tile_tile", tile_tile), ("height_wall", height_wall),
                      ("tile_wall_base", tile_wall_base), ("tile_wall_streak", tile_wall_streak), ("tile_wall_repair", tile_wall_repair),
-                     ("tile_floor_lane", tile_floor_lane)):
+                     ("tile_floor_lane", tile_floor_lane), ("tile_wall_repair_b", tile_wall_repair_b)):
         mean = write_pgm(os.path.join(a[1], name + ".pgm"), fn())
         print("%s.pgm  %d x %d  repeat %.1f m  mean %.3f" % (name, N, N, REPEAT_M[name], mean))
 
