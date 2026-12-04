@@ -108,6 +108,13 @@ if do:
             vs = {v for poly in list(dm.polygons)[cube * 6:cube * 6 + 6] for v in poly.vertices}
             co = [do.matrix_world @ dm.vertices[v].co for v in vs]
             doors.append({"portal_id": P["id"], "part": part, "bounds_min": [R4(min(c[a] for c in co)) for a in range(3)], "bounds_max": [R4(max(c[a] for c in co)) for a in range(3)]})
+# passable opening per portal = hole below the fixed transom (top of the leaf box); no leaf box -> the whole hole
+for p in out_portals:
+    leaf = [d for d in doors if d["portal_id"] == p["id"] and d["part"] == "leaf"]
+    top = leaf[0]["bounds_max"][2] if leaf else p["z_range"][1]
+    p["open_z_range"] = [p["z_range"][0], R4(top)]
+    p["open_area_m2"] = R4(p["width"] * (top - p["z_range"][0]))
+    p["open_note"] = "ASSUMPTION: transom above the leaf is not confirmed by the owner; if removed, open = z_range / opening_area_m2" if leaf else "no door: open = whole hole"
 
 # adjacency: open floor-connected pairs + door portals
 adj = []
