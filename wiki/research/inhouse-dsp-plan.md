@@ -63,7 +63,7 @@ Owner direction: one build shown as a video, no tuning discs. Public wording is 
 | Turn (rear sweep, 180 degrees) | 1, 2 live | 54 | same | 3 to 6 (two-voice crossfade for fine pan, see hard 1) | 6 voices x 4 words = 24 writes, 3 FIFO checks (8-write rule, AICA-022) | 0 |
 | Gunshot: dry front, rear, room tail, slow-motion tail | 6, 7 (pitch), reverb feed | 54 | same | 3 to 4 (front, rear, tail feed, optional second tail layer) | pitch ramp: 1 word per voice per frame | 0 |
 | Listener move: walk away, then pass-by | 1, 4, 5, 7 live | 54 | same | 3 to 6 | 4 words per voice per frame, plus listener math per source (SH4ZAM, OPEN until benchmarked) | 0 |
-| Seamless room change (optional, A/B reverb crossfade) | 3 twice | 88 (two 44-step programs), 98 with taps on both | two rings, 128 KB | same | 2 output-level writes per frame during the fade | 0 |
+| Seamless room change (optional, A/B reverb crossfade) | 3 twice | 88 (two 44-step programs), 98 with taps on both | one ring: the two programs use different MADRS offsets inside the same 32,768 words (see the level section) | same | 2 input-gain COEF writes per frame during the fade | 0 |
 
 AICA RAM for the showcase sounds: sample clips cost size + 64 B margin rounded to 32 B per copy (current clips 6,688 and 15,520 B each); a gunshot of 1 s at 22,050 Hz mono 16 bit is about 44,100 B. Free sound RAM is 1,790,592 B, so tens of clips fit; 4-bit ADPCM (KOS AICA_SM_ADPCM) is the fallback and is not tested here (OPEN).
 
@@ -79,11 +79,57 @@ AICA RAM for the showcase sounds: sample clips cost size + 64 B margin rounded t
 
 1. **Pan and send are 3 dB steps** (AICA-050, 051). A slow turn or a pass-by steps audibly. Fix to test on the host first: put one source on two voices with fixed neighbouring pans and crossfade them with TL (finer than 3 dB at the working TL step, which itself is DISPUTED, AICA-052). Costs voices, not DSP steps.
 2. **Read-modify-write on live registers.** aica_voice_direct, tl and lpf read a register before writing it, and a G2 read can stall the buses up to 16 us. At 6 voices that is up to about 12 reads per frame, worst case near 190 us (ESTIMATE from the register layer's own header figure). The live path needs shadow copies of each voice's words so a frame is writes only.
-3. **Seamless room change.** The 64 ms swap leaves a gap; the A/B crossfade removes it for 44 more steps and 64 KB more ring, leaving about 30 steps for taps and a decorrelator. This is a decision for Lead, not a default.
+3. **Seamless room change.** The 64 ms swap leaves a gap; the A/B crossfade removes it for 44 more steps and no more ring (corrected 2026-12-03: the DSP has one ring, both programs share it by MADRS offset), leaving about 30 steps for taps and a decorrelator. This is a decision for Lead, not a default.
 4. **Slow motion.** Pitching the voices down is a register write, but the DSP ring plays at the chip's fixed rate, so the room tail itself does not slow: only what feeds it does. A longer hall preset behind the slow-motion beat is the cheap cover (ESTIMATE; to hear, not to measure).
 5. **Pass-by Doppler.** At 10 m/s the shift is about 50 cents (30 FNS units of 1.69 cents), enough to hear and fine enough to step smoothly; the cost is the radial speed from two frames of distance, which jitters at 60 Hz and wants a short smoothing (module 12).
 6. **Update timing.** The audio thread wakes about every 1 ms (wake jitter UNVERIFIED). A 60 Hz mailbox is fine; the writes must stay out of the draw thread's sq_mutex windows (only the ring clear touches it, and that is sliced).
 7. **Decoder dependence.** Every rear cue relies on the matrix decode of the listener's path. The decoder test (AICA-072, 079, 118) is still OPEN, and a plain stereo path turns rear into wide anti-phase.
+
+## Level geometry: rooms from the owner's mesh (ESTIMATE, nothing built)
+
+The owner's Blender level has many closed, semi-open and open rooms, halls and closets. The aim: the host bakes each room's reverb from its geometry, so the engine only selects data. Every room uses the same 44-step program; a room is a COEF set (44 words) and a MADRS set (14 words), 116 B in the ELF, 0 DSP steps, 0 AICA RAM.
+
+### 1. Reverb parameters from geometry (host, in knockgen)
+
+Inputs from the mesh, per room: a closed room mesh, a material name on every face (mapped to an absorption table), and portals (planes with an area and the two room ids they join, plus a door state).
+
+- Volume V (m3) = |sum over triangles of p0 . (p1 x p2) / 6| on the closed shell (signed-tetrahedron sum). A room with an opening gets a virtual lid on the opening for V.
+- Surface area S_m (m2) per material m = sum of the triangle areas with that material.
+- Open area S_open (m2) = the area of the portals that are open, taken as absorption 1 (an open window absorbs everything, Sabine).
+- Mean absorption per band b (two bands are enough for the damping: 500 Hz and 4 kHz): a_b = (sum over m of S_m alpha_m,b + S_open) / S, with S the total surface including portals.
+- RT60 per band, Eyring (reduces to Sabine when a_b is small, and is right for dead rooms such as the closet and carpet): RT_b = 0.161 V / (-S ln(1 - a_b) + 4 m_b V), where 4 m V is air absorption (m_b taken as 0 at 500 Hz (OPEN), and 4.1e-3 per m at 4 kHz, energy attenuation at 20 C and 50 to 70 % humidity, 0.018 dB per m (REPORTED, wiki/research/room-acoustics-sources.md section 2); it matters only for big halls).
+- Comb damping d: the host solves d so that the host model (the existing Dsp class in knockgen, as the RT check does now) gives RT_4k / RT_500, with the 500 Hz value as the base RT. Comb gains g_i = 10^(-3 D_i / (FS RT_500)) exactly as preset_data does now.
+- Delay lengths: mean free path L = 4V / S (m); comb delays D_i = FS L / c times (0.7, 0.85, 1.0, 1.2), rounded to mutually prime word counts, c = 343 m/s; predelay from the shortest source-to-wall path (2 x distance / c) when the level gives one. A hall of V = 3,000 m3 and S = 1,200 m2 gives L = 10 m, about 29 ms, about 1,285 words per comb: inside the ring budget (the hall preset used 11,036 of 32,768 words).
+- Wet level: critical distance d_c = 0.057 sqrt(V / RT) m; at listener distance r the wet-to-dry energy ratio is (r / d_c)^2. The host picks the send step (3 dB per step, the FEED_IMXL scale) so the reference distance r_ref (1.5 m, working value) gives that ratio; the dry part then follows the distance law live (module 1). A small closet gets a lower send than a hall.
+- Validation: the same RT check in knockgen (`--check`) prints design RT against host-model RT for every baked room; the capture of the spike run checks the model against the chip (RT_TRIM is still a host fudge, ESTIMATE).
+
+Absorption coefficients per material (carpet, wood, tile, concrete, metal, glass, plaster) come from published architectural-acoustics tables; Scholar to cite. I enter no numbers here until they have a source.
+
+Cost per room on the AICA: 0 DSP steps, 0 AICA RAM (the ring holds whichever preset is live; presets used 1,372 to 11,036 of 32,768 words), 116 B in the ELF. With 100 rooms that is 11.6 KB, or cluster the rooms into about 16 presets (1.9 KB) by nearest RT, damping and size class and store only a preset id and a send step per room. Limits: one program means 4 combs + 2 all-passes + predelay for every room; very different shapes (a long corridor with flutter) look alike. ESTIMATE; to hear, not to measure.
+
+### 2. Semi-open and coupled rooms
+
+A room open to a bigger hall decays in two slopes: its own fast decay, then the slow tail the hall feeds back through the opening. One reverb has one slope per comb, but each comb has its own gain, so there are two cheap options and one expensive one:
+
+| Option | What it does | DSP steps | AICA RAM | Writes | Limits |
+|---|---|---|---|---|---|
+| A. Two reverbs in parallel | Each room has its own program: A for the listener's room, B for the neighbour. Both read the same input bus; each has its own input-gain COEF. Crossfade by those COEF words (13 bit, smooth, not 3 dB steps) | 44 more (88 total, 98 with taps) | 0: both share the one ring through different MADRS offsets, if the two presets total 32,768 words or fewer (hall 11,036 + another up to 11,036 fits). The 128 KB I quoted before is not needed (correction) | 2 COEF words per frame while fading | 88 of 128 steps; leaves about 30; MADRS 28 of 64, COEF 88 of 128 |
+| B. Pre-blended coupled preset per opening state | Two combs set to the room's fast RT and two to the hall's slow RT: the sum of two exponentials approximates the double slope. One preset for door closed, one for door open | 0 | 0 | 44 COEF words per state change, morphed (section 3) | An approximation: the host chooses the knee level and the slow slope; to hear before trusting |
+| C. Plain preset swap with clear (now) | One room at a time, 64 ms in a dip | 0 | 0 | 64 ms, see above | Audible gap in a continuous walk |
+
+Recommendation: B for door states (the usual case: a room and a door), A only for a beat where the listener stands in an opening and both rooms are heard for seconds. C stays for scene cuts. A source in another room, with one reverb, excites the listener's room (wrong but plausible); with A it can feed the neighbour's program through its own input gain.
+
+### 3. Switching rooms while walking: COEF morph, no clear
+
+The 64 ms clear exists because a new MADRS (new delay lengths) makes each read pointer jump into other content. If two rooms share MADRS and differ only in COEF, a COEF morph needs no clear: the ring keeps its content and the tail simply decays at the new rate.
+
+- Define a few delay classes (MADRS sets), for example small (closet, about 229 to 359 words), medium (corridor and mid rooms, about 1,051 to 1,823), large (hall, about 1,559 to 2,699 plus predelay). Every room maps to the nearest class by L = 4V / S; the room's own RT, damping and wet level live in COEF only.
+- Morph: the host stores COEF for each room; the engine interpolates comb gains g_i, damping d and input gain over about 10 frames (167 ms at 60 Hz) and writes only the changed words: about 12 to 16 words per frame (4 combs x gain, damping, input gain), a few microseconds of G2 writes (ESTIMATE, 8-write rule AICA-022). Interpolating g in the log domain keeps the RT change smooth.
+- Changing class (small to large, say) is the only case that still needs swap-and-clear (C, 64 ms, behind a fade, as now), or option A for a seamless result.
+- Possible click: a gain change under a running comb is a smooth multiplication, not a pointer jump; the host model can check the step size before it is trusted (ESTIMATE).
+- Portal logic on the host: a room graph with portals gives, for any listener position, the room id and the neighbour ids with their opening areas; the engine reads the room id from a table at 60 Hz (SH4ZAM position test against baked room volumes or a cell grid; cost OPEN until benchmarked).
+
+To measure or hear first: the COEF morph step audibility (host model, then the showcase capture), the class mismatch (RT against echo density) by ear, and the air-absorption and material tables once Scholar has sources.
 
 ## What needs a measurement first
 

@@ -65,6 +65,36 @@ A gunshot beat could replace or add to the knock. Three shots in one sequence: a
 - Channel count of every file: OPEN.
 - A dry knock on a door or wood: OPEN; no confirmed CC0 item.
 
+## Licence check: a gun pack held locally (2026-12-03)
+
+**Status: OPEN. The pack cannot be used until its licence is confirmed from its purchase record.**
+
+**What was inspected (metadata only; no file was copied, and nothing from the pack is in the repository):** a folder with an Unreal-style layout (game content folders with sound attenuation and weapon files), holding 186 WAV, 13 FBX and 13 T3D files, 21 + 5 texture files and one USD file. The folder has no licence, readme or EULA file. A second folder, for a different pack, is empty.
+
+**(1) Identity: NOT FOUND.** Searches for the pack's name and its folder name returned no Marketplace or Fab listing with that title. Unreal's Marketplace and Fab both hold many weapon sound packs (REPORTED: a search result lists several, for example https://www.unrealengine.com/marketplace/en-US/product/modern-weapons-professional-sound-fx-library), so the publisher is unknown (OPEN). The purchase record in the publisher's account would settle it.
+
+**(2) Licence for use outside Unreal Engine.** The binding EULA was not reached. The Fab licence page says its summary "is for your convenience only and is not legally binding" (REPORTED: https://www.fab.com/cla). That summary states:
+
+- "Use the assets with any compatible tools (usage is not limited to Unreal Engine)." (REPORTED, non-binding summary, fab.com/cla) So other engines are permitted under the summary. Whether the EULA says the same is OPEN.
+- Commercial use: "Use the assets commercially or privately," and "Commercially distribute your Projects with the Fab assets incorporated into it" (REPORTED, same summary).
+- Modification: "Modify and adjust the assets in order to incorporate them into your Projects" (REPORTED, same summary). Conversion to PCM is a modification.
+- Price tiers: Standard licences are held at a Personal or Professional tier, by the buyer's trailing revenue; the summary says both tiers grant the same rights (REPORTED, the Epic documentation page at https://dev.epicgames.com/documentation/en-us/fab/licenses-and-pricing-in-fab and fab.com/cla).
+- Whether this pack is on a Standard licence: OPEN (identity unknown).
+
+**(3) Video and redistribution.**
+
+- Publishing a video that contains the sounds: NOT STATED in the summary (REPORTED absence). OPEN until the EULA is read.
+- Redistribution: the summary prohibits "resell or redistribute the asset for free on a standalone basis" and permits "share the asset (directly, via a private repository or in the Project) with your collaborators" (REPORTED, fab.com/cla). Derived audio distributed as a standalone file is not addressed (OPEN). A disc image that holds converted sounds is a derived file; whether a disc counts as the Project or as a standalone distribution is OPEN.
+- Older text quoted in a forum thread grants a non-exclusive licence to "privately use, reproduce, display, perform, and modify" the content (REPORTED, unreliable: the thread's version is unclear and conflicts with the summary). It is not the current EULA.
+
+**Decision that follows from the status (ESTIMATE, not legal advice):**
+
+1. Do not publish a video or a disc with sounds from this pack until the binding EULA and the purchase record are read.
+2. Keep any converted files out of the repository, as the rule already requires.
+3. For public material, use the CC0 sources listed above (Kenney and the OpenGameArt CC0 items) once their licences are checked in a browser.
+
+**Open:** identity of the pack; the binding EULA text; whether video and derived-file redistribution are allowed; the licensee's purchase record (the project team states who the licensee is; this is not verified here).
+
 ## Related
 
 [Release needs](release-needs.md), [the room demo script](the-knock.md), [concept v2](concept-v2.md).
