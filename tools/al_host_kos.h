@@ -35,5 +35,14 @@ typedef struct { uint32_t cmd, base, type, length, loop, loopstart, loopend, fre
 #define AICA_SM_16BIT       0
 int snd_sh4_to_aica(void *packet, uint32_t size);
 
+/* KOS semaphore stand-in for src/core/al_mbox.c: a counter, no blocking (the host checks never wait) */
+typedef struct { int initialized; volatile int count; } semaphore_t;
+#define SEM_INITIALIZER(value) { 1, value }
+static inline int sem_signal(semaphore_t *s) { s->count = s->count + 1; return 0; }
+static inline int sem_trywait(semaphore_t *s) { if (s->count <= 0) { return -1; } s->count = s->count - 1; return 0; }
+static inline int sem_wait(semaphore_t *s) { return sem_trywait(s); }
+static inline int sem_wait_timed(semaphore_t *s, unsigned ms) { (void)ms; return sem_trywait(s); }
+static inline void thd_pass(void) { }
+
 
 #endif

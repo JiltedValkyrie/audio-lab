@@ -358,7 +358,7 @@ static void draw_spike(const ks_diag_t *d, float f) {
     float wx = (640.0f - 32.0f * (float)strlen(w)) * 0.5f;
     text(wx, d->spike == 5 ? 50.0f : 224.0f, 4, w, c);
     if (d->spike != 5) return;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < KS_SPIKE_RES; ++i) {
         char buf[12];
         int n = 0;
         int32_t v = d->spike_num[i];
@@ -368,7 +368,7 @@ static void draw_spike(const ks_diag_t *d, float f) {
         if (v < 0) buf[n++] = '-';
         while (k) buf[n++] = tmp[--k];
         buf[n] = 0;
-        float y = 140.0f + 48.0f * (float)i;
+        float y = 130.0f + 40.0f * (float)i;
         text(150.0f, y, 3, buf, c);
         text(150.0f + 24.0f * 11.0f + 24.0f, y, 3, UNIT[d->spike_unit[i] > 2 ? 0 : d->spike_unit[i]], c);
     }

@@ -40,6 +40,7 @@ Format: `path | title | tags | updated | summary`. `llms.txt` is the short guide
 
 ## modules
 
+- [modules/audio-wake.md](modules/audio-wake.md) | Audio thread wake (al_mbox_wait) | module, aica, sh4, threads | 2026-12-04 | what wakes the audio thread instead of a 1 ms sleep, its deadlines, cost and latency.
 - [modules/game-ao.md](modules/game-ao.md) | Level occlusion baked at start (game_ao) | module, walk-demo, sh4, graphics, lighting, tool | 2026-12-04 | how the console bakes the level's corner darkening at start from build-time boxes and light parts; cost, error against the PC bake, reasons.
 - [modules/game-gun.md](modules/game-gun.md) | Pistol and shot (game_gun) | module, walk-demo, sh4, graphics | 2026-12-04 | what the pistol module owns, its call order, its numbers and why world_to_cam is written by hand.
 - [modules/level-sky.md](modules/level-sky.md) | Night sky and skyline of the yard (level_sky) | module, walk-demo, graphics, pvr, tool | 2026-12-04 | the yard's static night backdrop: parts, file format, PVR cost and the reason for each choice.

@@ -33,6 +33,7 @@ int  al_pool_play(const al_clip_t *c, uint8_t prio, float x, float y, float z, u
 
 /* Every tick: key on the voices whose setup landed, stop the finished ones, and (when lis is not NULL) place every playing sound for the new listener. */
 void al_pool_tick(const al_listener_t *lis, const al_mix_t *mix, uint32_t now);
+uint32_t al_pool_due_ms(uint32_t now);  /* ms until al_pool_tick has work, AL_WAIT_FOREVER = none */
 
 void al_pool_all_off(void);              /* TL ramp 30 ms, one key-off write per 6 voices */
 unsigned al_pool_playing(void);

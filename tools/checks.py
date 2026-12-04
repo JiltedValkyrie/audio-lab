@@ -32,7 +32,7 @@ HOST_CHECKS = [
     ("al_bed_check", ["-Isrc/core", "-Isrc/demo/walk", "-Itools"] + SH4ZAM,
      ["tools/al_bed_check.c", "src/demo/walk/walk_bed.c", "src/core/al_bed.c",
       "src/demo/walk/level_data.c", "src/demo/walk/al_rooms_data.c"] + SH4ZAM_SW, ["-lm"]),
-    ("al_host_check", ["-Isrc/core"],
+    ("al_host_check", ["-Isrc/core", "-Itools"],
      ["tools/al_host_check.c", "src/core/al_shadow.c", "src/core/al_mbox.c"], ["-lpthread"]),
 ]
 

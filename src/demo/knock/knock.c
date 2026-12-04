@@ -1,5 +1,6 @@
 /* The Knock demo engine: 90 s scripted audio on the AICA, with the screen from knock_screen.c.
- * Audio thread (thd_sleep(1); main calls thd_set_hz(1000) so a 1 ms sleep wakes within about 1 ms, KOS default is 100 Hz = 10 ms; wake jitter UNVERIFIED): per knock, voices are set up 120 ms early (KOS AICA_CMD_CHAN + AICA_CH_START_DELAY, not keyed), the AICA words go to the shadow
+ * Audio thread (blocks in al_mbox_wait until the next action, voice stop or spike block is due, or the pad loop's per-frame al_mbox_wake;
+ * main calls thd_set_hz(1000) so a timeout ends within about 1 ms, KOS default is 100 Hz = 10 ms; wake jitter UNVERIFIED): per knock, voices are set up 120 ms early (KOS AICA_CMD_CHAN + AICA_CH_START_DELAY, not keyed), the AICA words go to the shadow
  * registers and out in one write-only flush (al_shadow.c, no G2 read), then ONE KYONEX write keys the knock voice(s) and the reverb feed voice together. The knock's voices are keyed off together (sample length + 30 ms) after key-on: KYONB = 0 on each, one KYONEX (aica_keyoff_single; Q66: a finished
  * voice may keep KYONB = 1, and a KOS stop strobes KYONEX per voice). Draw thread (main): pad, screen frame, meters. No maths at run time: every register value is in ks_acts (tools/knockgen.py).
  * Pad: A = start the script, then A = encoder on / off for the next knocks (blind A/B), B = mute / unmute all audio (script clock and screen go on), X held = DIAG overlay (with X held: L trigger = chain off, R trigger = sample fades off), Y = blind on / off, both triggers + B while idle = spike mode (self-timed measurement run, A closes its results), START = quit (voices TL ramp 30 ms then stop, DSP outputs fade 75 ms, screen fades to black 1 s).
@@ -20,6 +21,7 @@
 #include <dc/maple/controller.h>
 #include "aica_reg.h"
 #include "al_shadow.h"
+#include "al_mbox.h"
 #include "knock_data.h"
 #include "al_dsp.h"
 #include "knock_screen.h"
@@ -260,6 +262,31 @@ static void mute_toggle(void) {
 }
 
 /* ---- script runner */
+
+/* Milliseconds from the engine clock now until the script loop has work: the next action (a knock
+ * PREP_MS early while not prepared; a NULL when the table is done), a voice stop, or spike
+ * block bi.
+ * 0 = due now. The pad loop also wakes the loop every frame (mute, gate, quit). */
+static uint32_t due_ms(const ka_t *a, bool prepared, unsigned bi) {
+    uint32_t now = eng_ms();
+    uint32_t due = AL_WAIT_FOREVER;
+    if (a) {
+        uint32_t at = (a->op == KA_KNOCK && !prepared) ? a->t_ms - PREP_MS : a->t_ms;
+        due = (int32_t)(at - now) > 0 ? at - now : 0u;
+    }
+    for (int v = 0; v < NVOICE; ++v) {
+        if (stop_at[v]) {
+            uint32_t d = (int32_t)(stop_at[v] - now) > 0 ? stop_at[v] - now : 0u;
+            due = d < due ? d : due;
+        }
+    }
+    if (bi < ks_spike_block_count) {
+        uint32_t at = ks_spike_block[bi][0];
+        uint32_t d = (int32_t)(at - now) > 0 ? at - now : 0u;
+        due = d < due ? d : due;
+    }
+    return due;
+}
 static void spike_timing(void);
 static volatile uint8_t spike_block;      /* 0 none, 1 timing, 2 TL steps, 3 cutoffs, 4 rooms, 5 end (stays until A): the screen announces it */
 
@@ -275,7 +302,13 @@ static void run_acts(const ka_t *acts, unsigned count, int spike) {
         spike_timing();
         start_wall = wall_ms();
     }
-    while (!req_quit && (int32_t)(wall_ms() - (start_wall + START_MS)) < 0) thd_sleep(1);   /* script t = 0 is A + START_MS */
+    for (;;) {                                          /* script t = 0 is A + START_MS */
+        int32_t left = (int32_t)(start_wall + START_MS - wall_ms());
+        if (req_quit || left <= 0) {
+            break;
+        }
+        al_mbox_wait((uint32_t)left);
+    }
     t_start = wall_ms();
     running = 1;
     printf("KS: %s start, encoder %s, DSP %s\n", spike ? "spike" : "script", enc_on ? "ON" : "OFF", al_dsp_ok() ? "ON" : "OFF");
@@ -308,7 +341,8 @@ static void run_acts(const ka_t *acts, unsigned count, int spike) {
             if (now >= a->t_ms) i = count;
             break;
         }
-        thd_sleep(1);
+        unsigned sb = spike ? bi : ks_spike_block_count;
+        al_mbox_wait(due_ms(i < count ? &acts[i] : NULL, prepared, sb));
     }
     voices_off();
     al_dsp_fade();                           /* both outputs 15 -> 0 over about 75 ms, then the program stops */
@@ -325,8 +359,8 @@ static void run_script(void) { run_acts(ks_acts, ks_act_count, 0); }
 /* Spike mode: self-timed, on a pad combo (both triggers + B while idle), never part of the default path. Blocks: timing (silent), TL steps, cutoffs, rooms (tools/knockgen.py build_spike,
  * tools/spike_analyze.py reads the capture). The toggles are cleared for the run and restored. The END screen stays until A. */
 static volatile int req_spike;
-static volatile int32_t spike_res[6];
-static const uint8_t spike_unit[6] = { 0, 0, 1, 1, 2, 1 };       /* NS, NS, US, US, MS, US */
+static volatile int32_t spike_res[KS_SPIKE_RES];
+static const uint8_t spike_unit[KS_SPIKE_RES] = { 0, 0, 1, 1, 2, 1, 1, 1 };   /* NS NS US US MS US US US */
 
 static void spike_run(void) {
     uint8_t sc = chain_off, sf = fades_off;
@@ -338,6 +372,54 @@ static void spike_run(void) {
     spike_block = 5;
     printf("KS: spike results: G2 write %ld ns, G2 read %ld ns, SQ 1 KB slice max %ld us, sleep(1) max %ld us, preset swap %ld ms, key-off call %ld us\n",
            (long)spike_res[0], (long)spike_res[1], (long)spike_res[2], (long)spike_res[3], (long)spike_res[4], (long)spike_res[5]);
+    printf("KS: spike results: wake avg %ld us, wake max %ld us\n", (long)spike_res[6], (long)spike_res[7]);
+}
+
+#define WAKE_N 200u                       /* wake-latency probe: posts */
+static volatile uint64_t wake_t0;         /* probe: ns time of the last post. 64-bit: the store is
+                                             two words, not atomic; a wake between them reads a torn
+                                             stamp, at most one biased sample a post */
+static volatile uint32_t wake_seq;        /* probe: posts so far */
+
+/* Probe helper thread: WAKE_N times, 3 ms apart, stamps the time and wakes the audio thread
+ * through the mailbox's own path (al_mbox_wake: signal, then thd_pass). */
+static void *wake_poster(void *unused) {
+    (void)unused;
+    for (unsigned i = 0; i < WAKE_N; ++i) {
+        thd_sleep(3);
+        wake_t0 = timer_ns_gettime64();
+        wake_seq = wake_seq + 1u;
+        al_mbox_wake();
+    }
+    return NULL;
+}
+
+/* Wake latency of the audio thread, from a post on another thread to the return of its
+ * al_mbox_wait, over WAKE_N posts: average and worst in us into spike_res[6] and [7]. A wake
+ * with no new post (the pad loop's) is not counted. */
+static void wake_probe(void) {
+    uint32_t seen = wake_seq;
+    uint64_t tot = 0;
+    uint64_t worst = 0;
+    unsigned got = 0;
+    kthread_t *h = thd_create(0, wake_poster, NULL);
+    for (unsigned tries = 0; h && got < WAKE_N && tries < 4u * WAKE_N; ++tries) {
+        al_mbox_wait(20u);
+        uint64_t now = timer_ns_gettime64();
+        uint32_t s = wake_seq;
+        if (s != seen) {
+            seen = s;
+            uint64_t d = now - wake_t0;
+            tot += d;
+            worst = d > worst ? d : worst;
+            ++got;
+        }
+    }
+    if (h) {
+        thd_join(h, NULL);
+    }
+    spike_res[6] = got ? (int32_t)(tot / got / 1000u) : -1;
+    spike_res[7] = got ? (int32_t)(worst / 1000u) : -1;
 }
 
 /* Spike block 1, silent: what each hardware call costs. Voice 63 is unused by this app (KOS gives out low channels), only its direct word is written, back to the value it had.
@@ -381,6 +463,7 @@ static void spike_timing(void) {
     for (int i = 0; i < 20; ++i) aica_keyoff_single(&c63, 1);
     spike_res[5] = (int32_t)((timer_ns_gettime64() - t0) / 20000u);
     aica_wr(off, keep);
+    wake_probe();
     printf("KS: spike timing: sleep(1) avg %lu us max %lu us over 200\n", (unsigned long)(tot / 200000u), (unsigned long)(sw / 1000u));
 }
 
@@ -391,7 +474,7 @@ static void *audio_main(void *unused) {
     while (!req_quit) {
         if (req_start) { req_start = 0; run_script(); }
         else if (req_spike) { req_spike = 0; spike_run(); }
-        else thd_sleep(5);
+        else al_mbox_wait(AL_WAIT_FOREVER);             /* the pad loop wakes it each frame */
     }
     return NULL;
 }
@@ -448,10 +531,15 @@ int al_spike_run(void) {
         if (down & CONT_START) break;
         if ((down & CONT_A) && seen && spike_block && !busy && !req_spike) break;      /* A closes the results */
         diag.spike = spike_block;
-        for (int k = 0; k < 6; ++k) { diag.spike_num[k] = spike_res[k]; diag.spike_unit[k] = spike_unit[k]; }
+        for (unsigned k = 0; k < KS_SPIKE_RES; ++k) {
+            diag.spike_num[k] = spike_res[k];
+            diag.spike_unit[k] = spike_unit[k];
+        }
         ks_screen_frame(ks_now_ms(), wall_ms(), &diag);
+        al_mbox_wake();
     }
     req_quit = 1;
+    al_mbox_wake();
     thd_join(th, NULL);
     spike_block = 0;
     ks_screen_shutdown();
@@ -508,12 +596,17 @@ int main(void) {
         diag.chain_off = chain_off;
         diag.fades_off = fades_off;
         diag.spike = spike_block;
-        for (int k = 0; k < 6; ++k) { diag.spike_num[k] = spike_res[k]; diag.spike_unit[k] = spike_unit[k]; }
+        for (unsigned k = 0; k < KS_SPIKE_RES; ++k) {
+            diag.spike_num[k] = spike_res[k];
+            diag.spike_unit[k] = spike_unit[k];
+        }
         diag.encoder_id = enc_on ? 0 : 1;
         diag.lt_w = meter_lt;
         diag.rt_w = meter_rt;
         ks_screen_frame(ks_now_ms(), wall_ms(), &diag);
+        al_mbox_wake();                                                /* pad flags read at once */
     }
+    al_mbox_wake();
     thd_join(th, NULL);
     ks_screen_shutdown();
     return 0;

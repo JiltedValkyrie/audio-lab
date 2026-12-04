@@ -212,6 +212,26 @@ void al_pool_tick(const al_listener_t *l, const al_mix_t *mix, uint32_t now) {
     if (m) key_off(off, m);
 }
 
+/* Milliseconds from now (audio-thread ms) until al_pool_tick has work: 1 while a start waits for
+ * the AICA to take its setup (no event says when), the time to the next key off of a playing
+ * sound, AL_WAIT_FOREVER when every slot is free. */
+uint32_t al_pool_due_ms(uint32_t now) {
+    uint32_t due = AL_WAIT_FOREVER;
+    for (int i = 0; i < AL_POOL_SOUNDS; ++i) {
+        const slot_t *s = &slot[i];
+        uint32_t d = AL_WAIT_FOREVER;
+        if (s->state == S_SETUP || s->state == S_KEY) {
+            d = 1u;
+        } else if (s->state == S_PLAY) {
+            d = (int32_t)(s->stop_ms - now) > 0 ? s->stop_ms - now : 0u;
+        }
+        if (d < due) {
+            due = d;
+        }
+    }
+    return due;
+}
+
 void al_pool_all_off(void) {
     static const uint8_t ramp[6] = { 0x18, 0x30, 0x50, 0x80, 0xC0, 0xFF };
     for (int r = 0; r < 6; ++r) {

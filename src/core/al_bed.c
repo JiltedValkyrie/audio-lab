@@ -183,6 +183,25 @@ void al_bed_tick(uint32_t now) {
     if (any) al_sh_flush();
 }
 
+/* Milliseconds from now (audio-thread ms) until al_bed_tick has work: 1 while a bed slews or a
+ * shared voice waits for its first tick, the time to a delayed key on, 0xFFFFFFFF when idle. */
+uint32_t al_bed_due_ms(uint32_t now) {
+    uint32_t due = 0xFFFFFFFFu;
+    for (unsigned i = 0; i < AL_BEDS && bed_init_done; ++i) {
+        const bed_t *b = &bed[i];
+        uint32_t d = 0xFFFFFFFFu;
+        if (b->tl != b->tl_to || b->flv != b->flv_to) {
+            d = 1u;
+        } else if (b->ch >= 0 && !b->keyed) {
+            d = b->key_at == 0u ? 1u : ((int32_t)(b->key_at - now) > 0 ? b->key_at - now : 0u);
+        }
+        if (d < due) {
+            due = d;
+        }
+    }
+    return due;
+}
+
 uint8_t al_bed_tl(unsigned i) { return i < AL_BEDS ? bed[i].tl : AL_BED_SILENT; }
 
 /* Direction of bed i: al_pan index pan (AL_BED_CENTRE = centre), direct pan and rear bus when

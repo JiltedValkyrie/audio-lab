@@ -3,7 +3,7 @@
  *    random voice settings from the same start state (KOS START bytes + garbage elsewhere); every voice word must end the same.
  * 2. Batch rule: never more than 8 writes between FIFO waits, every write inside a lock, locks balanced.
  * 3. Mailbox: event ring order, wrap, full-ring drop count; listener never torn under two host threads.
- * Build: gcc -O2 -DAL_HOST -Isrc/core tools/al_host_check.c src/core/al_shadow.c src/core/al_mbox.c -o <scratch>/al_host_check -lpthread
+ * Build: gcc -O2 -DAL_HOST -Isrc/core -Itools tools/al_host_check.c src/core/al_shadow.c src/core/al_mbox.c -o <scratch>/al_host_check -lpthread
  */
 #include <pthread.h>
 #include <stdio.h>

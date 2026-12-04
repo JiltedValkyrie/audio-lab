@@ -29,6 +29,9 @@ int  al_bed_share(unsigned i, unsigned src, uint16_t freq, uint32_t delay_ms);
                                         step. 0 ok, -1 none */
 void al_bed_target(const uint8_t tl[AL_BEDS], const uint16_t flv[AL_BEDS]);   /* TL (AL_BED_SILENT = off), cutoff code (tools/knockgen.py flv, AL_BED_OPEN) */
 void al_bed_tick(uint32_t now);                                  /* slew toward the target, 1 ms */
+uint32_t al_bed_due_ms(uint32_t now);
+                                     /* ms until al_bed_tick has work (a slew step or a delayed
+                                        key on), 0xFFFFFFFF = none: the audio thread's deadline */
 uint8_t al_bed_tl(unsigned i);                                   /* TL now (host check, diagnostics) */
 void al_bed_place(unsigned i, uint8_t pan, int dsp);
                                      /* direction of bed i: al_pan index (direct pan and rear bus;

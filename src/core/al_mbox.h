@@ -3,6 +3,11 @@
  * Listener: sequence counter, odd while a write is in progress. The reader never spins on it (a higher-priority reader spinning would starve the writer):
  * a torn read returns 0 and the caller keeps its previous copy for one more tick.
  * Events: ring of AL_MBOX_EVENTS; a full ring drops the NEWEST event and counts it (al_mbox_dropped).
+ * Wake: every post and listener write signals one KOS semaphore; the consumer blocks in
+ * al_mbox_wait until a signal or its next deadline (no fixed-period poll). al_mbox_wake
+ * signals it from any thread (stop). A post and al_mbox_wake give up the CPU after the signal
+ * (thd_pass), so the audio thread runs at once instead of at the next scheduler tick; the
+ * per-frame listener write does not.
  * Units: metres, Blender axes (x right, y forward, z up), yaw radians about +z, 0 = facing +y, counter-clockwise positive. Time: the producer's ms clock.
  * Cost: static RAM 684 B (24 B listener + 32 x 20 B events + seq, indices, counter; sh-elf-size bss 684), code 412 B, no heap, AICA RAM 0, DSP steps 0, VRAM 0.
  */
@@ -13,6 +18,7 @@
 
 #define AL_MBOX_EVENTS  32u              /* power of two */
 #define AL_ROOM_NONE    0xFFFFu
+#define AL_WAIT_FOREVER 0xFFFFFFFFu      /* al_mbox_wait: no deadline, a signal only */
 
 typedef struct {
     float x, y, z;                       /* listener ear position, metres */
@@ -48,6 +54,12 @@ int  al_mbox_post(const al_event_t *e);          /* 1 posted, 0 ring full (event
 int  al_mbox_get_listener(al_listener_t *out);   /* 1 = fresh consistent copy, 0 = torn or unchanged since the last call (keep yours) */
 int  al_mbox_pop(al_event_t *out);               /* 1 = one event out, 0 = ring empty */
 uint32_t al_mbox_dropped(void);
+void al_mbox_wait(uint32_t ms);
+                                     /* block until a post, a listener write, al_mbox_wake or ms
+                                        pass; 0 = return at once, AL_WAIT_FOREVER = no deadline */
+
+/* any thread */
+void al_mbox_wake(void);                         /* end one al_mbox_wait now (a stop request) */
 
 void al_mbox_reset(void);                        /* before either thread starts */
 

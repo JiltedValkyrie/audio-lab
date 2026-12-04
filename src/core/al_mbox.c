@@ -1,5 +1,12 @@
-/* Audio Lab mailbox, see al_mbox.h. */
+/* Audio Lab mailbox, see al_mbox.h. KOS path: sem_signal, sem_wait, sem_wait_timed, sem_trywait,
+ * thd_pass. */
 #include <string.h>
+#ifdef AL_HOST
+#include "al_host_kos.h"
+#else
+#include <kos/sem.h>
+#include <kos/thread.h>
+#endif
 #include "al_mbox.h"
 
 #define BARRIER() __asm__ __volatile__("" ::: "memory")
@@ -12,6 +19,7 @@ static al_event_t ring[AL_MBOX_EVENTS];
 static volatile uint32_t head;           /* written by the producer only */
 static volatile uint32_t tail;           /* written by the consumer only */
 static volatile uint32_t dropped;
+static semaphore_t wake = SEM_INITIALIZER(0);
 
 void al_mbox_reset(void) {
     memset(&lis, 0, sizeof(lis));
@@ -19,6 +27,8 @@ void al_mbox_reset(void) {
     lis_seq = 0;
     lis_seen = 0;
     head = tail = dropped = 0;
+    while (sem_trywait(&wake) == 0) {
+    }
 }
 
 void al_mbox_set_listener(const al_listener_t *l) {
@@ -27,6 +37,7 @@ void al_mbox_set_listener(const al_listener_t *l) {
     lis = *l;
     BARRIER();
     lis_seq = lis_seq + 1;               /* even */
+    sem_signal(&wake);                   /* no thd_pass: once a frame, the frame's own wait yields */
 }
 
 int al_mbox_get_listener(al_listener_t *out) {
@@ -47,6 +58,8 @@ int al_mbox_post(const al_event_t *e) {
     ring[h & (AL_MBOX_EVENTS - 1u)] = *e;
     BARRIER();
     head = h + 1u;
+    sem_signal(&wake);
+    thd_pass();
     return 1;
 }
 
@@ -62,4 +75,23 @@ int al_mbox_pop(al_event_t *out) {
 
 uint32_t al_mbox_dropped(void) {
     return dropped;
+}
+
+/* Blocks the consumer until a signal or ms milliseconds (scheduler-tick resolution), then drops
+ * the signals that piled up meanwhile: the caller drains the whole mailbox on every return. */
+void al_mbox_wait(uint32_t ms) {
+    if (ms == AL_WAIT_FOREVER) {
+        sem_wait(&wake);
+    } else if (ms > 0u) {
+        sem_wait_timed(&wake, ms);
+    }
+    while (sem_trywait(&wake) == 0) {
+    }
+}
+
+/* Ends one al_mbox_wait of the consumer now and gives up the CPU so it runs at once. Any
+ * thread but the consumer. */
+void al_mbox_wake(void) {
+    sem_signal(&wake);
+    thd_pass();
 }

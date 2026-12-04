@@ -15,6 +15,7 @@
 #define KS_MAX_CUES 128u
 
 /* DIAG overlay. When blind is set, or diag is clear, the encoder fields are never read: the frame is the same for any encoder state. */
+#define KS_SPIKE_RES  8u   /* spike END screen: result rows */
 #define KS_SPIKE_GATE 6u   /* ks_diag_t.spike value of the gate screen before the calibration blocks */
 
 typedef struct {
@@ -26,8 +27,8 @@ typedef struct {
     uint8_t chain_off;     /* label "CHAIN OFF" when set; read only when diag && !blind */
     uint8_t fades_off;     /* label "FADES OFF" when set; read only when diag && !blind */
     uint8_t spike;         /* spike mode block: 0 none, 1 TIMING, 2 LEVEL, 3 CUTOFF, 4 ROOMS, 5 END, 6 = KS_SPIKE_GATE (CALIBRATION BLOCKS, A = RUN B = SKIP, SOFT 47 S). Not 0: every other screen is hidden, the word is shown (fade in 0.3 s), also when blind */
-    int32_t spike_num[6];  /* spike 5 only: six results, drawn as plain digits (a minus sign if negative) */
-    uint8_t spike_unit[6]; /* spike 5 only: unit label of each number, 0 NS, 1 US, 2 MS */
+    int32_t spike_num[KS_SPIKE_RES];  /* spike 5 only: the results, plain digits (a minus sign if negative) */
+    uint8_t spike_unit[KS_SPIKE_RES]; /* spike 5 only: unit label of each number, 0 NS, 1 US, 2 MS */
 } ks_diag_t;
 
 /* cues: the script table (sorted by t_ms), copied by pointer, must outlive the screen; n <= KS_MAX_CUES.

@@ -9,7 +9,8 @@
  * cos/sin across the opening band, the same t as the reverb); al_bed slews 0.375 dB/ms at most. A missing bed file = that bed silent.
  * Disc files: STEP_C1..3.PCM, STEP_S1..3.PCM (optional), SHOT.PCM, HIT.PCM, PING.PCM, BLAST.PCM, SPLASH.PCM, raw PCM16 mono 22050 Hz, staged by the image build, never in git. A missing file = that sound silent.
  * Cost (sh-elf-size): SH-4 RAM static 0.4 KB here (385 B: clip table, morph state), code 2.1 KB (2,071 B) + al_pool + al_shadow; AICA RAM ring 65.5 KB (65,536 B) + clips (sizes printed at load);
- * AICA voices 27 of 64 (24 pool + 3 beds); AICA RAM beds 330.8 KB (3 x 110,272 B = 330,816 B, 32 B rounding); DSP 44 of 128 steps; VRAM 0. Audio thread wakes every 1 ms (game_app sets thd_set_hz(1000)).
+ * AICA voices 27 of 64 (24 pool + 3 beds); AICA RAM beds 330.8 KB (3 x 110,272 B = 330,816 B, 32 B rounding); DSP 44 of 128 steps; VRAM 0. Audio thread blocks in al_mbox_wait: woken by a post or the listener write, or at the next
+ * bed slew step, start check or key off (game_app sets thd_set_hz(1000): 1 ms timeouts).
  */
 #include <stdio.h>
 #include <string.h>
@@ -150,7 +151,9 @@ static void *audio_main(void *unused) {
         al_bed_tick(now);
         al_mix_t mix = { al_dsp_ok(), feed, feed_tl };
         al_pool_tick(fresh ? &l : NULL, &mix, now);
-        thd_sleep(1);
+        uint32_t due = al_bed_due_ms(now);                             /* sleep until the mailbox */
+        uint32_t pd = al_pool_due_ms(now);                             /* signals or work is due */
+        al_mbox_wait(pd < due ? pd : due);
     }
     al_pool_all_off();
     al_bed_off();
@@ -205,6 +208,7 @@ void al_audio_start(void) {
 void al_audio_stop(void) {
     if (!th) return;
     quit = 1;
+    al_mbox_wake();
     thd_join(th, NULL);
     th = NULL;
 }
