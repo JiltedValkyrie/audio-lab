@@ -24,6 +24,8 @@ def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
     here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
     pin = os.environ.get("SH4DER") or os.path.join(root, "third_party", "sh4der-pvr")
     scratch = cfgmod.need(cfgmod.load(), "SCRATCH_DIR")           # a folder on the owner's scratch drive: never the system TEMP (no bake output on C:)
+    if scratch.startswith("<") or not os.path.isabs(scratch):      # a copied example config must not create a folder inside the repo
+        raise SystemExit("SCRATCH_DIR must be an absolute folder (config/config.local), got: " + scratch)
     tmp = os.path.join(scratch, "level_ao"); os.makedirs(tmp, exist_ok=True)
     exe = os.path.join(tmp, "level_ao.exe" if os.name == "nt" else "level_ao")
     cc = [os.environ.get("HOST_CC", "gcc"), "-std=gnu11", "-O2", "-I" + os.path.join(root, "third_party", "sh4zam", "include"), "-I" + os.path.join(pin, "include"), "-I" + os.path.join(pin, "tools"),
