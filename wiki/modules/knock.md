@@ -2,7 +2,7 @@
 title: The Knock demo (knock, knock_screen, knock_data)
 tags: [module, knock-demo, aica, dsp, sh4, pvr]
 updated: 2026-12-04
-sources: [src/demo/knock/knock_script.h, src/demo/knock/knock_data.h, src/demo/knock/knock_screen.h, src/demo/knock/knock_screen_app.c, tools/knockgen.py]
+sources: [src/demo/knock/knock.c, src/demo/knock/knock_script.h, src/demo/knock/knock_data.h, src/demo/knock/knock_screen.h, src/demo/knock/knock_screen.c, src/demo/knock/knock_screen_app.c, tools/knockgen.py]
 ---
 # The Knock demo (knock, knock_screen, knock_data)
 
@@ -33,7 +33,57 @@ Why tenths of a degree: whole degrees give up to 0.038 gain error at a tick, ten
 | ks_voice_t | one voice of a knock. on = voice used; disdl / dipan / tl as in AICA words 0x24 / 0x28; isel / imxl the DSP send (bus, level; 0 = silent); adl / adp the direct values used instead when the encoder is OFF (a surround voice folds to its own side); flv the filter word, 0 = filter off | FACT |
 | ka_t | one engine action (KA_KNOCK, KA_PRESET, KA_FXFADE, KA_END). v[0], v[1] the knock voice(s), v[2] the reverb feed voice; m the meter weights × 1000: [0], [1] Lt, Rt with the encoder ON, [2], [3] with it OFF | FACT |
 | ks_spike | the spike run (knockgen.py build_spike), same action type as the script; `ks_spike_block` pairs { t_ms, block }: 1 timing, 2 TL steps, 3 cutoffs, 4 rooms, 5 end | FACT |
-| The style pass of knock_script.h, knock_data.h, knock_screen.h and knock_screen_app.c (headers, docs, braces, one field and one statement a line, numbers moved here) changes no byte of any src object | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
+| The style pass of knock_script.h, knock_data.h, knock_screen.h, knock_screen.c and knock_screen_app.c (headers, docs, braces, one field and one statement a line, numbers moved here) changes no byte of any src object, also in the KS_HASH build | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
+| The style pass of knock.c changes no code in either build (KS_LIB and standalone); the only byte change is the standalone sound RAM print, now labelled KiB | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
+
+## Engine (knock.c)
+
+A 90 s scripted run on the AICA with the screen of knock_screen.c. Every register value is in the action table (tools/knockgen.py): no maths at run time. Two builds: standalone (its own `main`) and `KS_LIB` (knock_lib.o in the walk demo, which only gives `al_spike_run`).
+
+| Part | Rule | Status |
+|---|---|---|
+| Threads | audio thread runs the script; it blocks in `al_mbox_wait` until the next action, a voice stop or a spike block is due, or the pad loop's per-frame `al_mbox_wake`. The draw thread (main) reads the pad, draws the frame and the meters. Only the audio thread writes AICA registers | FACT (code) |
+| Scheduler | main calls `thd_set_hz(1000)`, so a timeout ends within about 1 ms (KOS default 100 Hz = 10 ms); wake jitter is measured by spike block 1 | FACT (code); jitter UNVERIFIED |
+| Knock setup | voices set up 120 ms early (`PREP_MS`; KOS AICA_CMD_CHAN + AICA_CH_START_DELAY, not keyed). The SA low word is poisoned first so a stale match cannot pass the ready check; the check waits up to 60 ms (1 ms steps) for the driver to land the setup. The AICA words go to the shadow registers and out in one write-only flush (al_shadow.c, no G2 read, 8 writes a `g2_lock`), then ONE KYONEX write keys the knock voice(s) and the reverb feed voice together | FACT (code) |
+| Knock stop | the knock's voices key off together at sample length + 30 ms (`STOP_GRACE_MS`): KYONB = 0 on each, one KYONEX (`aica_keyoff_single`), not one strobe per voice as KOS `snd_sfx_stop` does. A finished voice may keep KYONB = 1 (Q66). The same 3 channels serve every knock: the gap to the next knock must stay at least that long, or a new setup restarts a voice still playing; prepare prints a warning (4 at most) | FACT (code) |
+| Rear voices | with the encoder off or no DSP, a rear-bus voice plays direct on its own side (adl, adp); feed voices are skipped without the DSP probe | FACT (code) |
+| Filter | cutoff envelope words 0x2C..0x3C (FLV0..FLV4) all the same, rates 0x40 / 0x44 zero: a static cutoff (Corlett); written by the next shadow flush | UNVERIFIED on the chip |
+| Samples | KNOCK.PCM (the knock) and DOOR.PCM (door thunk), raw PCM16 mono 22,050 Hz on the disc root, staged by the image build, never in git; at most 65,534 samples. Each is uploaded twice: a raw copy (the DIAG R trigger plays it) and a copy with raised-cosine edges (integer Q15 table `al_fade` from knockgen.py). Each allocation is file size + 64 B zero margin, rounded up to 32 B, so nothing uninitialised is ever uploaded or read ahead | FACT (code) |
+| Voices off (quit, mute, end) | TL ramp to 255 in 6 steps of 5 ms (30 ms), one direct key-off write (no ARM driver in the path), 5 ms for the release at TL 255, then TL back to 0 for the next setup | FACT (code) |
+| DSP outputs | open only while not muted (B) and the chain is on (DIAG L trigger). Closing goes through `al_dsp_fade`, which sleeps about 75 ms: the script loop stalls that long on a mute or an L press; the 120 ms set-up head start absorbs it | FACT (code) |
+| End of a run | voices off, DSP outputs 15 -> 0 over about 75 ms, program stopped. `script_done` is set before `busy` clears, so the pad thread sees the end before it can see an idle engine; an A press in that same pass drops the WAITING and RUNNING wins | FACT (code) |
+| Order in main | MPRO zero first (before any `snd_init`), then the video, `snd_init`, the ring probe, the samples; one print of the largest free sound RAM block in KiB | FACT (code) |
+
+Pad (standalone): A = start (script t = 0 is 500 ms after A, while the screen fades its ticks in), then A = encoder on / off for the next knocks (blind A/B); B = mute / unmute all audio (script clock and screen go on); X held = DIAG (with X held: L trigger = chain off, R trigger = sample fades off, one toggle and one serial line a press, edge at 128); Y = blind on / off; both triggers + B while idle = spike mode (A closes its results); START = quit (voices TL ramp 30 ms then stop, DSP outputs fade 75 ms, screen fades to black 1 s).
+
+### Spike mode
+
+Self-timed measurement run on a pad combo, never on the default path. Blocks: 1 timing (silent), 2 TL steps, 3 cutoffs, 4 rooms, 5 end (knockgen.py build_spike; tools/spike_analyze.py reads the capture). The DIAG toggles are cleared for the run and restored. The END screen stays until A. In the walk demo (`al_spike_run`, after START) a gate screen offers it first: A = run; B, START or 10 s without a press = skip, silent. Only on A are 3 more voices of 64 and the two Knock clips (44,416 B = 43.4 KiB sound RAM) taken, kept until power off; every knock of the run is `SPIKE_SOFT_TL` (12 dB) under the demo level.
+
+Block 1 (timing) on voice 63, which this app does not use (KOS gives out low channels); only its direct word is written, back to the value it had:
+
+| Result | How | Unit |
+|---|---|---|
+| G2 write | 2,000 writes of the direct word, average | ns |
+| G2 read | 500 reads, average | ns |
+| SQ 1 KB slice | worst of 64 `spu_memset_sq` of 1,024 B | us |
+| sleep(1) | worst of 200 `thd_sleep(1)` (the average goes to serial) | us |
+| Preset swap | one `al_dsp_tables` | ms |
+| Key-off call | 20 `aica_keyoff_single` of one voice, average | us |
+| Wake average, worst | 200 posts 3 ms apart from a helper thread through `al_mbox_wake`, time to the return of `al_mbox_wait`; a wake with no new post is not counted. The 64-bit stamp is two stores, not atomic: a wake between them reads a torn stamp, at most one biased sample a post | us |
+
+The END screen and one serial line show them; the ESTIMATEs these replace become MEASURED once the screen has shown them.
+
+### Engine cost
+
+1 KB = 1000 B; sound RAM in KiB.
+
+| Item | Value | Status |
+|---|---|---|
+| Sound RAM | ring 65,536 B (64 KiB) + samples 44,416 B (43.4 KiB: 2 copies × (6,688 + 15,520 B); 6,616 B -> 6,688 B and 15,436 B -> 15,520 B) + driver region 196,608 B (192 KiB); free after the samples 1,790,592 B (1,748.6 KiB, AICA-094) | ESTIMATE |
+| AICA voices | 3 of 64 | FACT |
+| DSP | 44 of 128 steps | FACT |
+| SH-4 RAM | persistent about 8.3 KB (tables 6.1 KB in the ELF, cue gains 1.2 KB, shadow registers 1,024 B); transient at most 22,208 B (both clips; the real peak is the larger one, one file staged at a time, freed) | ESTIMATE |
 
 ## Screen (knock_screen.h)
 
@@ -47,6 +97,12 @@ PURE view (ticks, S bar, door sliver) from the cue table, DIAG overlay on demand
 | Blind | with blind set or diag clear the encoder fields are never read: the frame is the same for any encoder state. a `KS_HASH` build hashes every command word (FNV-1a) to check it | FACT (code) |
 | Spike mode | block 0 none, 1 TIMING, 2 LEVEL, 3 CUTOFF, 4 ROOMS, 5 END (up to 8 numbers with unit NS, US, MS), 6 the gate screen (CALIBRATION BLOCKS, A = RUN, B = SKIP, SOFT 47 S). Not 0: every other screen hidden, the word fades in over 0.3 s, also when blind | FACT (code) |
 | VRAM print | init prints VRAM free once; the first frame prints it again (it must equal the boot line) | FACT (code) |
+| Soft shapes | a 4 × 4 vertex grid, three strips of 8: outer ring alpha 0, inner 2 × 2 alpha A, Gouraud falloff; nothing drawn under one alpha step (1/255). Later shapes get a larger z, so the order holds with or without autosort | FACT (code) |
+| Fade rules | lerp to the clear colour; snap to the 565 grid from level 0.4 (R and B on 5 bits, G on every second 6-bit level, so the channels step together); glow weight L³ × smoothstep(L, 0.6, 1) | FACT (code) |
+| Knock gains | constant power from the cue azimuth: centre to side over 0..30 degrees, side to behind over 30..180; strength = sum of gain × exp(-age / 300 ms), capped at 1; knocks older than 3 s (exp(-10)) skipped | FACT (code) |
+| Decay maths | `ksma_expf`, not `shz_expf`: `shz_expf` is +2.0 % / -3.9 % off over [-10, 0] (host probe, 2026-12-03, TD-05) | REPORTED |
+| Door position | log2 of the cutoff, 0 at 250 Hz, 1 at 16 kHz, through one out-of-line `shz_log2f` call: a compile-time folded `shz_log2f` is exact, the runtime one has an offset (0.045 on a host build); with the endpoints on the same path the differences cancel it | REPORTED (host build) |
+| Font | 5 × 7 glyphs in 8 × 8 cells, a 64 × 64 PAL4 atlas (2,048 B VRAM), palette bank 1 (index 0 clear, index 1 white, tinted by the vertex colour), staged on the stack at init | FACT (code) |
 
 ### Screen cost
 
