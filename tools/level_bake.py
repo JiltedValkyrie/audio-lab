@@ -12,9 +12,13 @@ Output (const, read-only, in the ELF): room table (index = export order), plan r
 start below head height), open-portal edges for visibility, the mesh (vertices, their light parts, faces with plane for CPU back-face cull), the
 occluder boxes and the occlusion settings; one RAM array, lv_col, the colours game_ao.c writes.
 
+A wall face whose back lies inside another room (plan rect), where that room has no face of its own over the spot, is copied mirrored into
+that room: a face is drawn from its front only, so without the copy the room would see a hole there (seal_walls).
+
 Occluder boxes: every face that lines up with an axis is a slab 0.01 m thick behind it; the faces of one plane (axis, coordinate, facing side) are
-covered by rectangles on their own coordinates, refined to a 0.25 m grid where a triangle leaves a slanted edge. A sloped face becomes stair treads
-behind it, no tread more than 0.2 m from the face. Rooms named by the cfg key  roof_open  give no box for their roof (normal z < -0.7, or wholly
+covered by rectangles on their own coordinates (a cell is taken when the faces, clipped to it, cover at least half of it), stepped at
+LEVEL_BOX_STEP (default 0.05 m) inside a face with a slanted edge; the wedge areas left over are printed. A sloped face becomes stair treads
+behind it, no tread more than one step from the face. Rooms named by the cfg key  roof_open  give no box for their roof (normal z < -0.7, or wholly
 above 3.9 m).
 Deterministic: no timestamps, no paths. The level is our own Blender work (not disc data), so the generated file may be committed.
 """
@@ -54,8 +58,9 @@ def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
     return np.frombuffer(open(outp, "rb").read(), np.uint8).reshape(-1, 6).copy()      # the working folder stays (small, rewritten every run): deleted by hand only
 
 SLAB = 0.01          # metres: an occluder box's thickness behind its face (under the 0.02 m the game's rays start off a surface)
-GRID = 0.25          # metres: the refining grid of a plane whose faces have a slanted edge
-TREAD = 0.2          # metres: the most a stair tread lies behind its sloped face
+STEP = float(os.environ.get("LEVEL_BOX_STEP", "0.05"))   # metres: the stair step along a slanted edge, and the most a stair tread lies behind its sloped face
+GRID = STEP
+TREAD = STEP
 LOOKS = {1.0: 0, 2.0: 1, 4.0: 2}      # ao_strength -> SH4DER_AOLOOK_PLAIN / STRONG / DEEP (the share, squared, to the fourth)
 
 def read_ao_cfg(path):
@@ -73,27 +78,38 @@ def read_ao_cfg(path):
     if not (0 < s["rays"] <= 64 and s["reach"] > 0): raise SystemExit("ao_rays 1..64 (game_ao.c GAO_RAYS_MAX), ao_reach above 0")
     return s
 
-def _inside(P, cx, cy):
-    """Point (cx, cy) inside the convex 2D polygon P (either winding)."""
-    sg = 0
-    for i in range(len(P)):
-        ax, ay = P[i]; bx, by = P[(i + 1) % len(P)]; cr = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
-        if abs(cr) < 1e-12: continue
-        s = 1 if cr > 0 else -1
-        if sg == 0: sg = s
-        elif s != sg: return False
-    return True
-
 def _area(P):
     return abs(sum(P[i][0] * P[(i + 1) % len(P)][1] - P[(i + 1) % len(P)][0] * P[i][1] for i in range(len(P)))) / 2
 
+def _clip2(P, x0, x1, y0, y1):
+    """The 2D polygon P cut to the rectangle (Sutherland-Hodgman, four edges)."""
+    for ax, lim, up in ((0, x0, True), (0, x1, False), (1, y0, True), (1, y1, False)):
+        out = []
+        for i in range(len(P)):
+            p, q = P[i], P[(i + 1) % len(P)]
+            kp = p[ax] >= lim if up else p[ax] <= lim
+            kq = q[ax] >= lim if up else q[ax] <= lim
+            if kp: out.append(p)
+            if kp != kq:
+                t = (lim - p[ax]) / (q[ax] - p[ax]); out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+        P = out
+        if len(P) < 3: return []
+    return P
+
 def _cover(P2, xs, ys):
-    """Rectangles (x0, x1, y0, y1) covering the grid cells whose middle lies in one of the polygons, greedy: a run along x, then grown along y."""
-    cells = set()
+    """Rectangles (x0, x1, y0, y1) over the grid cells that the polygons cover at least half of (each polygon clipped to the cell, areas
+    summed), greedy: a run along x, then grown along y. Also returns the area left uncovered and the area covered too much (m2)."""
+    cells, under, over = set(), 0.0, 0.0
+    bb = [(min(q[0] for q in P), max(q[0] for q in P), min(q[1] for q in P), max(q[1] for q in P)) for P in P2]
     for i in range(len(xs) - 1):
         for j in range(len(ys) - 1):
-            cx, cy = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
-            if any(_inside(P, cx, cy) for P in P2): cells.add((i, j))
+            x0, x1, y0, y1 = xs[i], xs[i + 1], ys[j], ys[j + 1]
+            ca = (x1 - x0) * (y1 - y0)
+            cov = sum(_area(_clip2(P, x0, x1, y0, y1)) for P, b in zip(P2, bb) if b[0] < x1 and b[1] > x0 and b[2] < y1 and b[3] > y0)
+            if cov >= 0.5 * ca:
+                cells.add((i, j)); over += ca - min(cov, ca)
+            else:
+                under += cov
     out = []
     while cells:
         i, j = min(cells); i1 = i
@@ -103,7 +119,11 @@ def _cover(P2, xs, ys):
         for x in range(i, i1 + 1):
             for y in range(j, j1 + 1): cells.discard((x, y))
         out.append((xs[i], xs[i1 + 1], ys[j], ys[j1 + 1]))
-    return out
+    return out, under, over
+
+def _slanted(P):
+    """True when the 2D polygon has an edge along neither axis."""
+    return any(abs(P[i][0] - P[(i + 1) % len(P)][0]) > 1e-6 and abs(P[i][1] - P[(i + 1) % len(P)][1]) > 1e-6 for i in range(len(P)))
 
 def _clip(P, a, lo, hi):
     """The 3D polygon P cut to lo <= P[a] <= hi (two Sutherland-Hodgman passes)."""
@@ -136,21 +156,28 @@ def level_boxes(polys):
             if n[k] > 0: lo[k], hi[k] = lo[k] - SLAB, lo[k]
             else: lo[k], hi[k] = hi[k], hi[k] + SLAB
             boxes.append((lo, hi)); nstair += 1
+    wedge = []
     for (k, c, pos), P3 in sorted(planes.items()):
         o = [i for i in range(3) if i != k]
         P2 = [[(q[o[0]], q[o[1]]) for q in P] for P in P3]
         xs = sorted(set(round(q[0], 4) for P in P2 for q in P)); ys = sorted(set(round(q[1], 4) for P in P2 for q in P))
-        rects = _cover(P2, xs, ys)
-        if abs(sum(_area(P) for P in P2) - sum((x1 - x0) * (y1 - y0) for x0, x1, y0, y1 in rects)) > 1e-3:
-            xs = sorted(set(xs) | {round(xs[0] + GRID * i, 4) for i in range(int((xs[-1] - xs[0]) / GRID) + 1)})
-            ys = sorted(set(ys) | {round(ys[0] + GRID * i, 4) for i in range(int((ys[-1] - ys[0]) / GRID) + 1)})
-            rects = _cover(P2, xs, ys)
+        rects, under, over = _cover(P2, xs, ys)
+        if under + over > 1e-6:      # a slanted edge: step it at GRID inside the polygons that have one
+            for P in P2:
+                if not _slanted(P): continue
+                bx0, bx1 = min(q[0] for q in P), max(q[0] for q in P); by0, by1 = min(q[1] for q in P), max(q[1] for q in P)
+                xs = sorted(set(xs) | {round(bx0 + GRID * i, 4) for i in range(int((bx1 - bx0) / GRID) + 1)})
+                ys = sorted(set(ys) | {round(by0 + GRID * i, 4) for i in range(int((by1 - by0) / GRID) + 1)})
+            rects, under, over = _cover(P2, xs, ys)
+            wedge.append(("xyz"[k], c, "+" if pos else "-", under, over))
         for x0, x1, y0, y1 in rects:
             lo, hi = [0.0] * 3, [0.0] * 3
             lo[o[0]], hi[o[0]], lo[o[1]], hi[o[1]] = x0, x1, y0, y1
             lo[k], hi[k] = (c - SLAB, c) if pos else (c, c + SLAB)
             boxes.append((lo, hi))
-    print("occluder boxes %d (%d stair treads) from %d faces" % (len(boxes), nstair, len(polys)))
+    print("occluder boxes %d (%d stair treads, step %g m) from %d faces" % (len(boxes), nstair, STEP, len(polys)))
+    for ax, c, sd, under, over in wedge:
+        print("  plane %s = %g (%s): slanted edge stepped, wedge left uncovered %.4f m2, covered too much %.4f m2" % (ax, c, sd, under, over))
     return boxes
 
 REPEAT_M = {1: 2.0, 2: 2.0, 3: 0.6}      # metres a texture repeat: wall tile, floor tile, room E's tile (tools/level_tiles.py)
@@ -172,6 +199,44 @@ def face_tex(matname, n, p):
     ou, ov = math.floor(min(us)), math.floor(min(vs))
     return tex, [(int(round((u - ou) * 256)), int(round((v - ov) * 256))) for u, v in zip(us, vs)]
 
+def face_normal(r, f, cx):
+    """The face's points and its unit Newell normal, turned inward: floors up, ceilings down, walls toward the room middle cx."""
+    p = [r["mesh"]["vertices"][i] for i in range(f["v"], f["v"] + f["n"])]
+    n = [0.0, 0.0, 0.0]
+    for i in range(len(p)):
+        x0, y0, z0 = p[i]; x1, y1, z1 = p[(i + 1) % len(p)]
+        n[0] += (y0 - y1) * (z0 + z1); n[1] += (z0 - z1) * (x0 + x1); n[2] += (x0 - x1) * (y0 + y1)
+    ln = math.sqrt(sum(c * c for c in n)) or 1.0
+    n = [c / ln for c in n]
+    if f["class"] == "floor":
+        if n[2] < 0: n = [-c for c in n]
+    elif f["class"] == "ceiling":
+        if n[2] > 0: n = [-c for c in n]
+    elif sum((cx[k] - p[0][k]) * n[k] for k in range(3)) < 0:
+        n = [-c for c in n]
+    return p, n
+
+def seal_walls(rooms):
+    """Walls seen from the wrong side: a wall face whose back lies in another room's plan rect, where that room has no face of its own
+    facing back over the same spot, would show a hole from that room (a face is drawn from its front only). Returns {room id: [(points,
+    normal, colours, material)]}: a mirrored copy of each such face for the room behind it."""
+    def room_at(x, y):
+        return next((k for k in ORDER if RECTS[k][0] < x < RECTS[k][2] and RECTS[k][1] < y < RECTS[k][3]), None)
+    mid = lambda r: [(r["bounds_min"][k] + r["bounds_max"][k]) / 2 for k in range(3)]
+    allf = [(r, f) + face_normal(r, f, mid(r)) for r in rooms for f in r["mesh"]["faces"]]
+    out = {}
+    for r, f, p, n in allf:
+        if abs(n[2]) > 0.1: continue
+        c = [sum(q[k] for q in p) / len(p) for k in range(3)]
+        other = room_at(c[0] - n[0] * 0.05, c[1] - n[1] * 0.05)
+        if other is None or other == r["id"]: continue
+        covered = any(r2["id"] == other and abs(n2[0] + n[0]) < 1e-3 and abs(n2[1] + n[1]) < 1e-3 and
+                      all(min(q[k] for q in p2) - 1e-3 <= c[k] <= max(q[k] for q in p2) + 1e-3 for k in range(3)) for r2, f2, p2, n2 in allf)
+        if not covered:
+            ids = list(range(f["v"], f["v"] + f["n"]))
+            out.setdefault(other, []).append((p[::-1], [-x for x in n], [r["mesh"]["colors"][i] for i in ids][::-1], f["mat"]))
+    return out
+
 def main(a):
     flat = "--flat" in a
     a = [x for x in a if x != "--flat"] + (["--flat"] if flat else [])
@@ -191,33 +256,22 @@ def main(a):
     lights = os.environ.get("LEVEL_LIGHTS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "level_lights.cfg")   # LEVEL_LIGHTS: a trial cfg elsewhere
     lit_on = os.path.exists(lights) and "--flat" not in a
     ao = read_ao_cfg(lights) if lit_on else {"rays": 64, "reach": 2.5, "look": 0, "roof_open": set()}
+    sealed = seal_walls(rooms)
+    print("walls sealed from behind: %d faces (%s)" % (sum(len(v) for v in sealed.values()), ", ".join("%s %d" % (k, len(v)) for k, v in sorted(sealed.items())) or "none"))
     for r in rooms:
         m = r["mesh"]; v0 = len(verts); f0 = len(faces)
         cx = [(r["bounds_min"][k] + r["bounds_max"][k]) / 2 for k in range(3)]
+        own = []
         for f in m["faces"]:
-            ids = list(range(f["v"], f["v"] + f["n"]))
-            p = [m["vertices"][i] for i in ids]
-            # Newell normal
-            n = [0.0, 0.0, 0.0]
-            for i in range(len(p)):
-                x0, y0, z0 = p[i]; x1, y1, z1 = p[(i + 1) % len(p)]
-                n[0] += (y0 - y1) * (z0 + z1); n[1] += (z0 - z1) * (x0 + x1); n[2] += (x0 - x1) * (y0 + y1)
-            ln = math.sqrt(sum(c * c for c in n)) or 1.0
-            n = [c / ln for c in n]
-            if f["class"] == "floor":
-                if n[2] < 0: n = [-c for c in n]
-            elif f["class"] == "ceiling":
-                if n[2] > 0: n = [-c for c in n]
-            elif sum((cx[k] - p[0][k]) * n[k] for k in range(3)) < 0:
-                n = [-c for c in n]
+            p, n = face_normal(r, f, cx)
+            own.append((p, n, [m["colors"][i] for i in range(f["v"], f["v"] + f["n"])], f["mat"]))
+        for p, n, cols, mat in own + sealed.get(r["id"], []):      # its own faces, then the mirrored walls it sees from behind
             dd = -sum(n[k] * p[0][k] for k in range(3))
-            base = len(verts) - v0
-            tex, uv = face_tex(d["materials"][f["mat"]]["name"], n, p)
-            for k, i in enumerate(ids):
-                c = m["colors"][i]
-                verts.append((m["vertices"][i], 0xFF000000 | (c[0] << 16) | (c[1] << 8) | c[2]))
+            tex, uv = face_tex(d["materials"][mat]["name"], n, p)
+            for k, c in enumerate(cols):
+                verts.append((p[k], 0xFF000000 | (c[0] << 16) | (c[1] << 8) | c[2]))
                 uvs.append(uv[k])
-            faces.append((len(verts) - f["n"] - v0, f["n"], n, dd, tex))
+            faces.append((len(verts) - len(p) - v0, len(p), n, dd, tex))
             if not (r["id"] in ao["roof_open"] and (n[2] < -0.7 or min(q[2] for q in p) > 3.9)):
                 occl.append((p, n))
         rinfo.append((v0, len(verts) - v0, f0, len(faces) - f0))

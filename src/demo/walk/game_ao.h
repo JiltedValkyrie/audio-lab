@@ -16,7 +16,7 @@
 #define GAO_INSET    0.05f      /* metres from the vertex toward its face middle: sample point */
 #define GAO_DEEP     0.3f       /* share of the way to the face middle of the second try, for a
                                    point that comes out closed (it started inside a box) */
-#define GAO_NEAR_MAX 128        /* boxes a sample point may test; more are left out and counted */
+#define GAO_NEAR_MAX 256        /* boxes a sample point may test; more are left out and counted */
 
 typedef struct {
     unsigned verts;             /* vertices baked */
