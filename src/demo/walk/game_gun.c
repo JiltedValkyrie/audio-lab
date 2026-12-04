@@ -32,6 +32,8 @@
 #define AGE_MAX_S           99.0f       /* ages stop here: "long ago", never overflowing */
 #define RAY_EPS             1e-4f       /* smallest ray length, slope and hit distance (m) */
 #define CEIL_DEFAULT_M      4.0f        /* ceiling height when the eye is outside every room */
+#define FLOOR_ROOM_DEFAULT  0           /* floor tags from this room when outside every room */
+#define AXIS_Z              2           /* index of z in a world point or box corner */
 #define BOUNCE_LIFT_M       0.02f       /* the ricochet starts this far off the surface */
 
 #define TRACER_HALF_M       0.06f       /* half the tracer head: 0.12 m wide, as KATAM4RI's P365 */
@@ -61,12 +63,24 @@
 
 #define STAR_ANGLE0_RAD     0.3f        /* first arm of a star, off the screen axes */
 #define CHANNEL_MAX         255.0f      /* one 8-bit colour channel */
+#define CHANNEL_MAX_I       255
+#define CHANNEL_MASK        0xFFu
 #define RGB_MASK            0x00FFFFFFu
 #define ALPHA_MASK          0xFF000000u
+#define ALPHA_SHIFT         24          /* bit place of each channel in an ARGB colour */
+#define RED_SHIFT           16
+#define GREEN_SHIFT         8
+
+#define TRI_VERTS           3
+#define QUAD_VERTS          4
+
+/* build_pistol writes up to QUAD_VERTS vertices a strip and only checks the strip count */
+_Static_assert(GG_OP_VERTS >= GG_OP_STRIPS * QUAD_VERTS, "pistol batch: vertices for every strip");
 
 /* ---- state ---------------------------------------------------------------------------------- */
 
-/* gg_init: no shot yet, effects and light off. */
+/* gg_init: resets g: no shot yet, kick and effects long ago, flash, ping and muzzle light off,
+ * light room none. */
 void gg_init(gg_state_t *g) {
     g->kick_age = AGE_MAX_S;
     g->fx_age = AGE_MAX_S;
@@ -75,7 +89,9 @@ void gg_init(gg_state_t *g) {
     g->ping_wait = 0;
     g->ping_age = 0.0f;
     g->lamp = 0.0f;
-    g->lx = g->ly = g->lz = 0.0f;
+    g->lx = 0.0f;
+    g->ly = 0.0f;
+    g->lz = 0.0f;
     g->lroom = -1;
 }
 
@@ -93,7 +109,8 @@ void gg_step(gg_state_t *g, float dt) {
     g->lamp = g->fx_age < GG_LAMP_S ? g->lamp * GG_LAMP_DECAY : 0.0f;
 }
 
-/* gg_light: the muzzle light for gv_build (k 0 when off). */
+/* gg_light: copies the muzzle light of g into *out for gv_build: position (world m), strength k
+ * (0 when off) and the room it lights. No side effect on g. */
 void gg_light(const gg_state_t *g, gv_light_t *out) {
     out->x = g->lx;
     out->y = g->ly;
@@ -114,7 +131,8 @@ int gg_ping_due(gg_state_t *g, gg_hit_t *out) {
     return 1;
 }
 
-/* kick_of: the kick now, 1 at the shot down to 0 after GG_KICK_S. */
+/* kick_of: the kick now, from the kick's age in g: 1 at the shot, falling linearly to 0 at
+ * GG_KICK_S (s) and 0 after. No side effect. */
 static float kick_of(const gg_state_t *g) {
     float k = 1.0f - g->kick_age * (1.0f / GG_KICK_S);
     return shz_fmaxf(0.0f, k);
@@ -181,7 +199,7 @@ static int trace(float ox, float oy, float oz, const float d[3], float maxt, flo
         h->nx = 0.0f;
         h->ny = 0.0f;
         h->nz = 1.0f;
-        h->tag = gm_floor_tag(h->x, h->y, room >= 0 ? room : 0);
+        h->tag = gm_floor_tag(h->x, h->y, room >= 0 ? room : FLOOR_ROOM_DEFAULT);
     } else {
         h->nx = 0.0f;
         h->ny = 0.0f;
@@ -222,7 +240,7 @@ void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
     float ex = s->x;
     float ey = s->y;
     float ez = s->z + GM_EYE;
-    float ceil_m = s->room >= 0 ? lv_room[s->room].bmax[2] : CEIL_DEFAULT_M;
+    float ceil_m = s->room >= 0 ? lv_room[s->room].bmax[AXIS_Z] : CEIL_DEFAULT_M;
     gg_shot_t *sh = &g->shot;
 
     /* the muzzle at rest, in the world */
@@ -231,7 +249,8 @@ void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
     sh->mz = ez + r.z * gun_muzzle0[0] + f.z * gun_muzzle0[1] + u.z * gun_muzzle0[2];
 
     float d[3] = { f.x, f.y, f.z };
-    sh->h1.kind = sh->h2.kind = GG_NONE;
+    sh->h1.kind = GG_NONE;
+    sh->h2.kind = GG_NONE;
     if (trace(ex, ey, ez, d, GG_RANGE_M, ceil_m, s->room, &sh->h1)) {
         const gg_hit_t *h = &sh->h1;
         float dn = shz_dot6f(d[0], d[1], d[2], h->nx, h->ny, h->nz);
@@ -269,31 +288,33 @@ static uint32_t argb_a(float a, uint32_t rgb) {
     if (ia < 0) {
         ia = 0;
     }
-    if (ia > 255) {
-        ia = 255;
+    if (ia > CHANNEL_MAX_I) {
+        ia = CHANNEL_MAX_I;
     }
-    return ((uint32_t)ia << 24) | (rgb & RGB_MASK);
+    return ((uint32_t)ia << ALPHA_SHIFT) | (rgb & RGB_MASK);
 }
 
-/* put_tr: appends one untextured vertex (screen px, depth key w) to the additive batch. */
+/* put_tr: appends one untextured vertex (screen px, depth key w) to the additive batch. The
+ * caller (strip_tr) has checked there is room. */
 static void put_tr(gg_batch_tr_t *b, float x, float y, float w, uint32_t argb) {
     gv_vert_t *o = &b->v[b->nv++];
     o->x = x;
     o->y = y;
     o->z = w;
     o->argb = argb;
-    o->u = o->v = 0.0f;
+    o->u = 0.0f;
+    o->v = 0.0f;
 }
 
 /* strip_tr: appends a triangle (n 3) or a quad listed round its edge (n 4, sent in strip order
  * 0 1 3 2). Drops the shape when the batch is full. */
 static void strip_tr(gg_batch_tr_t *b, const float (*p)[3], int n, uint32_t argb) {
-    static const uint8_t ord3[3] = { 0, 1, 2 };
-    static const uint8_t ord4[4] = { 0, 1, 3, 2 };
+    static const uint8_t ord3[TRI_VERTS] = { 0, 1, 2 };
+    static const uint8_t ord4[QUAD_VERTS] = { 0, 1, 3, 2 };
     if (b->nv + n > GG_TR_VERTS || b->ns >= GG_TR_STRIPS) {
         return;
     }
-    const uint8_t *o = n == 3 ? ord3 : ord4;
+    const uint8_t *o = n == TRI_VERTS ? ord3 : ord4;
     for (int i = 0; i < n; ++i) {
         put_tr(b, p[o[i]][0], p[o[i]][1], p[o[i]][2], argb);
     }
@@ -317,16 +338,18 @@ static void diamond(gg_batch_tr_t *b, float px, float py, float w, float r_px, f
     float dy = a.sin * r_px;
     float nx = -dy * thin;
     float ny = dx * thin;
-    float q[4][3] = {
+    float q[QUAD_VERTS][3] = {
         { px + dx, py + dy, w },
         { px + nx, py + ny, w },
         { px - dx, py - dy, w },
         { px - nx, py - ny, w },
     };
-    strip_tr(b, q, 4, argb);
+    strip_tr(b, q, QUAD_VERTS, argb);
 }
 
-/* star: `arms` diamonds spread evenly over half a turn. */
+/* star: appends `arms` diamonds to b, centred at (px, py) with depth key w, tips r_px (px) apart,
+ * width `thin` times that, spread evenly over half a turn from STAR_ANGLE0_RAD. Drops a diamond
+ * when the batch is full. */
 static void star(gg_batch_tr_t *b, float px, float py, float w, float r_px, int arms, float thin,
                  uint32_t argb) {
     for (int i = 0; i < arms; ++i) {
@@ -379,37 +402,41 @@ static void tracer(gg_batch_tr_t *bt, const float a_in[3], const float b_in[3], 
     if (l2 < TRACER_MIN_LEN2_PX2) {
         return;
     }
-    float k = half * shz_invf_fsrra(shz_sqrtf(l2));     /* half over the length: the side offset */
-    float q[3][3] = {
+    /* half over the length: the side offset. Kept as a square root then fsrra: the one-step
+     * inverse square root rounds differently and moves the tracer by a bit. */
+    float k = half * shz_invf_fsrra(shz_sqrtf(l2));
+    float q[TRI_VERTS][3] = {
         { pa[0], pa[1], pa[2] },
         { pb[0] - dy * k, pb[1] + dx * k, pb[2] },
         { pb[0] + dy * k, pb[1] - dx * k, pb[2] },
     };
-    strip_tr(bt, q, 3, argb);
+    strip_tr(bt, q, TRI_VERTS, argb);
 }
 
 /* build_pistol: the pistol's quads into op, posed between rest and full kick and warmed by the
  * muzzle light. */
 static void build_pistol(const gg_state_t *g, gg_batch_op_t *op) {
-    static const uint8_t ord[4] = { 0, 1, 3, 2 };     /* quad edge order to strip order */
+    static const uint8_t ord[QUAD_VERTS] = { 0, 1, 3, 2 };     /* quad edge order to strip order */
     float k = kick_of(g);
 
     for (int q = 0; q < gun_quad_count && op->ns < GG_OP_STRIPS; ++q) {
         const gun_quad_t *c = &gun_quad[q];
         uint32_t cargb = c->argb;
-        if (g->lamp > 0.0f) {     /* the flash lights the pistol: warm, x (1 + view x lamp) */
+        /* the flash lights the pistol: each channel scaled by 1 + GG_LAMP_VIEW x lamp x the
+         * light's colour, clamped to CHANNEL_MAX */
+        if (g->lamp > 0.0f) {
             float sr = 1.0f + GG_LAMP_VIEW * g->lamp * GV_LIGHT_R_C;
             float sg = 1.0f + GG_LAMP_VIEW * g->lamp * GV_LIGHT_G_C;
             float sb = 1.0f + GG_LAMP_VIEW * g->lamp * GV_LIGHT_B_C;
-            float r = (float)((cargb >> 16) & 255) * sr;
-            float gg = (float)((cargb >> 8) & 255) * sg;
-            float b = (float)(cargb & 255) * sb;
+            float r = (float)((cargb >> RED_SHIFT) & CHANNEL_MASK) * sr;
+            float gg = (float)((cargb >> GREEN_SHIFT) & CHANNEL_MASK) * sg;
+            float b = (float)(cargb & CHANNEL_MASK) * sb;
             cargb = (cargb & ALPHA_MASK)
-                  | ((uint32_t)shz_fminf(CHANNEL_MAX, r) << 16)
-                  | ((uint32_t)shz_fminf(CHANNEL_MAX, gg) << 8)
+                  | ((uint32_t)shz_fminf(CHANNEL_MAX, r) << RED_SHIFT)
+                  | ((uint32_t)shz_fminf(CHANNEL_MAX, gg) << GREEN_SHIFT)
                   | (uint32_t)shz_fminf(CHANNEL_MAX, b);
         }
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < QUAD_VERTS; ++i) {
             const float *a = c->p0[ord[i]];
             const float *b = c->p1[ord[i]];
             float x = shz_lerpf(a[0], b[0], k);
@@ -421,9 +448,10 @@ static void build_pistol(const gg_state_t *g, gg_batch_op_t *op) {
             o->y = SCREEN_CY_PX - GUN_FOCAL * z * iy;
             o->z = iy + GUN_DEPTH;
             o->argb = cargb;
-            o->u = o->v = 0.0f;
+            o->u = 0.0f;
+            o->v = 0.0f;
         }
-        op->strip_len[op->ns++] = 4;
+        op->strip_len[op->ns++] = QUAD_VERTS;
     }
 }
 
@@ -437,7 +465,7 @@ static void build_shot_fx(const gg_state_t *g, const gm_state_t *s, gg_batch_tr_
     shz_vec3_t u;
     basis(s, &r, &f, &u);
     float e[3] = { s->x, s->y, s->z + GM_EYE };
-    if (fade <= 0.0f || sh->h1.kind == GG_NONE) {
+    if (!(fade > 0.0f) || sh->h1.kind == GG_NONE) {
         return;
     }
 
@@ -453,6 +481,7 @@ static void build_shot_fx(const gg_state_t *g, const gm_state_t *s, gg_batch_tr_
         shz_lerpf(m[2], hit1[2], run),
     };
     float ct[3];
+    /* the tracer ends are not tested against the near plane here: tracer() cuts them itself */
     world_to_cam(&r, &f, &u, e, tail, ct);
     world_to_cam(&r, &f, &u, e, hit1, c1);
     tracer(tr, ct, c1, argb_a(TRACER_ALPHA * fade, TRACER_RGB));
@@ -488,7 +517,7 @@ static void build_shot_fx(const gg_state_t *g, const gm_state_t *s, gg_batch_tr_
     }
 }
 
-/* build_flash: the frame of the shot only: three thin diamonds at the muzzle, at full kick. */
+/* build_flash: the frame of the shot only: FLASH_ARMS thin diamonds at the muzzle, at full kick. */
 static void build_flash(gg_batch_tr_t *tr) {
     float mx = gun_muzzle1[0];
     float my = gun_muzzle1[1] + FLASH_RISE_M;
@@ -499,10 +528,13 @@ static void build_flash(gg_batch_tr_t *tr) {
          FLASH_THIN, argb_a(FLASH_ALPHA, FLASH_RGB));
 }
 
-/* gg_build: this frame's pistol into op and its effects into tr (both emptied first). */
+/* gg_build: this frame's pistol into op (opaque) and its effects into tr (additive), both emptied
+ * first; s gives the eye for the effects. Reads g only; a batch that fills drops the rest. */
 void gg_build(const gg_state_t *g, const gm_state_t *s, gg_batch_op_t *op, gg_batch_tr_t *tr) {
-    op->nv = op->ns = 0;
-    tr->nv = tr->ns = 0;
+    op->nv = 0;
+    op->ns = 0;
+    tr->nv = 0;
+    tr->ns = 0;
     build_pistol(g, op);
     if (!g->live) {
         return;
