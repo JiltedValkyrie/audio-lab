@@ -18,7 +18,7 @@ import cfg as cfgmod
 RATE = 22050
 BED_RATE = 11025
 BED_CLIPS = ("BED_HALL.PCM", "BED_CORR.PCM", "BED_SMALL.PCM", "BED_WIND.PCM", "BED_RAIN.PCM")   # ambient loops: whole file is the loop, seam crossfade baked here, no edge fade in the engine
-GAME_CLIPS = BED_CLIPS + ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.PCM", "STEP_S2.PCM", "STEP_S3.PCM", "SHOT.PCM", "HIT.PCM", "PING.PCM", "BLAST.PCM", "SPLASH.PCM", "THUNDER.PCM")   # game disc: library picks only, never synthetic
+GAME_CLIPS = BED_CLIPS + ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.PCM", "STEP_S2.PCM", "STEP_S3.PCM", "SHOT.PCM", "HIT.PCM", "PING.PCM", "BLAST.PCM", "SPLASH.PCM", "THUNDER.PCM", "MAG_OUT.PCM", "MAG_IN.PCM", "SLIDE.PCM")   # game disc: library picks only, never synthetic
 CLIP_RATE = {"THUNDER.PCM": 11025}   # one-shots not at RATE: a 5 s thunder roll only fits the sample limit at 11025 Hz
 SMP_MARGIN = 64                 # src/core/al_pool.c: zero bytes after a one-shot's last sample (beds have none)
 MAX_SAMPLES = 65534           # knock.c limit per file
@@ -152,7 +152,7 @@ def main(argv):
         if name in BED_CLIPS:
             lib = bed(sfx, pk[name]) if sfx and name in pk else None
         else:
-            lib = library(sfx, pk[name], CLIP_RATE.get(name, RATE)) if (sfx or name == "SHOT.PCM") and name in pk else None
+            lib = library(sfx, pk[name], CLIP_RATE.get(name, RATE)) if name in pk and (sfx or pk[name][0].startswith("GUN_DIR/")) else None
         path = os.path.join(out, name)
         if not lib:
             print("%s: OPEN (no pick or library file missing): not staged, that event is silent" % name)

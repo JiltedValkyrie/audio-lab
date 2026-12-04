@@ -14,6 +14,7 @@
 #define WALK_SND_MAG_IN  3u         /* reload: the new magazine seats, at the muzzle */
 #define WALK_SND_SLIDE   4u         /* reload from empty: the slide, at the muzzle */
 #define WALK_SND_TORCH   5u         /* torch switch click, at the player */
-#define WALK_SND_N      6u
+#define WALK_SND_DRY     6u         /* trigger pulled on an empty gun, at the muzzle */
+#define WALK_SND_N      7u
 
 #endif

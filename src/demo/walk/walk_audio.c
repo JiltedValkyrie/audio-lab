@@ -47,6 +47,10 @@
 #define CLANG_FREQ    16538u        /* 3/4 of 22050 Hz: the nail clips a fourth lower */
 #define TICK_FREQ     33075u        /* 3/2 of 22050 Hz: the nail hit a fifth higher, a click */
 #define TORCH_TL      32u           /* torch click under the steps */
+#define DRY_FREQ      44100u        /* twice 22050 Hz: the nail hit an octave higher, a snap */
+#define DRY_TL        24u           /* dry fire under the steps, over the torch */
+#define RELOAD_N      3u            /* reload clips: mag out, mag in, slide */
+#define RELOAD_TL     16u           /* one level: the pack's own balance between the three */
 #define BLAST_TL      40u           /* under the shot */
 #define SPLASH_TL     11u           /* splash layer under the step */
 #define SPLASH_GAIN   AL_GAIN_X2
@@ -74,6 +78,8 @@ static al_clip_t thunder;
 static al_clip_t hit_low;                /* hit and ping at CLANG_FREQ: same sound RAM */
 static al_clip_t ping_low;
 static al_clip_t hit_tick;                /* hit at TICK_FREQ: the torch click */
+static al_clip_t hit_dry;                 /* hit at DRY_FREQ: the dry fire */
+static al_clip_t reload[RELOAD_N];        /* index = id - WALK_SND_MAG_OUT */
 static int soft_own;                     /* 1 = STEP_S clips on the disc */
 static unsigned step_next;
 
@@ -264,6 +270,11 @@ static void event(const al_event_t *e, uint32_t now) {
             thunder_post(e->x, e->y, now);
         } else if (e->id == WALK_SND_TORCH) {           /* no HIT.PCM: silent */
             al_pool_play(&hit_tick, PRIO_STEP, e->x, e->y, e->z, TORCH_TL, 0, now);
+        } else if (e->id == WALK_SND_DRY) {             /* no HIT.PCM: silent */
+            al_pool_play(&hit_dry, PRIO_HIT, e->x, e->y, e->z, DRY_TL, 0, now);
+        } else if (e->id >= WALK_SND_MAG_OUT && e->id < WALK_SND_MAG_OUT + RELOAD_N) {
+            al_pool_play(&reload[e->id - WALK_SND_MAG_OUT], PRIO_HIT, e->x, e->y, e->z,
+                         RELOAD_TL, 0, now);                /* a missing clip: silent */
         }
         break;
     default:                                            /* DOOR: no clip on this disc */
@@ -362,6 +373,8 @@ void al_audio_start(void) {
     ping_low.freq = CLANG_FREQ;
     hit_tick = hit;
     hit_tick.freq = TICK_FREQ;
+    hit_dry = hit;
+    hit_dry.freq = DRY_FREQ;
     if (al_clip_load(&blast, "/cd/BLAST.PCM", FS_CLIP, AL_GAIN_ONE) < 0) {
         printf("AL: BLAST.PCM missing, blasts silent\n");
     }
@@ -370,6 +383,14 @@ void al_audio_start(void) {
     }
     if (al_clip_load(&splash, "/cd/SPLASH.PCM", FS_CLIP, SPLASH_GAIN) < 0) {
         printf("AL: SPLASH.PCM missing, water steps are plain steps\n");
+    }
+    static const char *const rp[RELOAD_N] = {             /* index = id - WALK_SND_MAG_OUT */
+        "/cd/MAG_OUT.PCM", "/cd/MAG_IN.PCM", "/cd/SLIDE.PCM"
+    };
+    for (unsigned i = 0; i < RELOAD_N; ++i) {
+        if (al_clip_load(&reload[i], rp[i], FS_CLIP, AL_GAIN_ONE) < 0) {
+            printf("AL: %s missing, that reload sound silent\n", rp[i]);
+        }
     }
     static const char *const bp[BED_ROOM_N] = {             /* index = al_bed_rooms bed */
         "/cd/BED_HALL.PCM", "/cd/BED_CORR.PCM", "/cd/BED_SMALL.PCM"
