@@ -22,6 +22,7 @@
 
 ## Modules
 
+- [Level occlusion baked at start](modules/game-ao.md): game_ao, the start-up occlusion bake over build-time boxes; formula, cost, error, reasons
 - [Pistol and shot](modules/game-gun.md): game_gun, the walk demo's pistol, shot trace, ricochet and effects
 - [Night sky and skyline of the yard](modules/level-sky.md): level_sky, the generator of the yard's static night backdrop; format, cost, reasons
 - [Level detail tiles](modules/level-tiles.md): level_tiles, the eight generated tiles and the per-panel wall detail rule; cost, reasons
