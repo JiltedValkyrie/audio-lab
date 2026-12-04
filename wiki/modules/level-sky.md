@@ -27,6 +27,8 @@ Run `python tools/level_sky.py <out dir>`. Both files are build output.
 - `tex N`, then N lines of 4 x (`x y z u v`): quads with the window texture, texture times white, opaque. `u v` count tile repeats and pass 1.0, so the texture must repeat.
 - `tri N`, then N lines of 3 x (`x y z`) and one `R G B`: the stars, flat colour, opaque.
 
+The tool also writes `sky_puddles.txt`, the yard's three puddles for the planar reflection: a `wet` line (the wet floor's tone: floor colour x 0.62, then 45 % of the way to (25,32,58)), a `layer` line (gain 8.0 on the Fresnel share, grey tint 140 of 255, largest alpha 0.60, the mirrored picture stretched 2.5 times down the puddle, ripple strips 0.20 m deep with every other strip looked up 3 texels aside) and one `puddle NAME N x y ...` line an outline (corners on the floor, anticlockwise seen from above, convex). Two puddles have open yard behind them, so the skyline lands in them; the third sits by the walls and shows only wall. A puddle near a wall can only ever mirror that wall: the mirrored ray must clear the wall behind the puddle.
+
 A quad's vertices are in strip order (bottom left, bottom right, top left, top right, seen from the yard). The first 64 flat quads are the four sky rings, 16 quads each, in ring order, so a renderer may join each ring into one strip.
 
 The output is the same bytes on every run: all choices come from a fixed integer hash.

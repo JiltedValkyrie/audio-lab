@@ -12,6 +12,11 @@ Writes build output, never committed:
                      tex N                    N quads, each one line: 4 x (x y z u v). u v in tile repeats (may pass 1). Texture x white, opaque.
                      tri N                    N triangles (the stars), each one line: 3 x (x y z) then R G B. Untextured, flat, opaque.
                    A quad's vertices are in strip order: bottom left, bottom right, top left, top right, seen from the yard.
+  sky_puddles.txt  text, the yard's puddles for the planar reflection:
+                     wet S K R G B            the wet floor inside an outline: floor colour x S, then K of the way to R G B
+                     layer G T A M D P        the reflection layer: gain G on the Fresnel share, grey tint T (0..255), largest alpha A, the picture
+                                              stretched M times down the puddle, ripple strips D metres deep, every other one P texels aside
+                     puddle NAME N x y ...    one outline: N corners on the floor z = 0, anticlockwise seen from above, convex
 Everything is world-fixed and never changes: draw it when the yard is in view, after the level.
 The same bytes every run: the choices come from a fixed integer hash, no random module, no clock.
 """
@@ -36,6 +41,15 @@ NEAR_EL = (16, 24, 38, 20, 46, 28, 34, 18, 42, 26)                 # elevation o
 FAR_W = (18.0, 24.0, 30.0, 38.0)
 FAR_H = (18.0, 24.0, 30.0, 21.0, 34.0, 27.0, 16.0, 37.0)
 BULK_Z0, BULK_Z1 = 4.0, 8.0
+# The yard's puddles: convex outlines on the floor z = 0, anticlockwise seen from above. "entry" and "east" have open yard behind them, so the
+# skyline lands in them; "corner" sits by the walls and shows only wall.
+PUDDLES = (("entry", ((14.5, -0.2), (15.2, -0.6), (16.2, -0.5), (16.5, 0.2), (15.9, 0.9), (14.9, 0.7))),
+           ("east", ((18.8, 5.6), (19.5, 5.6), (20.0, 6.2), (20.0, 6.9), (19.5, 7.4), (18.8, 7.4), (18.4, 6.9), (18.4, 6.2))),
+           ("corner", ((18.4, -1.0), (20.0, -1.0), (20.3, -0.2), (19.9, 0.35), (19.3, 0.5), (18.7, 0.3), (18.4, -0.3))))
+WET_SCALE, WET_TINT_SHARE, WET_TINT = 0.62, 0.45, (25, 32, 58)     # the wet floor: floor colour x scale, then this share of the way to the tint
+LAYER_GAIN, LAYER_TINT, LAYER_ALPHA_MAX = 8.0, 140, 0.60           # the reflection layer: gain on the Fresnel share, grey tint 0..255, largest alpha
+LAYER_SMEAR = 2.5                                                  # the mirrored picture is stretched this many times down the puddle
+RIPPLE_M, RIPPLE_TEXELS = 0.20, 3                                  # strips this deep across the view; every other strip looks up this many texels aside
 
 def _hash(x, y, seed):
     h = (x * 374761393 + y * 668265263 + seed * 2246822519) & 0xFFFFFFFF
@@ -189,6 +203,11 @@ def main(a):
         f.write("tri %d\n" % len(tri))
         for p, rgb in tri:
             f.write(" ".join("%.3f %.3f %.3f" % v for v in p) + " %d %d %d\n" % rgb)
+    with open(os.path.join(a[1], "sky_puddles.txt"), "w", newline="\n") as f:
+        f.write("wet %.2f %.2f %d %d %d\n" % ((WET_SCALE, WET_TINT_SHARE) + WET_TINT))
+        f.write("layer %.1f %d %.2f %.1f %.2f %d\n" % (LAYER_GAIN, LAYER_TINT, LAYER_ALPHA_MAX, LAYER_SMEAR, RIPPLE_M, RIPPLE_TEXELS))
+        for name, outline in PUDDLES:
+            f.write("puddle %s %d %s\n" % (name, len(outline), " ".join("%.2f %.2f" % p for p in outline)))
     nv = 4 * (len(flat) + len(tex)) + 3 * len(tri)
     print("sky_windows.ppm  %d x %d  lit texels dim %d, mid %d, bright %d" % (N, N, lit[0], lit[1], lit[2]))
     print("sky_mesh.txt  flat quads %d, textured quads %d, star triangles %d, vertices %d" % (len(flat), len(tex), len(tri), nv))
