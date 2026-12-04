@@ -56,16 +56,17 @@ def run_level_ao(np, pos, nrm, mid, base, tri, cfg, drop=None):
     if r.returncode: raise SystemExit("level_ao build failed (%d): %s%s" % (r.returncode, r.stdout, r.stderr))
     inp = os.path.join(tmp, "in.bin"); outp = os.path.join(tmp, "out.bin")
     if drop:
-        kept = [ln for ln in open(cfg, encoding="utf-8") if ln.split("#")[0].split()[:1] != ["lamp"] or ln.split("#")[0].split()[-1] != drop]
+        kept = [ln for ln in open(cfg, encoding="utf-8-sig") if ln.split("#")[0].split()[:1] != ["lamp"] or ln.split("#")[0].split()[-1] != drop]
         cfg = os.path.join(tmp, "lights_without_%s.cfg" % drop)
         with open(cfg, "w", encoding="utf-8", newline="\n") as f:
             f.writelines(kept)
     with open(inp, "wb") as f:
         f.write(np.array([len(pos), len(tri)], np.uint32).tobytes())
         f.write(np.hstack([pos, nrm, mid, base]).astype(np.float32).tobytes()); f.write(tri.astype(np.float32).tobytes())
-    r = subprocess.run([exe, inp, cfg, outp], capture_output=True, text=True, env=env)
-    if r.returncode: raise SystemExit("level_ao failed: " + r.stderr)
-    print("light parts baked (C): " + r.stdout.strip())
+    r = subprocess.run([exe, inp, cfg, outp], capture_output=True, env=env)      # bytes: a text decode that fails in the reader thread leaves stderr None
+    err = (r.stderr or b"").decode("utf-8", "replace").strip()
+    if r.returncode: raise SystemExit("level_ao failed (%d): %s" % (r.returncode, err or "no message"))
+    print("light parts baked (C): " + (r.stdout or b"").decode("utf-8", "replace").strip())
     return np.frombuffer(open(outp, "rb").read(), np.uint8).reshape(-1, 6).copy()      # the working folder stays (small, rewritten every run): deleted by hand only
 
 SLAB = 0.01          # metres: an occluder box's thickness behind its face (under the 0.02 m the game's rays start off a surface)
@@ -77,7 +78,7 @@ LOOKS = {1.0: 0, 2.0: 1, 4.0: 2}      # ao_strength -> SH4DER_AOLOOK_PLAIN / STR
 def read_ao_cfg(path):
     """The occlusion keys of the light cfg: ao_rays, ao_reach, ao_strength (1, 2 or 4 only), roof_open room ids."""
     s = {"rays": 64, "reach": 2.5, "look": 0, "roof_open": set()}
-    for ln in open(path, encoding="utf-8"):
+    for ln in open(path, encoding="utf-8-sig"):      # -sig: a byte order mark before the first key is skipped
         w = ln.split("#")[0].split()
         if not w: continue
         if w[0] == "ao_rays": s["rays"] = int(w[1])
@@ -98,7 +99,7 @@ FIX_LIFT = 8                # the housing: the ceiling's own colour there plus t
 def read_flicker(path):
     """The flicker key of the light cfg: (name, x, y, z) of the lamp named by "flicker NAME", or None (the key absent: no flicker, no fixture)."""
     name, lamps = None, {}
-    for ln in open(path, encoding="utf-8"):
+    for ln in open(path, encoding="utf-8-sig"):
         w = ln.split("#")[0].split()
         if not w: continue
         if w[0] == "flicker": name = w[1]

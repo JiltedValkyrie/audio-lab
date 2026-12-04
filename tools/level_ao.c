@@ -6,7 +6,7 @@
  * its face middle (a vertex in a corner lies in the plane of the neighbouring wall), the same point the game bakes the occlusion at.
  *
  * Build: gcc -O2 -Ithird_party/sh4zam/include -I<pinned>/include tools/level_ao.c -o level_ao -lm   (tools/level_bake.py builds and runs it;
- *        SH4ZAM's software back end serves the pinned header's FSRRA call on the host; a MinGW gcc needs its own folder first on PATH)
+ *        all maths through SH4ZAM, whose software back end serves it on the host; a MinGW gcc needs its own folder first on PATH)
  * Run:   level_ao in.bin cfg out.bin
  *   in.bin   u32 V, u32 T, V x 12 floats (pos, normal, face middle, base colour 0..255), T x 9 floats (triangle)
  *   out.bin  V x 6 bytes: A r g b, Lh r g b; stats line on stdout.
@@ -17,8 +17,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
 #include <stdint.h>
+#include <sh4zam/shz_sh4zam.h>
 #include "sh4der_raytri.h"
 
 #define MAX_LAMPS 64
@@ -27,10 +27,11 @@
 #define SKY_RAYS  64                        /* sky rays a vertex, cosine weighted, stratified */
 #define SKY_REACH 1000.0f                   /* metres: a ray clear this far has left the level */
 #define CEIL_NZ   -0.7f                     /* a vertex normal z below this is a ceiling */
+#define CFG_BOM   "\xEF\xBB\xBF"            /* UTF-8 byte order mark an editor may put before the first key */
 
 typedef struct { float p[3], c[3], range, ceil; char name[32]; } lamp_t;
 
-static float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static float dot3(const float *a, const float *b) { return shz_dot6f(a[0], a[1], a[2], b[0], b[1], b[2]); }
 
 /* Whether the ray from o along unit dl hits one of the T triangles tri within reach (metres).
  * Returns 1 on a hit, 0 when the way is clear. */
@@ -56,9 +57,12 @@ static int blocked_by(const float *o, const float *dl, float reach, float (*tri)
 
 /* c = a x b. */
 static void cross3(const float *a, const float *b, float *c) {
-    c[0] = a[1] * b[2] - a[2] * b[1];
-    c[1] = a[2] * b[0] - a[0] * b[2];
-    c[2] = a[0] * b[1] - a[1] * b[0];
+    const shz_vec3_t r = shz_vec3_cross(shz_vec3_init(a[0], a[1], a[2]),
+                                        shz_vec3_init(b[0], b[1], b[2]));
+
+    c[0] = r.x;
+    c[1] = r.y;
+    c[2] = r.z;
 }
 
 /* The share 0..1 of SKY_RAYS cosine-weighted rays about unit normal n from o that hit none of
@@ -70,12 +74,12 @@ static float open_sky(const float *o, const float *n, float (*tri)[3][3], uint32
     float bx[3];
     int esc = 0;
 
-    if (fabsf(n[2]) > 0.9f) {
+    if (shz_fabsf(n[2]) > 0.9f) {
         up[0] = 1.0f;
         up[2] = 0.0f;
     }
     cross3(up, n, tx);
-    const float l = sqrtf(dot3(tx, tx));
+    const float l = shz_sqrtf(dot3(tx, tx));
     for (int k = 0; k < 3; k++) {
         tx[k] /= l;
     }
@@ -90,11 +94,11 @@ static float open_sky(const float *o, const float *n, float (*tri)[3][3], uint32
             u2 += f * (float)(b & 1u);
             f *= 0.5f;
         }
-        const float rr = sqrtf(u1);
-        const float ph = 6.2831853f * u2;
-        const float cz = sqrtf(1.0f - u1);
+        const float rr = shz_sqrtf(u1);
+        const shz_sincos_t ph = shz_sincosf(6.2831853f * u2);
+        const float cz = shz_sqrtf(1.0f - u1);
         for (int k = 0; k < 3; k++) {
-            dl[k] = tx[k] * rr * cosf(ph) + bx[k] * rr * sinf(ph) + n[k] * cz;
+            dl[k] = tx[k] * rr * ph.cos + bx[k] * rr * ph.sin + n[k] * cz;
         }
         esc += !blocked_by(o, dl, SKY_REACH, tri, T);
     }
@@ -111,14 +115,21 @@ static int read_cfg(const char *path, float amb[3], float *gain, float sky[3], l
     char pre[8][32];
     float pk[8];
     int np = 0;
+    int first = 1;
 
     if (!f) return 0;
     amb[0] = 0.25f; amb[1] = 0.25f; amb[2] = 0.27f; *gain = 1.0f; *nl = 0;
     sky[0] = sky[1] = sky[2] = 0.0f;
     while (fgets(line, sizeof line, f)) {
-        char *h = strchr(line, '#'), key[64];
+        char *h;
+        char key[64];
         int off = 0;
 
+        if (first && !strncmp(line, CFG_BOM, 3)) {
+            memmove(line, line + 3, strlen(line + 3) + 1);
+        }
+        first = 0;
+        h = strchr(line, '#');
         if (h) *h = 0;
         if (sscanf(line, "%63s%n", key, &off) < 1) continue;
         if (!strcmp(key, "ambient")) sscanf(line + off, "%f %f %f", &amb[0], &amb[1], &amb[2]);
@@ -156,7 +167,7 @@ static int read_cfg(const char *path, float amb[3], float *gain, float sky[3], l
 
 static uint8_t to_byte(float c, unsigned *clipped) {
     if (c > 255.0f) ++*clipped;
-    return (uint8_t)(c < 0.0f ? 0.0f : c > 255.0f ? 255.0f : floorf(c + 0.5f));
+    return (uint8_t)(c < 0.0f ? 0.0f : c > 255.0f ? 255.0f : shz_floorf(c + 0.5f));
 }
 
 int main(int argc, char **argv) {
@@ -185,7 +196,7 @@ int main(int argc, char **argv) {
         float s[3], d_in[3], ln, lamp[3] = { 0.0f, 0.0f, 0.0f }, o[3];
 
         for (k = 0; k < 3; k++) d_in[k] = mid[k] - pos[k];
-        ln = sqrtf(dot3(d_in, d_in));
+        ln = shz_sqrtf(dot3(d_in, d_in));
         s[0] = pos[0]; s[1] = pos[1]; s[2] = pos[2];
         if (ln > 1e-6f) { const float step = ln * 0.5f < INSET ? ln * 0.5f : INSET; for (k = 0; k < 3; k++) s[k] += d_in[k] / ln * step; }
         for (k = 0; k < 3; k++) o[k] = s[k] + n[k] * PUSH;
@@ -194,7 +205,7 @@ int main(int argc, char **argv) {
             float d[3], dist, dl[3], ndl, fall, reach;
 
             for (k = 0; k < 3; k++) d[k] = l->p[k] - o[k];
-            dist = sqrtf(dot3(d, d));
+            dist = shz_sqrtf(dot3(d, d));
             if (dist >= l->range || dist < 1e-6f) continue;
             for (k = 0; k < 3; k++) dl[k] = d[k] / dist;
             ndl = dot3(n, dl);
