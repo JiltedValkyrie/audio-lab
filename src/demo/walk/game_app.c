@@ -1,6 +1,7 @@
 /* Game loop: walk the Blender level in first person. Input (maple pad) -> movement + collision (game_move) -> room id and visibility ->
  * al_mbox listener and events for the audio thread (single producer: this thread) -> view build (game_view) -> PVR (game_render).
- * Pad: stick = walk and strafe, D-pad left/right = turn, D-pad up/down = look, R trigger = fire, START = quit.
+ * Pad: Y = forward, A = back, X = strafe left, B = strafe right; stick left/right = turn, stick up/down = look; D-pad turn and look as a second way;
+ *      R trigger = fire, START = quit. GAME_STICK_WALK=1 puts walk and strafe back on the stick (D-pad turns and looks).
  * Frame time: smoothed, one serial line every 2 s (about 160 B). */
 #include <kos.h>
 #include <dc/maple/controller.h>
@@ -19,6 +20,10 @@ extern int al_spike_run(void);          /* after al_audio_stop: draws its own sc
 #endif
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
+
+#ifndef GAME_STICK_WALK
+#define GAME_STICK_WALK 0               /* 1: the stick walks and strafes (old layout) and turn/look stay on the D-pad; 0: face buttons walk, stick turns and looks */
+#endif
 
 #define SPAWN_X 0.0f
 #define SPAWN_Y -19.5f                  /* corridor S, far end, facing the hall (ESTIMATE, not checked against the plan view) */
@@ -40,6 +45,7 @@ int main(void) {
 #endif
     pvr_init_defaults();
     vid_set_mode(DM_640x480, PM_RGB565);
+    vid_set_dithering(true);            /* 565 is 5-6 bits a channel: dim walls band without it (KOS sets it with the mode; explicit here) */
     gr_init();
     printf("GAME: VRAM free %lu KB (%lu B) at start\n", (unsigned long)(pvr_mem_available() / 1000u), (unsigned long)pvr_mem_available());
     al_mbox_reset();
@@ -62,9 +68,19 @@ int main(void) {
         prev_buttons = b;
         gm_input_t in = { 0, 0, 0, 0 };
         if (st) {
-            in.sx = axis(st->joyx); in.sy = -axis(st->joyy);                 /* stick up = joyy negative = forward */
-            in.turn = (b & CONT_DPAD_LEFT ? 1.0f : 0.0f) - (b & CONT_DPAD_RIGHT ? 1.0f : 0.0f);   /* yaw is counter-clockwise positive: left = +yaw */
+            in.sy = (b & CONT_Y ? 1.0f : 0.0f) - (b & CONT_A ? 1.0f : 0.0f);                   /* face diamond: Y top = forward, A bottom = back */
+            in.sx = (b & CONT_B ? 1.0f : 0.0f) - (b & CONT_X ? 1.0f : 0.0f);                   /* X left = strafe left, B right = strafe right */
+            in.turn = (b & CONT_DPAD_LEFT ? 1.0f : 0.0f) - (b & CONT_DPAD_RIGHT ? 1.0f : 0.0f);   /* yaw is counter-clockwise positive: left = +yaw; the D-pad is a second way to turn and look */
             in.look = (b & CONT_DPAD_UP ? 1.0f : 0.0f) - (b & CONT_DPAD_DOWN ? 1.0f : 0.0f);
+#if GAME_STICK_WALK                                                                             /* old layout on the stick, off by default */
+            in.sx += axis(st->joyx); in.sy += -axis(st->joyy);
+#else
+            in.turn += -axis(st->joyx);                                                          /* stick left = turn left (joyx negative left: ASSUMPTION, boot check with joyy) */
+            in.look += -axis(st->joyy);                                                          /* stick up = look up (joyy negative up: ASSUMPTION, the same one the old forward used) */
+#endif
+            in.sx = in.sx > 1.0f ? 1.0f : (in.sx < -1.0f ? -1.0f : in.sx); in.sy = in.sy > 1.0f ? 1.0f : (in.sy < -1.0f ? -1.0f : in.sy);
+            in.turn = in.turn > 1.0f ? 1.0f : (in.turn < -1.0f ? -1.0f : in.turn);
+            in.look = in.look > 1.0f ? 1.0f : (in.look < -1.0f ? -1.0f : in.look);
         }
         gm_update(&s, &in, dt);
         uint32_t now_ms = (uint32_t)(t0 / 1000u);
