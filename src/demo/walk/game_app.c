@@ -58,7 +58,7 @@ int main(void) {
 #ifdef GAME_AUDIO
     al_audio_start();
 #endif
-    uint32_t prev_buttons = 0; int prev_fire = 0;
+    uint32_t prev_buttons = 0; int prev_fire = 0, warned_drop = 0;
     uint64_t t_prev = timer_us_gettime64(), t_print = t_prev;
     float ms_avg = 16.7f, ms_max = 0.0f, ms_build = 0.0f;
     for (;;) {
@@ -115,7 +115,9 @@ int main(void) {
         al_listener_t l = { ex, ey, ez, s.yaw, room_u16(s.room), s.visible, fires, 0 };
         al_mbox_set_listener(&l);
         uint64_t tb = timer_us_gettime64();
-        gv_build(&frame, &s);
+        gv_light_t lamp; gg_light(&gun, &lamp);
+        gv_build(&frame, &s, &lamp);
+        if (frame.dropped && !warned_drop) { warned_drop = 1; printf("GAME: view buffer full, %d polygons dropped (cap %d verts, %d strips)\n", frame.dropped, GV_MAX_VERTS, GV_MAX_STRIPS); }
         ms_build = 0.9f * ms_build + 0.1f * (float)(timer_us_gettime64() - tb) * 1e-3f;
         gg_build(&gun, &s, &gun_op, &fx_tr);
         gr_draw(&frame, &gun_op, &fx_tr);

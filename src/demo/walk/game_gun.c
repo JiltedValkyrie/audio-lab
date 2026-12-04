@@ -23,6 +23,7 @@ typedef struct { float x, y, z; } v3_t;
 
 void gg_init(gg_state_t *g) {
     g->kick_age = 99.0f; g->fx_age = 99.0f; g->flash = 0; g->live = 0; g->ping_wait = 0; g->ping_age = 0.0f;
+    g->lamp = 0.0f; g->lx = g->ly = g->lz = 0.0f; g->lroom = -1;
 }
 
 void gg_step(gg_state_t *g, float dt) {
@@ -30,6 +31,11 @@ void gg_step(gg_state_t *g, float dt) {
     if (g->kick_age > 99.0f) g->kick_age = 99.0f;
     if (g->fx_age > 99.0f) g->fx_age = 99.0f;
     if (g->ping_wait) g->ping_age += dt;
+    g->lamp = g->fx_age < GG_LAMP_S ? g->lamp * GG_LAMP_DECAY : 0.0f;       /* per frame, as costed: x 0.55 a frame, gone at 120 ms */
+}
+
+void gg_light(const gg_state_t *g, gv_light_t *out) {
+    out->x = g->lx; out->y = g->ly; out->z = g->lz; out->k = g->lamp; out->room = g->lroom;
 }
 
 int gg_ping_due(gg_state_t *g, gg_hit_t *out) {
@@ -90,6 +96,7 @@ void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
         trace(h->x + h->nx * 0.02f, h->y + h->ny * 0.02f, h->z + h->nz * 0.02f, rd, GG_BOUNCE_M, H, s->room, &sh->h2);
     }
     g->ping_wait = sh->h1.kind == GG_WALL && sh->h2.kind != GG_NONE; g->ping_age = 0.0f;     /* a shot inside the 60 ms of the last one takes over its ping */
+    g->lamp = GG_LAMP_PEAK; g->lx = sh->mx; g->ly = sh->my; g->lz = sh->mz; g->lroom = s->room;
     g->kick_age = 0.0f; g->fx_age = 0.0f; g->flash = 1; g->live = 1;
     if (out) *out = *sh;
 }
@@ -164,13 +171,19 @@ void gg_build(const gg_state_t *g, const gm_state_t *s, gg_batch_op_t *op, gg_ba
     float k = kick_of(g);
     for (int q = 0; q < gun_quad_count && op->ns < GG_OP_STRIPS; ++q) {
         const gun_quad_t *c = &gun_quad[q];
+        uint32_t cargb = c->argb;
+        if (g->lamp > 0.0f) {                                       /* the flash lights the pistol: warm, x (1 + view x lamp) */
+            float sr = 1.0f + GG_LAMP_VIEW * g->lamp * GV_LIGHT_R_C, sg = 1.0f + GG_LAMP_VIEW * g->lamp * GV_LIGHT_G_C, sb = 1.0f + GG_LAMP_VIEW * g->lamp * GV_LIGHT_B_C;
+            float r = (float)((cargb >> 16) & 255) * sr, gg = (float)((cargb >> 8) & 255) * sg, b = (float)(cargb & 255) * sb;
+            cargb = (cargb & 0xFF000000u) | ((uint32_t)(r > 255.0f ? 255.0f : r) << 16) | ((uint32_t)(gg > 255.0f ? 255.0f : gg) << 8) | (uint32_t)(b > 255.0f ? 255.0f : b);
+        }
         static const uint8_t ord[4] = { 0, 1, 3, 2 };
         for (int i = 0; i < 4; ++i) {
             const float *a = c->p0[ord[i]], *b = c->p1[ord[i]];
             float x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k, z = a[2] + (b[2] - a[2]) * k;
             float iy = inv_(y);
             gv_vert_t *o = &op->v[op->nv++];
-            o->x = 320.0f + GUN_FOCAL * x * iy; o->y = 240.0f - GUN_FOCAL * z * iy; o->z = iy + GUN_DEPTH; o->argb = c->argb; o->u = o->v = 0.0f;
+            o->x = 320.0f + GUN_FOCAL * x * iy; o->y = 240.0f - GUN_FOCAL * z * iy; o->z = iy + GUN_DEPTH; o->argb = cargb; o->u = o->v = 0.0f;
         }
         op->strip_len[op->ns++] = 4;
     }

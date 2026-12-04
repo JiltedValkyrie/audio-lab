@@ -9,6 +9,7 @@ static void xm_tf(float x, float y, float z, float *o) {
 }
 static void sincos_(float a, float *s, float *c) { *s = sinf(a); *c = cosf(a); }
 static float inv_(float x) { return 1.0f / x; }
+static float inv_sqrt_(float x) { return 1.0f / sqrtf(x); }
 #else
 #include <sh4zam/shz_sh4zam.h>
 static shz_mat4x4_t g_mat;
@@ -16,6 +17,7 @@ static void xm_set(const float *m) { for (int i = 0; i < 16; ++i) g_mat.elem[i] 
 static void xm_tf(float x, float y, float z, float *o) { shz_vec4_t r = shz_xmtrx_transform_vec4(shz_vec4_init(x, y, z, 1.0f)); o[0] = r.x; o[1] = r.y; o[2] = r.z; }
 static void sincos_(float a, float *s, float *c) { shz_sincos_t r = shz_sincosf(a); *s = r.sin; *c = r.cos; }
 static float inv_(float x) { return shz_invf_fsrra(x); }
+static float inv_sqrt_(float x) { return shz_inv_sqrtf_fsrra(x); }  /* FSRRA: 1 / sqrt(x) (shz_invf_fsrra is 1 / x) */
 #endif
 
 typedef struct { float x, y, z; float r, g, b; float u, v; } cv_t;       /* camera space + colour + texture coordinates */
@@ -42,7 +44,7 @@ static void emit(gv_frame_t *f, const cv_t *p, int n, int tex) {
     f->strip_len[f->ns++] = (uint16_t)n;
 }
 
-void gv_build(gv_frame_t *f, const gm_state_t *s) {
+void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
     f->nv = f->ns = 0; f->faces_in = f->faces_back = f->faces_clip = f->faces_side = f->rooms_drawn = f->dropped = 0;
     if (s->room < 0) return;
     float sy, cy, sp, cp; sincos_(s->yaw, &sy, &cy); sincos_(s->pitch, &sp, &cp);
@@ -98,6 +100,13 @@ void gv_build(gv_frame_t *f, const gm_state_t *s) {
         }
         if (!grown) break;
     }
+    uint16_t nbr = 0;                                           /* rooms joined to the muzzle's room by an open edge: lit at GV_LIGHT_NEAR */
+    if (light && light->k > 0.0f && light->room >= 0)
+        for (int e = 0; e < lv_edge_count; ++e) {
+            if (!lv_edge[e].open) continue;
+            if (lv_edge[e].a == light->room) nbr |= (uint16_t)(1u << lv_edge[e].b);
+            if (lv_edge[e].b == light->room) nbr |= (uint16_t)(1u << lv_edge[e].a);
+        }
     for (int ri = 0; ri < lv_room_count; ++ri) {
         if (!(vis & (1u << ri))) continue;
         const lv_room_t *R = &lv_room[ri];
@@ -106,6 +115,8 @@ void gv_build(gv_frame_t *f, const gm_state_t *s) {
         float rad = (R->bmax[0] - R->bmin[0] + R->bmax[1] - R->bmin[1] + R->bmax[2] - R->bmin[2]) * 0.5f;
         if (fx * cx + fy * cyy + fz * cz + rad < GV_NEAR) continue;
         ++f->rooms_drawn;
+        const float lk = !light || light->k <= 0.0f ? 0.0f : light->room == ri ? light->k : (nbr & (1u << ri)) ? light->k * GV_LIGHT_NEAR : 0.0f;   /* its own room whole, the rooms through open edges less, no ray */
+        const int lit = lk > 0.0f;
         for (int fi = R->f0; fi < R->f0 + R->fn; ++fi) {
             const lv_face_t *F = &lv_face[fi]; ++f->faces_in;
             if (F->nx * ex + F->ny * ey + F->nz * ez + F->d <= 0.0f) { ++f->faces_back; continue; }
@@ -116,6 +127,19 @@ void gv_build(gv_frame_t *f, const gm_state_t *s) {
                 p[k].x = o[0]; p[k].y = o[1]; p[k].z = o[2];
                 p[k].r = (float)((V->argb >> 16) & 255); p[k].g = (float)((V->argb >> 8) & 255); p[k].b = (float)(V->argb & 255);
                 p[k].u = (float)V->u * (1.0f / 256.0f); p[k].v = (float)V->v * (1.0f / 256.0f);
+                if (lit) {                                           /* added to the baked colour: k (1 - d/R)^2 n.l, the face normal, no ray */
+                    float dx = light->x - V->x, dy = light->y - V->y, dz = light->z - V->z, d2 = dx * dx + dy * dy + dz * dz;
+                    if (d2 < GV_LIGHT_R * GV_LIGHT_R && d2 > 1e-4f) {
+                        float iv = inv_sqrt_(d2), nl = (F->nx * dx + F->ny * dy + F->nz * dz) * iv, fall = 1.0f - d2 * iv * (1.0f / GV_LIGHT_R);
+                        if (nl > 0.0f) {
+                            float w = 255.0f * lk * fall * fall * nl;
+                            p[k].r += w * GV_LIGHT_R_C; p[k].g += w * GV_LIGHT_G_C; p[k].b += w * GV_LIGHT_B_C;
+                            if (p[k].r > 255.0f) p[k].r = 255.0f;
+                            if (p[k].g > 255.0f) p[k].g = 255.0f;
+                            if (p[k].b > 255.0f) p[k].b = 255.0f;
+                        }
+                    }
+                }
                 behind += o[2] < GV_NEAR;
                 all &= (o[0] > GV_TANX * o[2] ? 1u : 0u) | (o[0] < -GV_TANX * o[2] ? 2u : 0u) | (o[1] > GV_TANY * o[2] ? 4u : 0u) | (o[1] < -GV_TANY * o[2] ? 8u : 0u);
             }
