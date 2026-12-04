@@ -38,7 +38,7 @@ A scene's vertex data and polygon headers go into one set's vertex buffer (524,2
 | Level strips, screen scene (puddle patches in) | 47,232 B: 1,467 of the 2,048-vertex cap, 9 headers | MEASURED (host sweep) |
 | Sky, yard views | 6,496 B | MEASURED (host, wiki/modules/level-sky.md) |
 | Pistol and shot effects | 4,224 B in the worst screen view | MEASURED (host sweep) |
-| Puddle reflection layer | 13,952 B | MEASURED (host sweep) |
+| Puddle reflection layer | 13,152 B (410 vertices; 13,952 B before the zero-area corners were dropped) | MEASURED (host sweep) |
 | Echo rings | 672 B in the worst screen view | MEASURED (host sweep) |
 | Torch | 9,856 B in the worst screen view (306 vertices, 2 headers, the mesh cap); 0 while off | MEASURED (host sweep) |
 | Relief cells of the muzzle flash | 42,848 B | COMPUTED (the code's caps, not swept) |
@@ -47,7 +47,7 @@ A scene's vertex data and polygon headers go into one set's vertex buffer (524,2
 
 - The host sweep: every room, eyes on a 0.5 m grid, 16 headings, 3 pitches, standing and crouched: 207,360 views, the puddle layer drawn in 44,146, no view-buffer drop (2026-12-04).
 - Worst single screen view found by the sweep (level, pistol, layer, echo, torch together): 72,608 B.
-- Sum of the worsts of every screen part, which no single view reaches: 47,232 + 6,496 + 4,224 + 13,952 + 672 + 9,856 + 42,848 = 125,280 B; with the look batch 147,360 B = 28.1 % of one vertex buffer, 376,928 B left (ESTIMATE: an upper bound from parts).
+- Sum of the worsts of every screen part, which no single view reaches: 47,232 + 6,496 + 4,224 + 13,152 + 672 + 9,856 + 42,848 = 124,480 B; with the look batch 146,560 B = 28.0 % of one vertex buffer, 377,728 B left (ESTIMATE: an upper bound from parts).
 - The mirror target scene is a scene of its own: 41,600 B = 7.9 % of a vertex buffer. Were it to share a buffer with the screen scene, the bound is 188,960 B = 36.0 %, 335,328 B left.
 
 ## Textures

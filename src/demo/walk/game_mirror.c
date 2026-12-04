@@ -4,6 +4,8 @@
  * slabs lv_layer.ripple_m deep along the floor, counted from the puddle's centre, so they stay
  * put while walking: a slab is one ripple strip and keeps the depth ratio across it small, so
  * the screen-spot lookup holds; a slab still too deep is halved (sh4der_pl4nar_tri_split).
+ * A screen corner on the line between its two neighbours is dropped before a piece goes out:
+ * a strip triangle over such corners has no area, and the PVR draws one as a line of pixels.
  * Pure maths on SH4ZAM, no PVR, so it also builds on a PC.
  *
  * Use: gmi_layer_build once a frame, then gmi_mirror_state for the reflection pass.
@@ -11,6 +13,7 @@
 #include "game_mirror.h"
 #include "level_data.h"
 #include "sh4der_pl4nar.h"
+#include "sh4der_guard.h"
 #include <sh4zam/shz_sh4zam.h>
 
 #define GMI_POLY_MAX 8              /* corners of a clipped slab piece */
@@ -98,22 +101,50 @@ static gv_vert_t vert_(const gmi_cam_t *c, const gmi_pt_t *p, int odd) {
     return o;
 }
 
-/* Appends polygon p (n corners round the edge) as one strip in zig-zag order 0, 1, n-1, 2, ...
+/* 1 when screen corner b makes area with its neighbours a and c (SH4DER-PVR's pixel test at
+ * SH4DER_GUARD_MIN_AREA2_PX, non-finite points fail), 0 when it lies on the line a-c. */
+static int corner_ok_(const gv_vert_t *a, const gv_vert_t *b, const gv_vert_t *c) {
+    return sh4der_tri_area_px_ok(a->x, a->y, b->x, b->y, c->x, c->y, SH4DER_GUARD_MIN_AREA2_PX);
+}
+
+/* Appends polygon p (n corners round the edge, at most GMI_POLY_MAX) as one strip in zig-zag
+ * order 0, 1, m-1, 2, ...: first the screen corners that fail corner_ok_ with their two
+ * neighbours are dropped, again until every corner passes; under 3 left, nothing is sent.
  * Counts a drop when the layer is full. */
 static void emit_(gmi_layer_t *L, const gmi_cam_t *c, const gmi_pt_t *p, int n, int odd) {
-    if (L->nv + n > GMI_MAX_VERTS || L->ns >= GMI_MAX_STRIPS) {
+    gv_vert_t q[GMI_POLY_MAX];
+    for (int k = 0; k < n; ++k) {
+        q[k] = vert_(c, &p[k], odd);
+    }
+    int m = n;
+    int k = 0;
+    while (m >= 3 && k < m) {
+        if (corner_ok_(&q[(k + m - 1) % m], &q[k], &q[(k + 1) % m])) {
+            ++k;
+            continue;
+        }
+        for (int j = k; j + 1 < m; ++j) {
+            q[j] = q[j + 1];
+        }
+        --m;
+        k = 0;
+    }
+    if (m < 3) {
+        return;
+    }
+    if (L->nv + m > GMI_MAX_VERTS || L->ns >= GMI_MAX_STRIPS) {
         ++L->dropped;
         return;
     }
     int i = 1;
-    int j = n - 1;
+    int j = m - 1;
     gv_vert_t *o = &L->v[L->nv];
-    o[0] = vert_(c, &p[0], odd);
-    for (int k = 1; k < n; ++k) {
-        o[k] = (k & 1) ? vert_(c, &p[i++], odd) : vert_(c, &p[j--], odd);
+    o[0] = q[0];
+    for (int t = 1; t < m; ++t) {
+        o[t] = (t & 1) ? q[i++] : q[j--];
     }
-    L->nv += n;
-    L->len[L->ns++] = (uint16_t)n;
+    L->nv += m;
+    L->len[L->ns++] = (uint16_t)m;
 }
 
 /* Triangle t, halved at its deepest edge (sh4der_pl4nar_tri_split) up to depth more times. */
