@@ -47,6 +47,7 @@ static pvr_ptr_t grey_mem[GN_HEIGHTS][GN_TEXS];
 static int have_tex;
 static uint8_t tile_tone[LV_TEX_COUNT][3];   /* mean colour of each tile: the reflection's walls */
 static gr_nm_stats_t nm_stats;
+static int echo_verts;                  /* the last scene's echo ring vertices */
 static pvr_poly_hdr_t hdr_sky;          /* the sky's window tile, point sampled, repeat */
 static pvr_ptr_t sky_mem;
 static gv_sky_mesh_t sky_mesh;
@@ -520,8 +521,9 @@ void gr_mirror(gv_frame_t *f, const gm_state_t *s, const gv_sky_t *sky) {
 
 /* See game_render.h. */
 void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx,
-             const gmi_layer_t *layer) {
+             const gmi_layer_t *layer, const gr_echo_t *echo) {
     const int lay = mirror_drawn && layer && layer->ns;
+    echo_verts = 0;
     pvr_wait_ready();
     const uint64_t t0 = timer_us_gettime64();
     nm_stats.cells = f->ncell;
@@ -546,7 +548,7 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
     pvr_prim(&hdr, sizeof(hdr));
     strips(gun->v, gun->strip_len, gun->ns);          /* after the level, own depth keys above it */
     pvr_list_finish();
-    if (f->ncell || fx->ns || lay) {
+    if (f->ncell || fx->ns || lay || echo) {
         pvr_list_begin(PVR_LIST_TR_POLY);
         for (int k = 0; k < GN_HEIGHTS * GN_MAPS && f->ncell; ++k) {
             grey_pass(f, k / GN_MAPS, k % GN_MAPS);
@@ -558,6 +560,10 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
             pvr_prim(&hdr_layer, sizeof(hdr_layer));
             strips(layer->v, layer->len, layer->ns);
         }
+        if (echo) {                                   /* diagnostic, over the layer */
+            pvr_prim(&hdr_tr, sizeof(hdr_tr));
+            echo_verts = ge_draw(echo->e, echo->s, echo->now_ms, put);
+        }
         if (fx->ns) {
             pvr_prim(&hdr_tr, sizeof(hdr_tr));
             strips(fx->v, fx->strip_len, fx->ns);
@@ -566,4 +572,9 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
     }
     pvr_scene_finish();
     nm_stats.submit_ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
+}
+
+/* See game_render.h. */
+int gr_echo_verts(void) {
+    return echo_verts;
 }

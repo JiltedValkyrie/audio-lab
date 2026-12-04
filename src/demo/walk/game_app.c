@@ -1,7 +1,8 @@
 /* Game loop: walk the Blender level in first person. Input (maple pad) -> movement + collision (game_move) -> room id and visibility ->
  * al_mbox listener and events for the audio thread (single producer: this thread) -> view build (game_view) -> PVR (game_render).
  * Pad: Y = forward, A = back, X = strafe left, B = strafe right; stick left/right = turn, stick up/down = look; D-pad turn and look as a second way;
- *      R trigger = fire, START = quit. GAME_STICK_WALK=1 puts walk and strafe back on the stick (D-pad turns and looks).
+ *      R trigger = fire, START = quit.
+ *      L trigger held = echo rings (diagnostic). GAME_STICK_WALK=1 puts walk and strafe back on the stick (D-pad turns and looks).
  * Frame time: smoothed, one serial line every 2 s (about 160 B). */
 #include <kos.h>
 #include <dc/maple/controller.h>
@@ -40,6 +41,7 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #define SPAWN_YAW 0.0f
 #define STORM_SEED 0x5747u              /* the same seed gives the same strikes */
 #define FLICK_SEED 0x464Cu              /* the same seed gives the same lamp bursts */
+#define DIAG_TRIG  128                  /* L trigger past this: the echo rings show */
 
 static gv_frame_t frame;
 static gg_batch_op_t gun_op;            /* the pistol, drawn after the level */
@@ -107,6 +109,7 @@ int main(void) {
     }
     gfl_state_t flick;
     gfl_start(&flick, (uint32_t)(timer_us_gettime64() / 1000u), FLICK_SEED);
+    ge_state_t echo = { 0 };
     uint16_t fires = 0, prev_room = room_u16(s.room);
 #ifdef GAME_AUDIO
     al_audio_start();
@@ -153,13 +156,16 @@ int main(void) {
             s.stepped = 0;
             al_event_t e = { AL_EV_STEP, (uint8_t)gm_floor_tag(s.x, s.y, s.room < 0 ? 0 : s.room), 0, s.x, s.y, s.z, now_ms };
             al_mbox_post(&e);
+            ge_source(&echo, s.x, s.y, s.room, ex, ey, now_ms);
         }
         int fire = st && st->rtrig > 128;
+        const int diag = st && st->ltrig > DIAG_TRIG;
         if (fire && !prev_fire) {
             ++fires;
             gg_shot_t shot; gg_fire(&gun, &s, &shot);                  /* trace from the eye, ricochet off the wall (or floor, ceiling), start the pistol's kick and the effects */
             al_event_t e = { AL_EV_FIRE, 0, 0, shot.mx, shot.my, shot.mz, now_ms };
             al_mbox_post(&e);
+            ge_source(&echo, shot.mx, shot.my, s.room, ex, ey, now_ms);
             if (shot.h1.kind == GG_WALL) { al_event_t h = { AL_EV_IMPACT, (uint8_t)shot.h1.tag, 0, shot.h1.x, shot.h1.y, shot.h1.z, now_ms }; al_mbox_post(&h); }
         }
         gg_hit_t ph;
@@ -193,7 +199,8 @@ int main(void) {
         if (frame.dropped && !warned_drop) { warned_drop = 1; printf("GAME: view buffer full, %d polygons dropped (cap %d verts, %d strips)\n", frame.dropped, GV_MAX_VERTS, GV_MAX_STRIPS); }
         ms_build = 0.9f * ms_build + 0.1f * (float)(timer_us_gettime64() - tb) * 1e-3f;
         gg_build(&gun, &s, &gun_op, &fx_tr);
-        gr_draw(&frame, &gun_op, &fx_tr, &layer);
+        const gr_echo_t ring = { &echo, &s, now_ms };
+        gr_draw(&frame, &gun_op, &fx_tr, &layer, diag ? &ring : NULL);
         if (mirror && GMI_LAG) {
             gr_mirror(&frame, &s, &sky);    /* read by the next frame's layer */
         }
@@ -209,6 +216,9 @@ int main(void) {
             printf("GAME: frame %.1f ms avg, %.1f max, build %.2f ms, strips %d verts %d (%lu B TA with the pistol and effects) drop %d, mailbox dropped %lu\n", (double)ms_avg, (double)ms_max, (double)ms_build,
                    frame.ns, frame.nv, (unsigned long)((frame.nv + gun_op.nv + fx_tr.nv) * 32u + 32u + (fx_tr.ns ? 32u : 0u)), frame.dropped, (unsigned long)al_mbox_dropped());
             ms_max = 0.0f;
+            if (diag) {
+                printf("ECHO: %d verts (%d B TA)\n", gr_echo_verts(), gr_echo_verts() * 32 + 32);
+            }
             if (mirror) {
                 const gr_mirror_stats_t *mr = gr_mirror_stats();
                 printf("MIRROR: pass %.2f ms, %d verts (%d B TA), ", (double)mr->ms, mr->verts,

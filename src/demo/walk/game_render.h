@@ -2,8 +2,8 @@
  *
  * Loads the level tiles, the relief maps and the night sky into video memory, then each frame
  * sends the level strips, the sky strips, the normal map cells and the pistol to the opaque list
- * and the normal map passes and
- * the additive effects to the translucent list (drawn in the order sent: autosort off).
+ * and the normal map passes, the reflection layer, the echo rings and the additive effects to
+ * the translucent list (drawn in the order sent: autosort off).
  *
  * Use: gr_init once after pvr_init; gr_mirror before the frame's own gv_build when a puddle is
  * in view; gr_draw once a frame (it runs the whole scene); gr_nm_stats for the last scene's
@@ -14,6 +14,7 @@
 #include "game_view.h"
 #include "game_gun.h"
 #include "game_mirror.h"
+#include "game_echo.h"
 
 /* The last scene's normal map numbers. */
 typedef struct {
@@ -41,12 +42,23 @@ typedef struct {
  * nothing when the target is not in video memory. No return. */
 void gr_mirror(gv_frame_t *f, const gm_state_t *s, const gv_sky_t *sky);
 
-/* One whole scene of frame f, the pistol gun, the additive effects fx and the puddles'
- * reflection layer (NULL or no strips: none): wait ready, begin, opaque list (level, sky,
- * normal map flat cells, pistol), translucent list (normal map passes, the layer once a
- * reflection pass has run, effects), finish. No return. */
+/* The echo rings to draw this scene: the rings of e as seen from player state s at now_ms. */
+typedef struct {
+    const ge_state_t *e;
+    const gm_state_t *s;
+    uint32_t now_ms;
+} gr_echo_t;
+
+/* One whole scene of frame f, the pistol gun, the additive effects fx, the puddles'
+ * reflection layer (NULL or no strips: none) and the echo rings (NULL: none): wait ready,
+ * begin, opaque list (level, sky, normal map flat cells, pistol), translucent list (normal map
+ * passes, the layer once a reflection pass has run, the echo rings, effects), finish. No
+ * return. */
 void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx,
-             const gmi_layer_t *layer);
+             const gmi_layer_t *layer, const gr_echo_t *echo);
+
+/* Vertices the last scene's echo rings sent (0: none drawn). */
+int gr_echo_verts(void);
 
 /* The last scene's normal map numbers. */
 const gr_nm_stats_t *gr_nm_stats(void);
