@@ -3,7 +3,7 @@
 
   python tools/level_bake.py LEVEL.json [src/demo/walk/level_data.c] [--flat]
 
-With tools/level_lights.cfg present the vertex colours are lit (tools/level_light.py, needs numpy: call it as plain python); --flat keeps the export's plain tones.
+With tools/level_lights.cfg present the vertex colours are lit (tools/level_ao.c, built and run here with the host gcc: AO and shadow rays from the pinned sh4der-pvr; needs numpy: call it as plain python); --flat keeps the export's plain tones.
 
 Output (const, read-only, in the ELF): room table (index = export order), plan rects for the room id, wall segments for collision (only those that
 start below head height), open-portal edges for visibility, and the mesh (vertices with packed colour, faces with plane for CPU back-face cull).
@@ -17,6 +17,30 @@ RECTS = {"R01": (-10, 19, 10, 30), "R02": (-21, 1, -13, 10), "R03": (13, -1, 21,
          "J06": (-1, -1, 1, 1), "C07": (-1, 1, 1, 19), "C08": (-1, -21, 1, -1), "C09": (-21, -1, -1, 1), "C10": (1, -1, 13, 1)}
 TAGS = ["concrete", "plaster", "wood", "carpet", "tile", "metal"]   # surface tag = index; the table Senior gets for AL_EV_STEP / AL_EV_IMPACT
 ORDER = ["R01", "R02", "R03", "R04", "R05", "J06", "C07", "C08", "C09", "C10"]
+
+def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
+    """Host C tool tools/level_ao.c (pinned sh4der-pvr ao_bake_core.h + raytri.h), built here with the host gcc and run on a scratch file."""
+    import subprocess, shutil, cfg as cfgmod
+    here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
+    pin = os.environ.get("SH4DER") or os.path.join(root, "third_party", "sh4der-pvr")
+    scratch = cfgmod.need(cfgmod.load(), "SCRATCH_DIR")           # a folder on the owner's scratch drive: never the system TEMP (no bake output on C:)
+    tmp = os.path.join(scratch, "level_ao"); os.makedirs(tmp, exist_ok=True)
+    exe = os.path.join(tmp, "level_ao.exe" if os.name == "nt" else "level_ao")
+    cc = [os.environ.get("HOST_CC", "gcc"), "-std=gnu11", "-O2", "-I" + os.path.join(root, "third_party", "sh4zam", "include"), "-I" + os.path.join(pin, "include"), "-I" + os.path.join(pin, "tools"),
+          os.path.join(here, "level_ao.c"), "-o", exe, "-lm"]
+    env = dict(os.environ); g = shutil.which(cc[0])
+    env["TMP"] = env["TEMP"] = env["TMPDIR"] = tmp                 # the compiler's own temp files stay here too
+    if g: env["PATH"] = os.path.dirname(g) + os.pathsep + env.get("PATH", "")      # a MinGW gcc loads its own DLLs only when its folder is first: else cc1 dies with no message
+    r = subprocess.run(cc, capture_output=True, text=True, env=env)
+    if r.returncode: raise SystemExit("level_ao build failed (%d): %s%s" % (r.returncode, r.stdout, r.stderr))
+    inp = os.path.join(tmp, "in.bin"); outp = os.path.join(tmp, "out.bin")
+    with open(inp, "wb") as f:
+        f.write(np.array([len(pos), len(tri)], np.uint32).tobytes())
+        f.write(np.hstack([pos, nrm, mid, base]).astype(np.float32).tobytes()); f.write(tri.astype(np.float32).tobytes())
+    r = subprocess.run([exe, inp, cfg, outp], capture_output=True, text=True, env=env)
+    if r.returncode: raise SystemExit("level_ao failed: " + r.stderr)
+    print("light baked (C, pinned core): " + r.stdout.strip())
+    return np.frombuffer(open(outp, "rb").read(), np.uint8).reshape(-1, 3).copy()      # the working folder stays (small, rewritten every run): only the owner deletes
 
 def main(a):
     flat = "--flat" in a
@@ -61,22 +85,21 @@ def main(a):
             faces.append((len(verts) - f["n"] - v0, f["n"], n, dd))
         rinfo.append((v0, len(verts) - v0, f0, len(faces) - f0))
     lights = os.environ.get("LEVEL_LIGHTS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "level_lights.cfg")   # LEVEL_LIGHTS: a trial cfg elsewhere
-    if os.path.exists(lights) and "--flat" not in a:      # step 1 of the level look: light and AO baked into the vertex colours (tools/level_light.py, numpy)
+    if os.path.exists(lights) and "--flat" not in a:      # step 1 of the level look: light and AO baked into the vertex colours (tools/level_ao.c)
         import numpy as np
-        import level_light
-        nrm = np.zeros((len(verts), 3)); tr = []
+        nrm = np.zeros((len(verts), 3)); mid = np.zeros((len(verts), 3)); tr = []
         for ri, r in enumerate(rooms):
             fi0, fn = rinfo[ri][2], rinfo[ri][3]
             for fi in range(fi0, fi0 + fn):
                 rel, cnt, nn, dd = faces[fi]; g = rinfo[ri][0] + rel
                 nrm[g:g + cnt] = nn
                 pp = [verts[g + k][0] for k in range(cnt)]
+                mid[g:g + cnt] = np.mean(pp, axis=0)
                 for k in range(1, cnt - 1):
                     tr.append([pp[0], pp[k], pp[k + 1]])
         pos = np.array([v[0] for v in verts]); base = np.array([[(v[1] >> 16) & 255, (v[1] >> 8) & 255, v[1] & 255] for v in verts], float)
-        lit, st = level_light.bake(pos, nrm, base, np.array(tr), level_light.parse_cfg(lights))
+        lit = run_level_ao(np, pos, nrm, mid, base, np.array(tr, np.float32), lights)
         verts = [(verts[k][0], 0xFF000000 | (int(lit[k][0]) << 16) | (int(lit[k][1]) << 8) | int(lit[k][2])) for k in range(len(verts))]
-        print("light baked: %d vertices, AO min %.2f mean %.2f" % (len(verts), st["ao_min"], st["ao_mean"]))
     segs, sfirst = [], []
     for r in rooms:
         sfirst.append(len(segs))
