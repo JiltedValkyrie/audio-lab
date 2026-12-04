@@ -1,0 +1,154 @@
+/* Walk demo audio: the audio thread that turns the mailbox (al_mbox.h, posted by game_app.c) into sound. Sole AICA writer while it runs.
+ * Events: STEP -> one of three step clips (soft floors reuse the hard set, quieter and darker: no soft clip in the library, DEPARTURE in the tracker), FIRE -> shot,
+ * IMPACT -> hit. Every sound goes through the voice pool (al_pool.c): direct pan by azimuth, distance in TL, and a feed to the room reverb.
+ * Room reverb: the Knock's 44-step DSP program with the listener's room preset (al_rooms.h, baked from the level). Inside a room: its preset. Across an opening
+ * (+-1.5 m band, walk_bed.h) the COEF words follow the listener's position t (same delay class, no ring clear); a class change (the hall door) swaps at t 0.5
+ * (fade about 75 ms, sliced clear about 64 ms: a tail dip of about 140 ms, under the bed blend). A side with no preset (the junction) takes the other side's.
+ * Ambient beds (al_bed.c): BED_HALL, BED_CORR, BED_SMALL.PCM, PCM16 mono 11025 Hz 5.0 s loops, one voice each, levels by position (walk_bed.c: equal-power
+ * cos/sin across the opening band, the same t as the reverb); al_bed slews 0.375 dB/ms at most. A missing bed file = that bed silent.
+ * Disc files: STEP_C1..3.PCM, STEP_S1..3.PCM (optional), SHOT.PCM, HIT.PCM, raw PCM16 mono 22050 Hz, staged by the image build, never in git. A missing file = that sound silent.
+ * Cost (sh-elf-size): SH-4 RAM static 0.4 KB here (385 B: clip table, morph state), code 2.1 KB (2,071 B) + al_pool + al_shadow; AICA RAM ring 65.5 KB (65,536 B) + clips (sizes printed at load);
+ * AICA voices 27 of 64 (24 pool + 3 beds); AICA RAM beds 330.8 KB (3 x 110,272 B = 330,816 B, 32 B rounding); DSP 44 of 128 steps; VRAM 0. Audio thread wakes every 1 ms (game_app sets thd_set_hz(1000)).
+ */
+#include <stdio.h>
+#include <string.h>
+#include <kos.h>
+#include <arch/timer.h>
+#include <dc/sound/sound.h>
+#include "aica_reg.h"
+#include "al_mbox.h"
+#include "al_pool.h"
+#include "al_rooms.h"
+#include "al_bed.h"
+#include "walk_bed.h"
+#include "al_shadow.h"
+#include "knock_data.h"
+#include "al_dsp.h"
+#include "level_data.h"
+
+#define FS_CLIP       22050u
+#define FS_BED        11025u
+#define STEP_TL       40u           /* -15 dB at the working 0.375 dB a unit: steps under the shots (design, ESTIMATE) */
+#define SOFT_TL       6u            /* soft floor with the hard clips: a further -2.25 dB */
+#define SOFT_FLV      0x1DFCu       /* 2 kHz cutoff code (tools/knockgen.py flv(2000), the spike CUTOFF block measures it) */
+#define HIT_TL        8u
+#define PING_TL       13u           /* PING peak 1.8 dB over HIT in the file: +5 TL (1.9 dB) over HIT, same peak as the nail hit (ESTIMATE, the TL figure is DISPUTED) */
+#define PRIO_STEP     1u
+#define PRIO_HIT      2u
+#define PRIO_SHOT     3u
+
+static al_clip_t step_h[3], step_s[3], shot, hit, ping;
+static int soft_own;                     /* 1 = STEP_S clips on the disc */
+static unsigned step_next;
+
+static volatile int quit;
+static kthread_t *th;
+
+static uint8_t cur_cls = 0xFF;           /* 0xFF = no table loaded yet: the first room loads its tables in full */
+static uint8_t feed, feed_tl;
+static uint16_t coef_now[AL_DSP_STEPS];
+
+static uint32_t ms(void) { return (uint32_t)timer_ms_gettime64(); }
+
+
+/* Reverb by position (walk_bed.c walk_rev_mix): COEF = the weighted mean of the presets in reach, only changed words written; a delay-class change (the hall door)
+ * swaps the tables when the other class's share passes 0.55 (back below 0.45): the ~140 ms tail dip sits in the middle of the bed blend, not on a timer.
+ * The junction (no preset) blends its corridors. Away from every opening the room's own preset: as before. */
+static void reverb_pos(const walk_bed_t *o) {
+    uint16_t c[AL_DSP_STEPS];
+    uint8_t send = feed;
+    uint8_t ftl = feed_tl;
+    int cls = walk_rev_mix(o, cur_cls == 0xFF ? -1 : cur_cls, c, &send, &ftl);
+    if (cls < 0) return;                                               /* no preset in reach: keep the reverb */
+    feed = send;
+    feed_tl = ftl;
+    if (!al_dsp_ok()) return;
+    if ((uint8_t)cls != cur_cls) {                                     /* class change: fade, sliced clear, new tables (MADRS of the class) */
+        const al_room_t *R = NULL;
+        for (unsigned r = 0; r < AL_ROOMS && !R; ++r) if (al_rooms[r].has && al_rooms[r].cls == cls) R = &al_rooms[r];
+        if (cur_cls != 0xFF) al_dsp_fade();
+        al_dsp_tables(c, R->madrs);
+        memcpy(coef_now, c, sizeof(coef_now));
+        cur_cls = (uint8_t)cls;
+        printf("AL: reverb class %d, full swap\n", cls);
+        return;
+    }
+    for (unsigned i = 0; i < AL_DSP_STEPS; ++i)
+        if (c[i] != coef_now[i]) { coef_now[i] = c[i]; al_dsp_coef_live(i, &coef_now[i], 1); }
+}
+
+static void listener_pos(const al_listener_t *l) {
+    walk_bed_t o;
+    walk_bed_eval(l->x, l->y, l->room == AL_ROOM_NONE ? -1 : (int)l->room, &o);
+    al_bed_target(o.tl, o.flv);
+    reverb_pos(&o);
+}
+
+static void event(const al_event_t *e, uint32_t now) {
+    switch (e->type) {
+    case AL_EV_STEP: {
+        int soft = e->arg == LV_TAG_WOOD || e->arg == LV_TAG_CARPET;
+        const al_clip_t *set = (soft && soft_own) ? step_s : step_h;
+        unsigned v = step_next++ % 3u;
+        uint8_t tl = (uint8_t)(STEP_TL + (soft && !soft_own ? SOFT_TL : 0u));
+        al_pool_play(&set[v], PRIO_STEP, e->x, e->y, e->z, tl, soft && !soft_own ? SOFT_FLV : 0u, now);
+        break;
+    }
+    case AL_EV_FIRE:   al_pool_play(&shot, PRIO_SHOT, e->x, e->y, e->z, 0, 0, now); break;
+    case AL_EV_IMPACT:                                                 /* id 1 = the ricochet landing: PING.PCM, the nail hit when it is missing */
+        al_pool_play(e->id == 1 && ping.base ? &ping : &hit, PRIO_HIT, e->x, e->y, e->z, e->id == 1 && ping.base ? PING_TL : HIT_TL, 0, now); break;
+    default: break;                                                    /* DOOR, ONESHOT: no clip on this disc */
+    }
+}
+
+static void *audio_main(void *unused) {
+    (void)unused;
+    if (al_dsp_ok()) al_dsp_start(ks_coef[KS_P_CLOSET], ks_madrs[KS_P_CLOSET]);   /* program running (Knock closet tables); the first room replaces them */
+    al_listener_t l;
+    al_event_t e;
+    while (!quit) {
+        uint32_t now = ms();
+        while (al_mbox_pop(&e)) event(&e, now);
+        int fresh = al_mbox_get_listener(&l);
+        if (fresh) listener_pos(&l);
+        al_bed_tick(now);
+        al_mix_t mix = { al_dsp_ok(), feed, feed_tl };
+        al_pool_tick(fresh ? &l : NULL, &mix, now);
+        thd_sleep(1);
+    }
+    al_pool_all_off();
+    al_bed_off();
+    al_dsp_fade();
+    al_dsp_stop();
+    return NULL;
+}
+
+void al_audio_start(void) {
+    aica_dsp_mpro_zero();                                              /* FIRST: a stale DSP program must not write sound RAM while the driver loads */
+    if (snd_init() < 0) { printf("AL: snd_init failed, no audio\n"); return; }
+    al_dsp_boot();                                                     /* prints its own lines; on failure no reverb, direct sound only */
+    if (al_pool_init() < 0) { printf("AL: no audio\n"); return; }
+    static const char *const hp[3] = { "/cd/STEP_C1.PCM", "/cd/STEP_C2.PCM", "/cd/STEP_C3.PCM" };
+    static const char *const sp[3] = { "/cd/STEP_S1.PCM", "/cd/STEP_S2.PCM", "/cd/STEP_S3.PCM" };
+    for (int i = 0; i < 3; ++i) al_clip_load(&step_h[i], hp[i], FS_CLIP);
+    soft_own = 1;
+    for (int i = 0; i < 3; ++i) if (al_clip_load(&step_s[i], sp[i], FS_CLIP) < 0) soft_own = 0;
+    if (!soft_own)                                                     /* all three or none: a partial set gives its sound RAM back */
+        for (int i = 0; i < 3; ++i) if (step_s[i].base) { snd_mem_free(step_s[i].base); step_s[i].base = 0; }
+    if (!soft_own) printf("AL: no soft step clips, soft floors reuse the hard set (TL +%u, 2 kHz cutoff)\n", SOFT_TL);
+    if (al_clip_load(&shot, "/cd/SHOT.PCM", FS_CLIP) < 0) printf("AL: SHOT.PCM missing, shots silent\n");
+    if (al_clip_load(&hit, "/cd/HIT.PCM", FS_CLIP) < 0) printf("AL: HIT.PCM missing, impacts silent\n");
+    if (al_clip_load(&ping, "/cd/PING.PCM", FS_CLIP) < 0) printf("AL: PING.PCM missing, ricochet landing uses the nail hit\n");
+    static const char *const bp[AL_BEDS] = { "/cd/BED_HALL.PCM", "/cd/BED_CORR.PCM", "/cd/BED_SMALL.PCM" };   /* index = al_bed_rooms bed */
+    for (unsigned i = 0; i < AL_BEDS; ++i) al_bed_load(i, bp[i], FS_BED);
+    printf("AL: sound RAM free %lu KB after the clips\n", (unsigned long)(snd_mem_available() / 1024));
+    quit = 0;
+    th = thd_create(0, audio_main, NULL);
+}
+
+void al_audio_stop(void) {
+    if (!th) return;
+    quit = 1;
+    thd_join(th, NULL);
+    th = NULL;
+}
