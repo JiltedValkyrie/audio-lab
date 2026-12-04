@@ -24,6 +24,7 @@
 #include "aica_reg.h"
 #include "al_shadow.h"
 #include "al_bed.h"
+#include "al_gain.h"
 #include "al_rooms.h"
 
 #define READY_MS    60u
@@ -70,10 +71,11 @@ static int ready(int c, uint32_t base) {
 
 static int voice_setup(unsigned i, uint32_t at, unsigned cnt, uint16_t freq);
 
-/* Loads the raw PCM16 mono file path into sound RAM as bed i's loop at freq Hz and keys it on,
- * silent. Returns 0, or -1 when i is taken or out of range, or the file is missing, unreadable,
- * too long or finds no sound RAM or voice (that bed stays silent). Before the audio thread. */
-int al_bed_load(unsigned i, const char *path, uint16_t freq) {
+/* Loads the raw PCM16 mono file path into sound RAM as bed i's loop at freq Hz, scaled by gain
+ * (al_pcm_gain), and keys it on, silent. Returns 0, or -1 when i is taken or out of range, or the
+ * file is missing, unreadable, too long or finds no sound RAM or voice (that bed stays silent).
+ * Before the audio thread. */
+int al_bed_load(unsigned i, const char *path, uint16_t freq, unsigned gain) {
     bed_init();
     if (i >= AL_BEDS || bed[i].ch >= 0) {
         return -1;
@@ -96,6 +98,8 @@ int al_bed_load(unsigned i, const char *path, uint16_t freq) {
         return -1;
     }
     fs_close(f);
+    unsigned cnt = (unsigned)(total / 2);
+    al_pcm_gain(buf, cnt, gain);
     uint32_t at = snd_mem_malloc(alloc);
     if (at) {
         spu_memload(at, buf, alloc);
@@ -105,7 +109,6 @@ int al_bed_load(unsigned i, const char *path, uint16_t freq) {
         printf("AL: no sound RAM for %s\n", path);
         return -1;
     }
-    unsigned cnt = (unsigned)(total / 2);
     if (voice_setup(i, at, cnt, freq) < 0) {
         snd_mem_free(at);
         return -1;

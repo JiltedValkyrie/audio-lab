@@ -34,18 +34,21 @@
 #define BED_RAIN_OUT  6u
 #define WIND_OUT_LAG_MS 2500u       /* the outside voice keys on half a loop late: out of step */
 #define RAIN_OUT_LAG_MS 1250u
-#define STEP_TL       40u           /* steps under the shots */
+#define STEP_TL       3u            /* steps under the shots */
+#define STEP_GAIN     AL_GAIN_X2    /* the step clips are quiet files */
 #define SOFT_TL       6u            /* soft floor with the hard clips: this much further down */
 #define SOFT_FLV      0x1DFCu       /* 2 kHz cutoff code (tools/knockgen.py flv(2000)) */
 #define HIT_TL        8u
 #define PING_TL       13u           /* the ping at the nail hit's peak */
 #define FS_THUNDER    11025u        /* thunder is a low roll: 5 s fits the one-shot sample limit */
-#define THUNDER_TL    33u           /* level under the shot */
+#define THUNDER_TL    17u           /* loudest roll at the shot's level */
 #define THUNDER_Q     2u            /* thunders on their way at once */
 #define SOUND_MPS     343.0f        /* speed of sound, m/s */
 #define CLANG_FREQ    16538u        /* 3/4 of 22050 Hz: the nail clips a fourth lower */
 #define BLAST_TL      40u           /* under the shot */
-#define SPLASH_TL     48u           /* splash layer under the step */
+#define SPLASH_TL     11u           /* splash layer under the step */
+#define SPLASH_GAIN   AL_GAIN_X2
+#define OUT_GAIN      AL_GAIN_X4    /* wind and rain are quiet files */
 #define PRIO_STEP     1u
 #define PRIO_HIT      2u
 #define PRIO_SHOT     3u
@@ -319,11 +322,11 @@ void al_audio_start(void) {
         "/cd/STEP_S1.PCM", "/cd/STEP_S2.PCM", "/cd/STEP_S3.PCM"
     };
     for (int i = 0; i < (int)STEP_N; ++i) {
-        al_clip_load(&step_h[i], hp[i], FS_CLIP);
+        al_clip_load(&step_h[i], hp[i], FS_CLIP, STEP_GAIN);
     }
     soft_own = 1;
     for (int i = 0; i < (int)STEP_N; ++i) {
-        if (al_clip_load(&step_s[i], sp[i], FS_CLIP) < 0) {
+        if (al_clip_load(&step_s[i], sp[i], FS_CLIP, STEP_GAIN) < 0) {
             soft_own = 0;
         }
     }
@@ -339,38 +342,39 @@ void al_audio_start(void) {
         printf("AL: no soft step clips, soft floors reuse the hard set "
                "(TL +%u, 2 kHz cutoff)\n", SOFT_TL);
     }
-    if (al_clip_load(&shot, "/cd/SHOT.PCM", FS_CLIP) < 0) {
+    if (al_clip_load(&shot, "/cd/SHOT.PCM", FS_CLIP, AL_GAIN_ONE) < 0) {
         printf("AL: SHOT.PCM missing, shots silent\n");
     }
-    if (al_clip_load(&hit, "/cd/HIT.PCM", FS_CLIP) < 0) {
+    if (al_clip_load(&hit, "/cd/HIT.PCM", FS_CLIP, AL_GAIN_ONE) < 0) {
         printf("AL: HIT.PCM missing, impacts silent\n");
     }
-    if (al_clip_load(&ping, "/cd/PING.PCM", FS_CLIP) < 0) {
+    if (al_clip_load(&ping, "/cd/PING.PCM", FS_CLIP, AL_GAIN_ONE) < 0) {
         printf("AL: PING.PCM missing, ricochet landing uses the nail hit\n");
     }
     hit_low = hit;
     hit_low.freq = CLANG_FREQ;
     ping_low = ping;
     ping_low.freq = CLANG_FREQ;
-    if (al_clip_load(&blast, "/cd/BLAST.PCM", FS_CLIP) < 0) {
+    if (al_clip_load(&blast, "/cd/BLAST.PCM", FS_CLIP, AL_GAIN_ONE) < 0) {
         printf("AL: BLAST.PCM missing, blasts silent\n");
     }
-    if (al_clip_load(&thunder, "/cd/THUNDER.PCM", FS_THUNDER) < 0) {
+    if (al_clip_load(&thunder, "/cd/THUNDER.PCM", FS_THUNDER, AL_GAIN_ONE) < 0) {
         printf("AL: THUNDER.PCM missing, no thunder\n");
     }
-    if (al_clip_load(&splash, "/cd/SPLASH.PCM", FS_CLIP) < 0) {
+    if (al_clip_load(&splash, "/cd/SPLASH.PCM", FS_CLIP, SPLASH_GAIN) < 0) {
         printf("AL: SPLASH.PCM missing, water steps are plain steps\n");
     }
     static const char *const bp[BED_ROOM_N] = {             /* index = al_bed_rooms bed */
         "/cd/BED_HALL.PCM", "/cd/BED_CORR.PCM", "/cd/BED_SMALL.PCM"
     };
     for (unsigned i = 0; i < BED_ROOM_N; ++i) {
-        al_bed_load(i, bp[i], FS_BED);
+        al_bed_load(i, bp[i], FS_BED, AL_GAIN_ONE);
     }
-    if (al_bed_load(BED_WIND_IN, "/cd/BED_WIND.PCM", FS_BED) == 0) {  /* index = al_out_src */
+    /* index = al_out_src */
+    if (al_bed_load(BED_WIND_IN, "/cd/BED_WIND.PCM", FS_BED, OUT_GAIN) == 0) {
         al_bed_share(BED_WIND_OUT, BED_WIND_IN, FS_BED, WIND_OUT_LAG_MS);
     }
-    if (al_bed_load(BED_RAIN_IN, "/cd/BED_RAIN.PCM", FS_RAIN) == 0) {
+    if (al_bed_load(BED_RAIN_IN, "/cd/BED_RAIN.PCM", FS_RAIN, OUT_GAIN) == 0) {
         al_bed_share(BED_RAIN_OUT, BED_RAIN_IN, FS_RAIN, RAIN_OUT_LAG_MS);
     }
     printf("AL: sound RAM largest free block %lu KiB after the clips\n",

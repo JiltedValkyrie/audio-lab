@@ -23,9 +23,9 @@ A sound takes two voices. Voice A plays direct (DISDL / DIPAN from the azimuth t
 | A listener move writes only the words that changed (al_shadow) | FACT | place, al_shadow.c |
 | Stop: the clip's length plus 30 ms grace after the key on | FACT | STOP_GRACE_MS |
 | `al_pool_all_off`: TL ramp in 6 steps 5 ms apart (30 ms), then one key-off write for every 6 voices | FACT | al_pool_all_off |
-| Clips: raw PCM16 mono, at most 65,534 samples, 2 ms raised-cosine edges (the Knock's Q15 table), base wave otherwise as is; a 64 B zero margin after the last sample, allocation rounded to 32 B | FACT | al_clip_load |
+| Clips: raw PCM16 mono, at most 65,534 samples, scaled by the caller's load gain (al_gain.h; `AL_GAIN_ONE` = as the file), 2 ms raised-cosine edges (the Knock's Q15 table), base wave otherwise as is; a 64 B zero margin after the last sample, allocation rounded to 32 B | FACT | al_clip_load |
 | Cost: SH-4 static RAM 512 B (12 sounds x 32 B, channels, listener copy); code about 3.3 KB; AICA voices 24 of 64; AICA RAM the clips only; DSP 0; VRAM 0 | MEASURED | sh-elf-size |
-| The style pass of al_pool.c and al_pool.h (header, docs, braces, one statement and one field a line, comments' numbers moved here) changes no byte of any src object | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
+| The style pass of al_pool.c and al_pool.h (header, docs, braces, one statement and one field a line, comments' numbers moved here) changed no byte of any src object; the load gain after it (2026-12-04) adds al_pool.o +76 B text | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
 
 KOS path: `snd_sfx_chn_alloc`, `snd_mem_malloc`, `spu_memload`, `snd_sh4_to_aica` (AICA_CMD_CHAN, AICA_CH_START_DELAY), `fs_open` / `fs_read`, `thd_sleep`; register words through al_shadow.c; key on and off through aica_reg.c. Maths: SH4ZAM (`shz_sqrtf`, `shz_mag_sqr3f`, `shz_log2f`). The host check is tools/al_pool_check.c.
 

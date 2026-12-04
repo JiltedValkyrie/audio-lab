@@ -352,11 +352,25 @@ int main(void) {
     printf("  slot %d: in the pool at 59 ms %u, at 62 ms %u (dropped after 60 ms)\n", e, p59, p62);
     CHECK(p59 == 1 && p62 == 0, "drop timing");
     al_clip_t miss;
-    int r = al_clip_load(&miss, "/cd/NOFILE.PCM", 22050);
+    int r = al_clip_load(&miss, "/cd/NOFILE.PCM", 22050, AL_GAIN_ONE);
     int q = al_pool_play(&miss, 3, 0, 2, 0, 0, 0, clk);
     printf("  missing file: load %d, base 0x%lX, play %d (want -1, 0, -1)\n",
            r, (unsigned long)miss.base, q);
     CHECK(r == -1 && miss.base == 0 && q == -1, "missing clip");
+    int16_t g1[2] = { 1234, -1234 };
+    int16_t g2[2] = { 1234, -1234 };
+    int16_t g4[4] = { 8000, 20000, -20000, -9000 };
+    int16_t g5[4] = { 8000, 20000, -20000, -9000 };
+    al_pcm_gain(g1, 2, AL_GAIN_ONE);
+    al_pcm_gain(g2, 2, AL_GAIN_X2);
+    al_pcm_gain(g4, 4, AL_GAIN_X4);
+    al_pcm_gain(g5, 4, AL_GAIN_X2);
+    printf("  load gain: x1 %d %d, x2 %d %d, x4 8000 -> %d, x2 20000 -> %d, -20000 -> %d, "
+           "x4 -9000 -> %d\n", g1[0], g1[1], g2[0], g2[1], g4[0], g5[1], g5[2], g4[3]);
+    CHECK(g1[0] == 1234 && g1[1] == -1234, "gain x1 identity");
+    CHECK(g2[0] == 2468 && g2[1] == -2468, "gain x2 exact");
+    CHECK(g4[0] == 32000, "gain x4 in range");
+    CHECK(g5[1] == 32767 && g5[2] == -32768 && g4[3] == -32768, "gain held at full scale");
 
     printf("%s\n", fails ? "FAIL" : "PASS");
     return fails ? 1 : 0;

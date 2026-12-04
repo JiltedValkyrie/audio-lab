@@ -77,9 +77,10 @@ int al_pool_init(void) {
     return 0;
 }
 
-/* Reads path, fades its edges with the fixed-point table al_fade, and copies it with a zero
- * margin into sound RAM. Returns 0 with *c filled, or -1 with *c zeroed. */
-int al_clip_load(al_clip_t *c, const char *path, uint16_t freq) {
+/* Reads path, scales it by gain (al_pcm_gain), fades its edges with the fixed-point table al_fade,
+ * and copies it with a zero margin into sound RAM. Returns 0 with *c filled, or -1 with *c
+ * zeroed. */
+int al_clip_load(al_clip_t *c, const char *path, uint16_t freq, unsigned gain) {
     memset(c, 0, sizeof(*c));
     file_t f = fs_open(path, O_RDONLY);
     if (f < 0) {
@@ -99,6 +100,7 @@ int al_clip_load(al_clip_t *c, const char *path, uint16_t freq) {
     }
     fs_close(f);
     unsigned cnt = (unsigned)(total / 2);
+    al_pcm_gain(buf, cnt, gain);
     for (unsigned k = 0; k < AL_FADE_N && k < cnt; ++k) {     /* base wave otherwise as is */
         buf[k] = (int16_t)(((int32_t)buf[k] * al_fade[k]) >> 15);
         buf[cnt - 1 - k] = (int16_t)(((int32_t)buf[cnt - 1 - k] * al_fade[k]) >> 15);

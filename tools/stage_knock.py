@@ -22,6 +22,7 @@ GAME_CLIPS = BED_CLIPS + ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.
 CLIP_RATE = {"THUNDER.PCM": 11025}   # one-shots not at RATE: a 5 s thunder roll only fits the sample limit at 11025 Hz
 SMP_MARGIN = 64                 # src/core/al_pool.c: zero bytes after a one-shot's last sample (beds have none)
 MAX_SAMPLES = 65534           # knock.c limit per file
+LOAD_GAIN = {"STEP_C1.PCM": 2, "STEP_C2.PCM": 2, "STEP_C3.PCM": 2, "STEP_S1.PCM": 2, "STEP_S2.PCM": 2, "STEP_S3.PCM": 2, "SPLASH.PCM": 2, "BED_WIND.PCM": 4, "BED_RAIN.PCM": 4}   # src/demo/walk/walk_audio.c STEP_GAIN, SPLASH_GAIN, OUT_GAIN: the engine scales these at load
 PICKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knock_picks.cfg")
 
 def picks():
@@ -131,6 +132,12 @@ def synth(fn, *args):
     assert rate == RATE
     return pcm.tobytes()
 
+def gain_over(data, gain):
+    """Samples of PCM16 data that pass the int16 range once scaled by gain (al_pcm_gain holds them at full scale)."""
+    a = np.frombuffer(data, "<i2").astype(np.int32) * gain
+    return int(((a > 32767) | (a < -32768)).sum())
+
+
 def main(argv):
     if len(argv) not in (2, 3) or (len(argv) == 3 and argv[2] != "--replace"):
         sys.exit(__doc__)
@@ -154,6 +161,9 @@ def main(argv):
         n = len(data) // 2
         ok = 0 < n <= MAX_SAMPLES
         bad += not ok
+        over = gain_over(data, LOAD_GAIN.get(name, 1))
+        if over:
+            print("%s: %d samples pass int16 after the engine's load gain x%d: FAIL" % (name, over, LOAD_GAIN[name])); bad += 1
         if os.path.exists(path) and open(path, "rb").read() != data and not replace:
             print("%s: exists with different content, left alone (pass --replace to overwrite); would be LIBRARY %s" % (name, note)); bad += 1; continue
         open(path, "wb").write(data)

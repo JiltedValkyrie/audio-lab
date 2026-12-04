@@ -35,7 +35,7 @@ At load (walk_audio.c): `al_bed_load` the source's clip into its inside bed, the
 `tools/game_rooms.py` writes them into `al_rooms_data.c` from the level's openings (`OUTDOOR`, `OUT_FLV_HZ` in the tool):
 
 - `al_out_room`: the yard's room index (R03), −1 = no outdoor room.
-- `al_out_src[2]`: per source the inside bed, the outside bed and the TL. Wind 3 / 4 at TL 76, rain 5 / 6 at TL 84 (ESTIMATE: set soft, to be set by ear).
+- `al_out_src[2]`: per source the inside bed, the outside bed and the TL. Wind 3 / 4 at TL 16, rain 5 / 6 at TL 8, both clips loaded x4 (walk_audio.c `OUT_GAIN`, TD-32; ESTIMATE: set by ear on the b9 boot).
 - `al_out_edge[n]`: per opening the shortest path to the yard (Dijkstra over opening centres), the openings passed after it, and whether it reaches the yard at all. `al_out_edge_count` must equal the level's `lv_edge_count`; when it does not, `walk_out_eval` changes nothing.
 - `al_out_flv[5]`: the cutoff rows as AICA FLV codes 0x1F95, 0x1F26, 0x1EBD, 0x1E33, 0x1D8A.
 
@@ -53,8 +53,8 @@ Paths in the current level (export v5c):
 
 | Claim | Status | Evidence |
 |---|---|---|
-| Wind TL in the corridor 3 m from the yard opening: 84 (law 84) | MEASURED | host check al_bed_check, 2026-12-04 |
-| Wind TL 5 m into R01 from its doorway: 120 (law 121); R02: 120 | MEASURED | host check, 2026-12-04 |
+| Wind TL in the corridor 3 m from the yard opening: 24 (law 24), source TL 16 | MEASURED | host check al_bed_check, 2026-12-04 |
+| Wind TL 5 m into R01 from its doorway: 60 (law 61); R02: 60. Each source's outdoor TLs moved by its own source TL change alone (wind -60, rain -76): the law and the power sum unchanged | MEASURED | host check, 2026-12-04 |
 | In the hall the wind is about 15 dB under the hall bed | ESTIMATE | TL difference of the host check figures at 0.375 dB a unit |
 | Inside + outside power across the yard opening within 0.5 dB of 1: worst -0.26 dB with the check's maths on SH4ZAM (shz_powf, shz_log10f; -0.36 dB with the C library before, 2026-12-04); every other line of the check's output unchanged by that switch. The 0.5 dB limit stays and the check keeps SH4ZAM as its oracle; known bias of SH4ZAM's host software path: shz_powf reads about 2.9 % low, about 0.13 dB of bias in the power sum, resolution about 0.15 dB; shz_log2f is offset +0.057 at 1.0 | MEASURED | host check sweep, 0.1 m steps, 2026-12-04 |
 | Largest TL step a 0.1 m move, within 15 dB of the source: at most 6 (2.25 dB), before the slew | MEASURED | host check sweep |
@@ -99,7 +99,7 @@ The storm's thunder follows the same law. The game posts a one-shot `WALK_SND_TH
 | Elsewhere, the opening louder | `THUNDER_TL` plus the outside wind bed's extra TL (3 dB a doubling past 1.5 m, 1 dB a further opening) | the outside wind bed's cutoff row | toward the nearest point of that opening |
 | No way out (both silent) | not played | | |
 
-It is played 1 m from the listener, so the voice pool adds no distance loss: the strike's distance gives the delay only (thunder is always far). `THUNDER_TL` 33 puts its loudest 0.3 s RMS (-10.5 dBFS in the clip) 6 dB under the shot's (-16.7 dBFS), the blast's rule.
+It is played 1 m from the listener, so the voice pool adds no distance loss: the strike's distance gives the delay only (thunder is always far). `THUNDER_TL` 17 puts its loudest 0.3 s RMS (-10.5 dBFS in the clip) at the shot's (-16.9 against -16.7 dBFS) in the yard (TD-36).
 
 | Item | Value | Status |
 |---|---|---|
@@ -108,7 +108,7 @@ It is played 1 m from the listener, so the voice pool adds no distance loss: the
 | Source | first roll of "Distant Thunders", PlayOnLoop.com, CC BY 4.0, cut 1.5 s to 6.4 s, raised-cosine fades 300 / 400 ms | FACT |
 | Sound RAM after load, all staged clips (thunder included) | used 974,272 B (951.4 KiB, the two 64 KiB DSP rings in it); free 926,272 B (904.6 KiB) in two blocks, 914,368 B and 11,904 B; floor 900 KiB (921,600 B) for the storm | MEASURED (host model of KOS snd_mem best fit over the walk demo's load order and the staged files; tools: none committed) |
 | Without the thunder | free 1,034,400 B (1,010.2 KiB) | MEASURED (same model) |
-| The load print `AL: sound RAM largest free block` | `snd_mem_available` returns the largest free block, not the sum: 892 KiB expected (914,368 B; the print divides by 1024) | FACT (KOS snd_mem.c); console line from the next boot |
+| The load print `AL: sound RAM largest free block` | `snd_mem_available` returns the largest free block, not the sum: 892 KiB expected (914,368 B; the print divides by 1024) | FACT (KOS snd_mem.c); the boot's load print gives the figure |
 | SH-4 | text +984 B (walk_audio +932, walk_bed +52), static RAM +160 B (last listener and its exposure, queue, clip) | MEASURED (sh-elf-size) |
 | Voices, DSP, VRAM | 0 new (the pool), 0, 0 | FACT |
 

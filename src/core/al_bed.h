@@ -22,9 +22,9 @@
 #define AL_BED_OPEN     0x1F95u     /* flv(11000) */
 #define AL_BED_CENTRE   0xFFu       /* al_bed_place: centre, full direct level, no bus */
 
-/* Loads path as bed i's loop at freq Hz, keyed and silent. Returns 0, or -1 (that bed stays
- * silent). */
-int al_bed_load(unsigned i, const char *path, uint16_t freq);
+/* Loads path as bed i's loop at freq Hz, scaled by gain (al_gain.h, AL_GAIN_ONE = as the file),
+ * keyed and silent. Returns 0, or -1 (that bed stays silent). */
+int al_bed_load(unsigned i, const char *path, uint16_t freq, unsigned gain);
 
 /* Bed i as a second voice on bed src's clip at freq Hz, keyed delay_ms after the first
  * al_bed_tick, so the two loops run out of step. Returns 0, or -1. */

@@ -82,22 +82,22 @@ const al_pan_t al_pan[AL_PAN_N] = {
 };
 
 const al_bed_room_t al_bed_rooms[AL_ROOMS] = {
-    { 1, 84, 0x1F95 },   /* C07 open */
-    { 1, 84, 0x1F95 },   /* C08 open */
-    { 1, 84, 0x1F95 },   /* C09 open */
-    { 1, 84, 0x1F95 },   /* C10 open */
-    { 1, 84, 0x1F95 },   /* J06 open */
-    { 0, 80, 0x1F95 },   /* R01 open */
-    { 2, 88, 0x1F95 },   /* R02 open */
+    { 1, 60, 0x1F95 },   /* C07 open */
+    { 1, 60, 0x1F95 },   /* C08 open */
+    { 1, 60, 0x1F95 },   /* C09 open */
+    { 1, 60, 0x1F95 },   /* C10 open */
+    { 1, 60, 0x1F95 },   /* J06 open */
+    { 0, 56, 0x1F95 },   /* R01 open */
+    { 2, 64, 0x1F95 },   /* R02 open */
     { 255, 255, 0x1F95 },   /* R03 open */
-    { 2, 88, 0x1EBD },   /* R04 4000 Hz */
-    { 2, 88, 0x1EBD },   /* R05 4000 Hz */
+    { 2, 64, 0x1EBD },   /* R04 4000 Hz */
+    { 2, 64, 0x1EBD },   /* R05 4000 Hz */
 };
 
 const int al_out_room = 7;   /* R03 */
 const al_out_src_t al_out_src[AL_OUT_SRC] = {
-    { 3, 4, 76 },   /* wind */
-    { 5, 6, 84 },   /* rain */
+    { 3, 4, 16 },   /* wind */
+    { 5, 6, 8 },   /* rain */
 };
 const int al_out_edge_count = 9;
 const al_out_edge_t al_out_edge[9] = {

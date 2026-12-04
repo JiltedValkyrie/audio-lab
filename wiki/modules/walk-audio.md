@@ -16,7 +16,7 @@ The thread drains the mailbox ([audio wake](audio-wake.md), posted by game_app.c
 | Event | Sound | Status |
 |---|---|---|
 | STEP | one of three step clips in turn. Soft floors (wood, carpet) use STEP_S1..3 when all three are on the disc, else the hard set at TL +6 (a further -2.25 dB) and a 2 kHz cutoff (FLV 0x1DFC, tools/knockgen.py flv(2000)); the library has no soft clip, a DEPARTURE in the tracker | FACT (code) |
-| STEP on water (LV_TAG_WATER) | the hard step plus SPLASH.PCM at TL 48, 3 dB under the step (TD-35) | FACT (code) |
+| STEP on water (LV_TAG_WATER) | the hard step plus SPLASH.PCM loaded x2 at TL 11, under the step (TD-35) | FACT (code) |
 | FIRE | SHOT.PCM at TL 0 | FACT (code) |
 | IMPACT | HIT.PCM at TL 8; id 1 (the ricochet landing) PING.PCM at TL 13, or the hit when PING.PCM is missing. On metal both play at 16,538 Hz (3/4 of 22,050 Hz, a fourth lower: a heavier body, TD-35), same sound RAM | FACT (code) |
 | ONESHOT WALK_SND_BLAST | BLAST.PCM at TL 40 (TD-34) | FACT (code) |
@@ -29,11 +29,14 @@ Priorities in the voice pool: step 1, hit 2, shot (and blast, thunder) 3. Every 
 
 | Constant | Value | Reason | Status |
 |---|---|---|---|
-| `STEP_TL` | 40, -15 dB at 0.375 dB a unit | steps under the shots | ESTIMATE (design) |
+| `STEP_TL`, `STEP_GAIN` | 3 on clips loaded x2: +4.9 dB over the file (TL 0.375 dB a unit) | steps under the shots, about 14 dB at the ear | TD-39 |
 | `PING_TL` | 13 | PING peaks 1.8 dB over HIT in the file: +5 TL (1.9 dB) over HIT puts it at the nail hit's peak | ESTIMATE; the TL figure is DISPUTED |
 | `HIT_TL` | 8 | | ESTIMATE |
 | `BLAST_TL` | 40, -15 dB | 6 dB under the shot by RMS of the first 0.3 s | TD-34 |
-| `THUNDER_TL` | 33 | under the shot | TD-36 |
+| `THUNDER_TL` | 17 | loudest roll at the shot's level in the yard | TD-36 |
+| `OUT_GAIN` | x4 on BED_WIND and BED_RAIN | quiet files; their TL is in game_rooms.py OUTDOOR | TD-32 |
+
+A clip's gain is applied once at load, in the staging buffer ([al_gain.h](../../src/core/al_gain.h), 8.8 fixed point, held at full scale); the disc file stays as it is and sound RAM holds the same bytes. Load cost: one integer multiply and clamp a sample, over the gained clips only (steps, splash, wind, rain); time ESTIMATE, not measured. tools/stage_knock.py `LOAD_GAIN` fails the stage when a gained clip would pass int16. TL only cuts, so a clip that must play above its file's level takes a gain.
 
 ## Reverb and beds
 
@@ -59,7 +62,7 @@ Each pass: drain the mailbox, take a fresh listener (beds, outdoor beds, reverb)
 | Sound RAM | ring 65,536 B (64 KiB); room beds 3 × 110,272 B = 330,816 B (323.1 KiB, 32 B rounding); clips as printed at load | FACT |
 | DSP | 44 of 128 steps | FACT |
 | VRAM | 0 | FACT |
-| The style pass of walk_audio.c (header, docs, braces, one statement and one declaration a line, named constants, numbers moved here) changes no byte of any src object | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
+| The style pass of walk_audio.c (header, docs, braces, one statement and one declaration a line, named constants, numbers moved here) changed no byte of any src object; the levels and load gain after it (2026-12-04) add walk_audio.o +40 B text | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
 
 KOS path: `snd_init`, `snd_mem_free`, `snd_mem_available`, `thd_create` / `thd_join`, `timer_ms_gettime64`; clips through `al_clip_load` (al_pool.c), beds through al_bed.c, DSP through al_dsp.c.
 

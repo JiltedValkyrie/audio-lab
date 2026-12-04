@@ -15,6 +15,7 @@
 
 #include <stdint.h>
 #include "al_mbox.h"
+#include "al_gain.h"
 
 #define AL_POOL_SOUNDS 12
 
@@ -37,8 +38,9 @@ typedef struct {
 int al_pool_init(void);
 
 /* Loads the raw PCM16 mono file path into sound RAM as clip *c at freq Hz, with 2 ms
- * raised-cosine edges. Returns 0, or -1 when missing, unreadable, too long or out of sound RAM. */
-int al_clip_load(al_clip_t *c, const char *path, uint16_t freq);
+ * raised-cosine edges, scaled by gain (al_gain.h, AL_GAIN_ONE = as the file). Returns 0, or -1
+ * when missing, unreadable, too long or out of sound RAM. */
+int al_clip_load(al_clip_t *c, const char *path, uint16_t freq, unsigned gain);
 
 /* Starts clip c at world position x, y, z (m) with priority prio; tl: level trim in TL units
  * (0 full); flv: filter word (0 filter off); now: audio-thread ms. Returns the slot, or -1. */
