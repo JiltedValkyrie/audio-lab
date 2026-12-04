@@ -21,8 +21,8 @@
 #define GMI_TEX_H       64
 #define GMI_LAYER_RISE  0.002f      /* metres the layer lies over the patch: depth test passes */
 #define GMI_SPLIT_DEPTH 2           /* most halvings of one slab triangle */
-#define GMI_MAX_VERTS   448
-#define GMI_MAX_STRIPS  128
+#define GMI_MAX_VERTS   1920
+#define GMI_MAX_STRIPS  640
 
 /* The layer of one frame: strips in zig-zag order (x, y screen pixels, z = 1/depth, u, v in the
  * target 0..1, argb = alpha and grey tint). */
@@ -39,7 +39,8 @@ typedef struct {
  * upside down, which is the target's row order. No return. */
 void gmi_mirror_state(const gm_state_t *s, gm_state_t *m);
 
-/* Builds the layer of every puddle in front of the eye of state s into L. Returns the strips
- * (0: no puddle in view, no reflection pass needed this frame). */
-int gmi_layer_build(gmi_layer_t *L, const gm_state_t *s);
+/* Builds the layer of every puddle in front of the eye of state s into L, the ripple strips
+ * moved along the flow to time now_ms (ms, any origin). Returns the strips (0: no puddle in
+ * view, no reflection pass needed this frame). */
+int gmi_layer_build(gmi_layer_t *L, const gm_state_t *s, uint32_t now_ms);
 #endif

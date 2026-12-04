@@ -10,7 +10,8 @@
  * Use: gb_init once. Each frame: gb_step after gg_step; gb_shot on a shot, then gb_blow on a hit;
  * post a blast sound for each bit of blew at gb_centre; gb_push after gm_update; gb_light after
  * gg_light; draw gb_draw_body in the opaque list, gb_draw_scorch under a multiply header and
- * gb_draw_fire under an additive header in the translucent list.
+ * gb_draw_fire under an additive header in the translucent list; in the puddles' reflection
+ * scene, gb_draw_mirror under a blended translucent header.
  */
 #ifndef GAME_BARREL_H
 #define GAME_BARREL_H
@@ -33,6 +34,8 @@
 #define GB_SCORCH_KEEP   0.70f      /* share of the floor's colour kept at the scorch's middle */
 #define GB_SCORCH_R_M    0.80f      /* scorch outer radius before its jitter */
 #define GB_SCORCH_LIFT_M 0.005f     /* scorch over the floor */
+#define GB_MIRROR_TONE   0.60f      /* a body seen in the water: colours x this ... */
+#define GB_MIRROR_ALPHA  0.50f      /* ... over the mirrored scene at this alpha */
 
 typedef struct {
     float x[GB_COUNT];              /* plan position, metres (the const table) */
@@ -40,6 +43,7 @@ typedef struct {
     float z[GB_COUNT];              /* its room's floor */
     int room[GB_COUNT];             /* lv_room index, -1 outside */
     uint8_t blown[GB_COUNT];        /* 1 once blown: body gone, no collision */
+    uint8_t wet[GB_COUNT];          /* 1 standing in a puddle: mirrored, no scorch */
     float fuse[GB_COUNT];           /* s left on a chain fuse; < 0 none */
     float age[GB_COUNT];            /* s since its blast */
     float lamp;                     /* the blast light now, 0 off */
@@ -85,8 +89,13 @@ int gb_tr_due(const gb_state_t *b);
  * barrels in rooms the player cannot see (gm_state_t visible) or out of view send nothing.
  * body: the bodies not blown, flat grey sides and lid, opaque. scorch: under each blown barrel,
  * multiply colours (white keeps the floor). fire: the GB_FIRES youngest fires, additive colours
- * with alpha 255. */
+ * with alpha 255. Barrels standing in a puddle get no scorch. */
 int gb_draw_body(const gb_state_t *b, const gm_state_t *s, gb_put_fn put);
 int gb_draw_scorch(const gb_state_t *b, const gm_state_t *s, gb_put_fn put);
 int gb_draw_fire(const gb_state_t *b, const gm_state_t *s, gb_put_fn put);
+
+/* The bodies not blown that stand in a puddle, as seen from the mirrored state m
+ * (gmi_mirror_state), colours x GB_MIRROR_TONE, alpha GB_MIRROR_ALPHA, through put; screen
+ * pixels (640 x 480), the caller scales them to its target. Returns the vertices sent. */
+int gb_draw_mirror(const gb_state_t *b, const gm_state_t *m, gb_put_fn put);
 #endif

@@ -308,7 +308,7 @@ int main(void) {
 #endif
         const gv_sky_t sky = { sky_room, sky_room >= 0 ? gs_sky(&storm) : 0.0f };
         gfl_tick(&flick, now_ms);           /* flicker lamp: colours move when its level changes */
-        const int mirror = gmi_layer_build(&layer, &s) > 0;
+        const int mirror = gmi_layer_build(&layer, &s, now_ms) > 0;
         if (mirror && !GMI_LAG) {
             gr_mirror(&frame, &s, &sky);    /* own scene; this frame's build reuses the buffer */
         }

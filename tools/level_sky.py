@@ -15,7 +15,7 @@ Writes build output, never committed:
   sky_puddles.txt  text, the yard's puddles for the planar reflection:
                      wet S K R G B            the wet floor inside an outline: floor colour x S, then K of the way to R G B
                      layer G T A M D P        the reflection layer: gain G on the Fresnel share, grey tint T (0..255), largest alpha A, the picture
-                                              stretched M times down the puddle, ripple strips D metres deep, every other one P texels aside
+                                              stretched M times down the puddle, ripple strips D metres wide along the flow, every other one P texels aside
                      rim I S                  the soft rim: full wet inside I of the way from the centre to a corner; at the corner S of the way back
                                               to the dry floor's colour
                      puddle NAME N CX CY D x y ...   one puddle: N outer corners on the floor z = 0, anticlockwise seen from above, its centre,
@@ -45,16 +45,23 @@ NEAR_EL = (16, 24, 38, 20, 46, 28, 34, 18, 42, 26)                 # elevation o
 FAR_W = (18.0, 24.0, 30.0, 38.0)
 FAR_H = (18.0, 24.0, 30.0, 21.0, 34.0, 27.0, 16.0, 37.0)
 BULK_Z0, BULK_Z1 = 4.0, 8.0
-# The yard's puddles on the floor z = 0, both with open yard behind them, so the skyline lands in them. Irregular shapes: name, centre x y, mean radius (m), stretch along x, corners, depth (scale on the wet floor's darkness),
+# The yard's puddles on the floor z = 0, with open yard behind them, so the skyline lands in them. Irregular shapes: name, centre x y, mean radius (m), stretch along x, corners, depth (scale on the wet floor's darkness),
 # seed. A shape is a ring of corners at uneven distances round its centre, so every straight line from the centre leaves it once: a fan of triangles
 # from the centre fills it.
-PUDDLE_SHAPES = (("entry", 15.50, 0.15, 0.80, 1.25, 14, 1.00, 71),
-                 ("east", 19.30, 6.60, 0.50, 1.10, 12, 0.88, 72))
+PUDDLE_SHAPES = (("entry", 15.50, 0.15, 0.80, 1.25, 14, 1.00, 71),)
+# The flood over the yard's north-east: a fixed outline (x y, anticlockwise from above) against the north wall (y 9.98), the west wall (x 13.02) and
+# the east wall (x 20.98), its waterline broken in and out; star-shaped about FLOOD_CENTRE. Its soft rim: each corner moved FLOOD_RIM_M toward the
+# centre (at most 0.8 of the way) is full wet.
+FLOOD_OUTLINE = ((13.02, 9.98), (13.02, 8.05), (13.60, 7.65), (15.17, 7.76), (15.68, 7.02), (16.92, 6.10), (17.10, 4.70), (18.30, 4.70),
+                 (19.22, 3.55), (20.60, 2.98), (20.98, 2.30), (20.98, 9.98))
+FLOOD_CENTRE, FLOOD_DEPTH, FLOOD_RIM_M = (19.70, 9.20), 1.00, 0.40
 RIM_INNER, RIM_SHARE = 0.72, 0.50                                  # the soft rim: full wet inside this share of the radius; at the edge this share of the way back to the dry floor
 WET_SCALE, WET_TINT_SHARE, WET_TINT = 0.62, 0.45, (25, 32, 58)     # the wet floor: floor colour x scale, then this share of the way to the tint
 LAYER_GAIN, LAYER_TINT, LAYER_ALPHA_MAX = 8.0, 140, 0.60           # the reflection layer: gain on the Fresnel share, grey tint 0..255, largest alpha
 LAYER_SMEAR = 4.0                                                  # the mirrored picture is stretched this many times down the puddle
-RIPPLE_M, RIPPLE_TEXELS = 0.20, 1                                  # strips this deep across the view; every other strip looks up this many texels aside
+RIPPLE_M, RIPPLE_TEXELS = 0.40, 1                                  # strips this wide along the flow; every other strip looks up this many texels aside
+FLOW_HEADING_DEG = 30                                              # rain flow heading on the plan, degrees: 0 toward +y (north), positive toward +x (east)
+FLOW_SPEED_MPS = 0.25                                              # the ripple strips move along the heading this fast, metres a second
 
 def _hash(x, y, seed):
     h = (x * 374761393 + y * 668265263 + seed * 2246822519) & 0xFFFFFFFF
@@ -209,6 +216,12 @@ def puddle_rings():
             ox, oy = r * stretch * math.cos(a), r * math.sin(a)
             outer.append((cx + ox, cy + oy)); inner.append((cx + ox * RIM_INNER, cy + oy * RIM_INNER))
         out.append((name, (cx, cy), depth, outer, inner))
+    cx, cy = FLOOD_CENTRE
+    inner = []
+    for x, y in FLOOD_OUTLINE:
+        d = math.hypot(cx - x, cy - y); k = min(FLOOD_RIM_M, 0.8 * d) / d
+        inner.append((x + (cx - x) * k, y + (cy - y) * k))
+    out.append(("flood", FLOOD_CENTRE, FLOOD_DEPTH, list(FLOOD_OUTLINE), inner))
     return out
 
 def main(a):

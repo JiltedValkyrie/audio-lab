@@ -62,6 +62,7 @@ static pvr_poly_hdr_t hdr_torch[2];  /* carve MULTIPLY, boost BOOST; depth over 
 #endif
 #if GAME_BARREL
 static pvr_poly_hdr_t hdr_scorch;       /* multiply: DESTCOLOR, ZERO; no depth write */
+static pvr_poly_hdr_t hdr_wet_body;     /* bodies in the reflection: SRCALPHA, INVSRCALPHA */
 static const gb_state_t *barrel_b;
 static const gm_state_t *barrel_s;
 #endif
@@ -332,6 +333,11 @@ void gr_init(void) {
     cxt.blend.dst = PVR_BLEND_ZERO;
     cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
     pvr_poly_compile(&hdr_scorch, &cxt);
+    pvr_poly_cxt_col(&cxt, PVR_LIST_TR_POLY);     /* bodies in the reflection: blended */
+    cxt.gen.culling = PVR_CULLING_NONE;
+    cxt.gen.fog_type = PVR_FOG_DISABLE;
+    cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
+    pvr_poly_compile(&hdr_wet_body, &cxt);
 #endif
     have_tex = load_tiles();
     if (!have_tex) {
@@ -504,6 +510,17 @@ static void to_target(gv_vert_t *v, int n) {
     }
 }
 
+#if GAME_BARREL
+/* Sends vertex s scaled from the screen's pixels to the reflection target's; eol ends the
+ * strip. */
+static void put_target(const gv_vert_t *s, int eol) {
+    gv_vert_t t = *s;
+    t.x *= (float)GMI_TEX_W * (1.0f / 640.0f);
+    t.y *= (float)GMI_TEX_H * (1.0f / 480.0f);
+    put(&t, eol);
+}
+#endif
+
 /* Multiplies the colour of every textured strip of f by its tile's mean colour, so the
  * reflection's walls draw untextured at about the tone the screen shows. No return. */
 static void tone_strips(gv_frame_t *f) {
@@ -556,9 +573,21 @@ void gr_mirror(gv_frame_t *f, const gm_state_t *s, const gv_sky_t *sky) {
         sky_pass(f, GV_SKY_TEX, &hdr_sky);
     }
     pvr_list_finish();
+#if GAME_BARREL
+    int wet = 0;
+    if (barrel_b) {                                   /* bodies standing in the water */
+        pvr_list_begin(PVR_LIST_TR_POLY);
+        pvr_prim(&hdr_wet_body, sizeof(hdr_wet_body));
+        wet = gb_draw_mirror(barrel_b, &m, put_target);
+        pvr_list_finish();
+    }
+#endif
     sh4der_pl4nar_target_end();
     mirror_drawn = 1;
     mirror_stats.verts = f->nv + f->snv;
+#if GAME_BARREL
+    mirror_stats.verts += wet;
+#endif
     mirror_stats.ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
 }
 

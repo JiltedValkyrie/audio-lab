@@ -9,14 +9,18 @@
  * 4. Collision hold: walking into a barrel never brings the body circles closer than their radii
  *    sum, nor the player through a wall; a blown barrel holds nothing.
  * 5. Strips: unclipped counts (body sides and lid, scorch 26, fire 80), every vertex in front of
- *    the near plane; a sweep of yard and corridor views prints the most vertices sent.
+ *    the near plane; a yard and corridor sweep prints the most vertices, mirrored bodies too.
+ * 6. Water: the chain pair stands in the flood (wet), the corridor pair does not; a wet barrel
+ *    blown leaves no scorch and no translucent strip once its fire is out.
  *
- * Use: gcc -O2 -DAL_HOST -DGAME_BARREL=1 -Isrc/demo/walk plus the SH4ZAM includes and software
- *      sources, tools/barrel_check.c and game_barrel.c, game_move.c, level_data.c -lm
+ * Use: gcc -O2 -DAL_HOST -DGAME_BARREL=1 -Isrc/demo/walk plus the SH4ZAM and SH4DER-PVR
+ *      includes and SH4ZAM software sources, tools/barrel_check.c and game_barrel.c,
+ *      game_mirror.c, game_move.c, level_data.c -lm
  *      (tools/checks.py does this); exit 0 = PASS.
  */
 #include <stdio.h>
 #include "game_barrel.h"
+#include "game_mirror.h"
 #include "game_move.h"
 #include "level_data.h"
 #include <sh4zam/shz_sh4zam.h>
@@ -33,6 +37,7 @@
 #define FIRE_AGE_S  0.12f           /* a fire at full size */
 #define CHAIN_A     0               /* the chain pair, table order */
 #define CHAIN_B     1
+#define MIRROR_MAX  48              /* most mirrored body vertices a frame */
 
 static int fails;
 static int sent;
@@ -82,6 +87,7 @@ static gm_state_t player_at(float x, float y, float yaw, float pitch) {
     return s;
 }
 
+/* Check 1 on the barrels of b: each in a room, apart, only the pair within chain reach. */
 static void check_table(const gb_state_t *b) {
     for (int i = 0; i < GB_COUNT; ++i) {
         CHECK(b->room[i] >= 0, "barrel inside a room");
@@ -95,6 +101,7 @@ static void check_table(const gb_state_t *b) {
     }
 }
 
+/* Check 2: which barrel, wall or nothing a shot hits, and where. */
 static void check_trace(void) {
     gb_state_t b;
     gb_init(&b);
@@ -134,6 +141,7 @@ static void check_trace(void) {
     CHECK(gb_shot(&b, &sh, &h) < 0, "blown barrel not hit");
 }
 
+/* Check 3: the chain pair's second blast on the 60 Hz step nearest GB_CHAIN_S, the light. */
 static void check_chain(void) {
     gb_state_t b;
     gb_init(&b);
@@ -162,6 +170,7 @@ static void check_chain(void) {
     CHECK(b.lamp == 0.0f, "light off a second later");
 }
 
+/* Check 4: walks into every barrel hold the body circles apart and out of the walls. */
 static void check_push(void) {
     gb_state_t b;
     gb_init(&b);
@@ -234,6 +243,7 @@ static int draw_of(int (*draw)(const gb_state_t *, const gm_state_t *, gb_put_fn
     return n;
 }
 
+/* Check 5: strip counts of one barrel's body, scorch and fire from a fixed view. */
 static void check_strips(void) {
     gb_state_t b;
     gb_init(&b);
@@ -259,6 +269,33 @@ static void check_strips(void) {
     CHECK(bad_vert == 0, "vertices before the near plane");
 }
 
+/* Check 6: the pair in the flood is wet, leaves no scorch, and shows in the mirror until
+ * blown. */
+static void check_wet(void) {
+    gb_state_t b;
+    gb_init(&b);
+    for (int i = 0; i < GB_COUNT; ++i) {
+        CHECK(b.wet[i] == (i == CHAIN_A || i == CHAIN_B), "only the chain pair in the water");
+    }
+    gm_state_t s = player_at(17.0f, 5.0f, -0.6f, -0.3f);
+    gm_state_t m;
+    gmi_mirror_state(&s, &m);
+    const int both = draw_of(gb_draw_mirror, &b, &m);
+    printf("  mirror: both wet bodies %d verts\n", both);
+    CHECK(both > 0, "wet bodies in the mirror");
+    gb_blow(&b, CHAIN_A);
+    CHECK(draw_of(gb_draw_mirror, &b, &m) < both, "a blown body leaves the mirror");
+    CHECK(draw_of(gb_draw_scorch, &b, &s) == 0, "no scorch in the water");
+    CHECK(gb_tr_due(&b), "fire due in the water");
+    for (int n = 0; n < 60; ++n) {                  /* the chain blast, then both fires out */
+        gb_step(&b, DT_S);
+    }
+    CHECK(b.blown[CHAIN_B], "pair chained in the water");
+    CHECK(draw_of(gb_draw_scorch, &b, &s) == 0, "no scorch after the chain");
+    CHECK(!gb_tr_due(&b), "nothing due once the wet fires are out");
+    CHECK(draw_of(gb_draw_mirror, &b, &m) == 0, "blown bodies leave the mirror");
+}
+
 /* The most vertices each draw sends, and the most TA bytes a frame (vertices and the two
  * translucent headers; the bodies share the level's header), over a grid of views in each
  * barrel room and every set of blown barrels, the two youngest fires at full size. */
@@ -268,6 +305,7 @@ static void sweep(void) {
     int mb = 0;
     int ms = 0;
     int mf = 0;
+    int mm = 0;
     long views = 0;
     for (int i = 0; i < GB_COUNT; ++i) {
         int seen = 0;
@@ -299,6 +337,10 @@ static void sweep(void) {
                             const int nb = draw_of(gb_draw_body, &b, &s);
                             const int ns = draw_of(gb_draw_scorch, &b, &s);
                             const int nf = draw_of(gb_draw_fire, &b, &s);
+                            gm_state_t m;
+                            gmi_mirror_state(&s, &m);
+                            const int nm = draw_of(gb_draw_mirror, &b, &m);
+                            mm = nm > mm ? nm : mm;
                             const unsigned ta = 32u * (unsigned)(nb + ns + nf)
                                                 + (ns ? 32u : 0u) + (nf ? 32u : 0u);
                             mb = nb > mb ? nb : mb;
@@ -317,10 +359,13 @@ static void sweep(void) {
         printf("  sweep %s: most TA a frame %u B (blown mask 0x%x)\n", lv_room[base.room[i]].id,
                most, most_mask);
     }
-    printf("  sweep: %ld views, most verts: body %d, scorch %d, fire %d\n", views, mb, ms, mf);
+    printf("  sweep: %ld views, most verts: body %d, scorch %d, fire %d, mirror %d\n", views, mb,
+           ms, mf, mm);
     CHECK(bad_vert == 0, "sweep vertices before the near plane");
+    CHECK(mm <= MIRROR_MAX, "mirrored bodies within MIRROR_MAX");
 }
 
+/* Runs every check and the sweep. Returns 0 when all pass, else 1. */
 int main(void) {
     gb_state_t b;
     gb_init(&b);
@@ -329,6 +374,7 @@ int main(void) {
     check_chain();
     check_push();
     check_strips();
+    check_wet();
     sweep();
     printf("barrel_check: %s (%d fails)\n", fails ? "FAIL" : "PASS", fails);
     return fails ? 1 : 0;

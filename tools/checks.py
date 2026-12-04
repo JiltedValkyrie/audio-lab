@@ -1,7 +1,8 @@
 """checks.py: the check step that runs before every image build.
 
 Runs the maths gate, the style gate, the gust table check (tools/gust_bake.py --check) and the
-host checks (al_pool_check, al_bed_check, al_host_check, gust_check, built with the host gcc in
+host checks (al_pool_check, al_bed_check, al_host_check, gust_check, barrel_check, mirror_check,
+built with the host gcc in
 SCRATCH_DIR/checks). Any red check stops the build:
 the failing file:line lines are printed, and the exit code is 1.
 
@@ -38,8 +39,12 @@ HOST_CHECKS = [
     ("gust_check", ["-Isrc/core", "-Isrc/demo/walk"] + SH4ZAM,
      ["tools/gust_check.c", "src/demo/walk/walk_gust.c", "src/demo/walk/gust_data.c"] + SH4ZAM_SW,
      ["-lm"]),
-    ("barrel_check", ["-DGAME_BARREL=1", "-Isrc/demo/walk", "-Isrc/core"] + SH4ZAM,
-     ["tools/barrel_check.c", "src/demo/walk/game_barrel.c", "src/demo/walk/game_move.c",
+    ("barrel_check", ["-DGAME_BARREL=1", "-Isrc/demo/walk", "-Isrc/core",
+                      "-Ithird_party/sh4der-pvr/include"] + SH4ZAM,
+     ["tools/barrel_check.c", "src/demo/walk/game_barrel.c", "src/demo/walk/game_mirror.c",
+      "src/demo/walk/game_move.c", "src/demo/walk/level_data.c"] + SH4ZAM_SW, ["-lm"]),
+    ("mirror_check", ["-Isrc/demo/walk", "-Isrc/core", "-Ithird_party/sh4der-pvr/include"] + SH4ZAM,
+     ["tools/mirror_check.c", "src/demo/walk/game_mirror.c", "src/demo/walk/game_move.c",
       "src/demo/walk/level_data.c"] + SH4ZAM_SW, ["-lm"]),
 ]
 

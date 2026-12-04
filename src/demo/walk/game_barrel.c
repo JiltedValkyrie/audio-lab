@@ -80,8 +80,30 @@ typedef struct {
     shz_vec3_t r, f, u;             /* camera right, forward, up */
     float e[3];                     /* the eye */
     gb_put_fn put;
+    float tone;                     /* x every colour */
+    uint32_t alpha;                 /* alpha byte, in place */
     int sent;
 } gb_view_t;
+
+/* 1 when plan point (x, y) lies inside a puddle's outline (lv_puddle, even-odd rule). */
+static int in_puddle(float x, float y) {
+    for (int i = 0; i < lv_puddle_count; ++i) {
+        const lv_puddle_t *P = &lv_puddle[i];
+        int in = 0;
+        for (int k = 0, j = P->n - 1; k < P->n; j = k++) {
+            const float *a = P->xy[k];
+            const float *c = P->xy[j];
+            if ((a[1] > y) != (c[1] > y)
+                && x < a[0] + shz_divf((c[0] - a[0]) * (y - a[1]), c[1] - a[1])) {
+                in = !in;
+            }
+        }
+        if (in) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 /* See game_barrel.h. */
 void gb_init(gb_state_t *b) {
@@ -90,6 +112,7 @@ void gb_init(gb_state_t *b) {
         b->y[i] = gb_place[i][1];
         b->room[i] = gm_room_at(b->x[i], b->y[i]);
         b->z[i] = b->room[i] >= 0 ? lv_room[b->room[i]].bmin[2] : 0.0f;
+        b->wet[i] = (uint8_t)in_puddle(b->x[i], b->y[i]);
         b->blown[i] = 0;
         b->fuse[i] = -1.0f;
         b->age[i] = 0.0f;
@@ -267,7 +290,7 @@ void gb_push(const gb_state_t *b, gm_state_t *s) {
 /* See game_barrel.h. */
 int gb_tr_due(const gb_state_t *b) {
     for (int i = 0; i < GB_COUNT; ++i) {
-        if (b->blown[i]) {
+        if (b->blown[i] && (!b->wet[i] || b->age[i] < GB_FIRE_S)) {
             return 1;
         }
     }
@@ -291,6 +314,8 @@ static gb_view_t view_of(const gm_state_t *s, gb_put_fn put) {
         .u = shz_vec3_init(yaw.sin * pitch.sin, -yaw.cos * pitch.sin, pitch.cos),
         .e = { s->x, s->y, s->z + s->eye },
         .put = put,
+        .tone = 1.0f,
+        .alpha = 0xFF000000u,
         .sent = 0,
     };
     return v;
@@ -345,7 +370,7 @@ static void send(gb_view_t *v, const gb_pt_t *p, float k, int eol) {
         SCREEN_CX_PX + GV_FOCAL * p->c[0] * iz,
         SCREEN_CY_PX - GV_FOCAL * p->c[1] * iz,
         iz,
-        argb_of(p->rgb, k),
+        (argb_of(p->rgb, k * v->tone) & 0x00FFFFFFu) | v->alpha,
         0.0f,
         0.0f,
     };
@@ -452,6 +477,20 @@ int gb_draw_body(const gb_state_t *b, const gm_state_t *s, gb_put_fn put) {
     return v.sent;
 }
 
+/* See game_barrel.h. */
+int gb_draw_mirror(const gb_state_t *b, const gm_state_t *m, gb_put_fn put) {
+    gb_view_t v = view_of(m, put);
+    v.tone = GB_MIRROR_TONE;
+    v.alpha = (uint32_t)(GB_MIRROR_ALPHA * 255.0f + 0.5f) << 24;
+    for (int i = 0; i < GB_COUNT; ++i) {
+        if (b->wet[i] && !b->blown[i] && room_seen(b, m, i)
+            && in_view(&v, b->x[i], b->y[i], b->z[i] + GB_MID_Z_M, BODY_SPHERE_M)) {
+            body(&v, b, i);
+        }
+    }
+    return v.sent;
+}
+
 /* Sends barrel i's scorch: a dark irregular octagon, then a band out to an irregular rim that
  * keeps the floor, as one strip when all of it is before the near plane. */
 static void scorch(gb_view_t *v, const gb_state_t *b, int i) {
@@ -503,7 +542,7 @@ static void scorch(gb_view_t *v, const gb_state_t *b, int i) {
 int gb_draw_scorch(const gb_state_t *b, const gm_state_t *s, gb_put_fn put) {
     gb_view_t v = view_of(s, put);
     for (int i = 0; i < GB_COUNT; ++i) {
-        if (b->blown[i] && room_seen(b, s, i)
+        if (b->blown[i] && !b->wet[i] && room_seen(b, s, i)
             && in_view(&v, b->x[i], b->y[i], b->z[i], SCORCH_SPHERE_M)) {
             scorch(&v, b, i);
         }

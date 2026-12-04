@@ -72,7 +72,7 @@ The rise and fall use SH4ZAM's `shz_smoothstepf(x, edge0, edge1)`: 3t^2 - 2t^3 t
 | `GAP_MS` | 1,500..6,000 | quiet time after a gust's fall, before the next |
 | `RISE_MS`, `HOLD_MS`, `FALL_MS` | 400..800, 300..1,500, 1,000..2,500 | the gust's edges and top |
 | `STRENGTH` | 0.4..1.0 | top strength |
-| `FLOW_HEADING_DEG` | 30 degrees (dir 21 after rounding to 256 steps a turn, 29.5 degrees) | the rain's flow heading, the centre of every gust's direction; taken from tools/level_sky.py when it defines it, else the bake's own constant of the same value |
+| `FLOW_HEADING_DEG` | 30 degrees (dir 21 after rounding to 256 steps a turn, 29.5 degrees). Frame: the gust's +z is the weather library's +z, which is the game plan's +y (north); +x is east in all three; positive turns toward +x in both, so dir 0 and flow heading 0 are the same direction | the rain's flow heading, the centre of every gust's direction; taken from tools/level_sky.py (which defines it with the flow speed for the puddles' moving ripple strips), else the bake's own constant of the same value |
 | `DIR_STEP`, `DIR_SPAN` | 3, 8 steps | a random walk around the flow heading: at most 3 steps a gust, reflected at +-8 steps (+-11 degrees). Current table: dir 13..28, offsets -8..+7 |
 | `DIR_SEED` | `SEED` ^ 0xF6 | the walk's own generator, picked for a mean offset near 0 with both sides reached; the timing generator keeps one unused draw a gust (`TIMING_DRAW`), so the gust times are those of the first bake |
 
