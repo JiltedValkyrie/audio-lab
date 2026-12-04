@@ -5,6 +5,9 @@
  * Frame time: smoothed, one serial line every 2 s (about 160 B). */
 #include <kos.h>
 #include <dc/maple/controller.h>
+#include <kos/mm.h>
+#include <arch/stack.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <string.h>
 #include <sh4zam/shz_sh4zam.h>
@@ -43,6 +46,16 @@ static float axis(int v) {              /* signed 8-bit stick, 15 % dead zone */
 
 static uint16_t room_u16(int room) { return (uint16_t)(room < 0 ? (int)AL_ROOM_NONE : room); }
 
+/* Main RAM still free for malloc, in bytes: never-claimed memory between the heap top
+ * (mm_sbrk(0)) and the kernel stack below _arch_mem_top, plus free chunks inside the heap
+ * (mallinfo). No side effect. */
+static uint32_t ram_free(void) {
+    const struct mallinfo mi = mallinfo();
+    const uintptr_t top = (uintptr_t)_arch_mem_top - THD_KERNEL_STACK_SIZE;
+    const uintptr_t brk = (uintptr_t)mm_sbrk(0);
+    return (uint32_t)(top - brk) + (uint32_t)mi.fordblks;
+}
+
 int main(void) {
 #ifdef GAME_AUDIO
     thd_set_hz(1000);                   /* first: the audio thread needs 1 ms sleeps */
@@ -68,6 +81,11 @@ int main(void) {
 #ifdef GAME_AUDIO
     al_audio_start();
 #endif
+    {
+        const uint32_t free_b = ram_free();
+        printf("GAME: RAM free %lu KB (%lu B) at load end\n",
+               (unsigned long)(free_b / 1000u), (unsigned long)free_b);
+    }
     uint32_t prev_buttons = 0; int prev_fire = 0, warned_drop = 0;
     uint64_t t_prev = timer_us_gettime64(), t_print = t_prev;
     float ms_avg = 16.7f, ms_max = 0.0f, ms_build = 0.0f;
