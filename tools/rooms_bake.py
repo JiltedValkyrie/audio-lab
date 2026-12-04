@@ -5,12 +5,7 @@ Eyring and Sabine RT60 at 500 Hz and 4 kHz, the comb damping that matches the 4 
 measured on the baked preset (the same step-loop model as tools/knockgen.py). A room where the model and Eyring disagree by more than 15 % is flagged.
 Writes build/rooms_baked.json: per room preset id, class, send step, COEF (44 words) and MADRS (14 words) for the existing 44-step program.
 
-Status of the inputs (read this before trusting a number):
- - Geometry: ESTIMATE from the export (its own note says the room cut is a plan-box heuristic).
- - Materials: PLACEHOLDER. The export has no material per face yet (level stage 4); every room is given a bare shell (rough concrete walls, plaster ceiling,
-   smooth concrete floor) unless the room carries a "materials" object {floor, wall, ceiling}. Absorption values: wiki/research/room-acoustics-sources.md, REPORTED.
- - Openings: only portals in the export count. Doorways without a portal (corridor ends, the alcove side, the junction) are not in it, so a room with such an opening
-   shows a longer RT than it will have; the table says so per room. Portals with an unknown state count as closed.
+Inputs (geometry, materials, openings, absorption) and their status: wiki/modules/al-rooms.md "Bake inputs". Read it before trusting a number.
 Usage:  python tools/rooms_bake.py --rooms PATH [--no-model] [--out FILE]   (default output build/rooms_baked.json)
 """
 import json, math, os, sys
@@ -21,16 +16,15 @@ import knockgen as k
 
 C = 343.0
 FS = k.FS
-# absorption at 500 Hz and 4 kHz (wiki/research/room-acoustics-sources.md section 1, REPORTED; origin of each row OPEN).
-# Marks from that page: concrete_rough 4 kHz value DISPUTED between sources; plaster is the library's hard-surface average, plaster-only value OPEN; metal has no row (OPEN);
-# carpet_soft is the 10 mm soft carpet row (thickness of the level's carpet unknown, OPEN); the open-doorway value 1.0 is a convention (textbook source OPEN).
+# absorption at 500 Hz and 4 kHz (wiki/research/room-acoustics-sources.md section 1; status: wiki/modules/al-rooms.md).
+# plaster is the library's hard-surface average; carpet_soft is the 10 mm soft carpet row; the open-doorway value 1.0 is a convention.
 ALPHA = {
     "concrete_smooth": (0.02, 0.05), "concrete_rough": (0.03, 0.07), "plaster": (0.03, 0.05), "tile": (0.01, 0.02),
     "glass": (0.03, 0.02), "wood_panel": (0.10, 0.07), "wood_floor": (0.06, 0.06), "carpet_thin": (0.08, 0.40),
     "carpet_thick": (0.62, 0.88), "carpet_soft": (0.21, 0.37), "curtain": (0.51, 0.76), "door_wood": (0.06, 0.10), "open": (1.0, 1.0),
 }
-AIR_4K = 4.1e-3        # energy attenuation 1/m at 4 kHz, 20 C, 50 to 70 % humidity (REPORTED, same page); 500 Hz taken as 0 (OPEN)
-DEFAULT_SHELL = dict(floor="concrete_smooth", wall="concrete_rough", ceiling="plaster")      # PLACEHOLDER until stage 4
+AIR_4K = 4.1e-3        # energy attenuation 1/m at 4 kHz, 20 C, 50 to 70 % humidity (wiki/research/room-acoustics-sources.md section 2); 500 Hz taken as 0
+DEFAULT_SHELL = dict(floor="concrete_smooth", wall="concrete_rough", ceiling="plaster")      # until per-room materials
 
 # delay classes: comb delays in words at 44,100 Hz, all-pass delays, predelay words. A room maps to the nearest class by mean free path; rooms of one class differ in COEF only.
 CLASSES = {
@@ -190,15 +184,15 @@ TAG_FLOOR = dict(concrete="concrete_smooth", plaster="plaster", wood="wood_floor
 TAG_WALL = dict(concrete="concrete_rough", plaster="plaster", wood="wood_panel", carpet="carpet_soft", tile="tile", metal="concrete_smooth")
 
 
-# A door portal's open area: True = width x the door leaf's top (doors[] part 'leaf', bounds_max z), the mesh hole above it is a fixed transom (ASSUMPTION, level author's,
-# to be confirmed); False = the full mesh hole (opening_area_m2). Table value, not a constant of the room.
+# A door portal's open area: True = width x the door leaf's top (doors[] part 'leaf', bounds_max z), the mesh hole above it is a fixed transom
+# (status: wiki/modules/al-rooms.md); False = the full mesh hole (opening_area_m2). Table value, not a constant of the room.
 DOOR_OPEN_TO_LEAF = True
 
 
 def load_v2(d):
     """rooms with materials {floor, wall, ceiling}, and portals. floor tag = dominant floor face tag by area; wall tag = dominant wall segment tag by area;
-    ceiling = the floor tag (stage 4 describes floor and ceiling as one material per room; ASSUMPTION). Open floor connections become open portals,
-    area = floor-edge width x the lower room height. Door portals come from the portals list (exact areas). carpet has no thickness in the export: carpet_soft (OPEN)."""
+    ceiling = the floor tag (one material per room for floor and ceiling). Open floor connections become open portals,
+    area = floor-edge width x the lower room height. Door portals come from the portals list (exact areas). carpet has no thickness in the export: carpet_soft."""
     rooms, flags = [], {}
     ht = {r["id"]: r["bounds_max"][2] - r["bounds_min"][2] for r in d["rooms"]}
     for r in d["rooms"]:

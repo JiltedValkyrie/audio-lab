@@ -3,7 +3,7 @@
 
 1. Assembles the AICA DSP program (mono reverb tail + sign-only Pro Logic style encode) into MPRO words, COEF and MADRS data per room preset.
 2. Runs that program in a small model of the DSP step loop (reading aid: flycast core/hw/aica/dsp_interp.cpp, MPRO field layout from dsp.cpp DecodeInst,
-   Corlett notes). The model is NOT the chip: every number printed here is a host ESTIMATE until a capture says otherwise.
+   Corlett notes). The model is NOT the chip: every number printed here is a host value until a capture says otherwise.
 3. Builds the 90 s script: per knock the register values (DISDL, DIPAN, TL, send bus and level, filter word, pitch), so the SH-4 does no maths at run time.
    All pan, dB and log curves are computed here (SH4ZAM has no table builder; no hand maths on the target).
 Usage: python tools/knockgen.py [--check]   (--check prints the host numbers and writes nothing)
@@ -192,7 +192,7 @@ def program():
 
 def nofl(x):
     """Every memory step uses the 16-bit LINEAR format (NOFL = 1): a zeroed ring then reads as silence. In the float format a raw 0x0000 reads back
-    as a large value (flycast model: exponent 0 with implicit bit), so a zeroed ring would not be silent. Float vs linear on the chip is UNVERIFIED."""
+    as a large value (flycast model: exponent 0 with implicit bit), so a zeroed ring would not be silent. Chip check: wiki/modules/al-dsp.md."""
     return x | (1 << 15) if x & ((1 << 29) | (1 << 30)) else x
 
 def merge(a, b):
@@ -244,7 +244,7 @@ def preset_data(p):
     assert pos < 32768, (p["name"], pos)
     return coef, madrs, pos
 
-# probes: TABLE = 1 writes at RBP + MADRS (RBP-relative, no ring counter; flycast dsp_interp.cpp adds RBP after the TABLE branch, REPORTED) for the relative test and the ring base unit; TABLE = 0 adds the ring counter for the ring length
+# probes: TABLE = 1 writes at RBP + MADRS (RBP-relative, no ring counter; flycast dsp_interp.cpp adds RBP after the TABLE branch) for the relative test and the ring base unit; TABLE = 0 adds the ring counter for the ring length
 def probe_program(table):
     return [ins(XSEL=0, TRA=0, YSEL=1, ZERO=1), nofl(ins(MWT=1, TABLE=1 if table else 0, MASA=0))]
 PROBE_TEMP = 0x123456            # 24 bit marker in all 128 TEMP words
@@ -297,7 +297,7 @@ def run_checks():
         assert peak < 32000
     return out
 
-# wet:dry per preset, host model (ESTIMATE, not the chip). Reproduce: python tools/knockgen.py --check (needs the staged clips build/disc/KNOCK.PCM and DOOR.PCM, never in git; skipped without them).
+# wet:dry per preset, host model (not the chip). Reproduce: python tools/knockgen.py --check (needs the staged clips build/disc/KNOCK.PCM and DOOR.PCM, never in git; skipped without them).
 # Dry = the clip at C (0.707 per channel); wet = Lt and Rt tail of the feed voice at the given send step (3 dB per step under 15). Tail = time to -40 dB under its own peak, DC removed.
 # OLD holds the values before the b3 listening test (hall RT 2.5 d 0.35, tile d 0.15, metal d 0.05), so the 6 dB send step and the damping change show apart.
 OLD = dict(hall=(2.5, 0.35), tile=(1.0, 0.15), metal=(1.0, 0.05))
@@ -363,7 +363,7 @@ def wetdry_check(here):
         print("  door closed (250 Hz 2-pole, feed -15 dB) hall %-3s RT %.1f d %.2f send %2d : %+5.1f dB vs the open door knock" % (tag, q["rt"], q["d"], imxl, wd))   # no tail time: the faint tail sits on the model floor
 
 # ---------------------------------------------------------------- script
-# tl step in dB: D4 DISPUTED (0x10 = 3 dB or 6 dB). 6 dB per 0x10 -> 0.375 dB a step; the capture decides.
+# tl step in dB: working value 6 dB per 0x10 -> 0.375 dB a step (the 3 dB reading: wiki/hardware/ledger-aica.md AICA-052).
 TL_STEP_DB = 0.375
 TL_OCC = 0x28           # occlusion working value, about -15 dB at 6 dB per 0x10
 FEED_IMXL = 13          # reverb feed send level (3 dB per step under 15), tuned by ear / capture later

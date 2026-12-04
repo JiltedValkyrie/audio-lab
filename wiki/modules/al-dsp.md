@@ -51,6 +51,7 @@ tools/knockgen.py writes the tables into al_dsp_data.c (GENERATED, no disc data)
 | `AL_PROBE_REL0` 0x6800 | relative test MADRS word: the marker lands 0xD000 bytes from RBP | FACT |
 | `AL_PROBE_REL` 0x6000 | ring base probe MADRS word: the marker lands 0xC000 bytes from RBP. Both sit above the KOS driver stack (0xB000) and image (3,360 B), in its unused program area | FACT |
 | `AL_PROBE_WORD` 0x091A | what the model writes: (marker x 0.5) >> 8, 16-bit linear. The chip may differ; the test passes on any nonzero word | FACT (model) |
+| Memory format | every memory step of the program uses the 16-bit linear format (NOFL = 1), so a zeroed ring reads as silence; in the float format a raw 0x0000 reads back as a large value (flycast model: exponent 0 with implicit bit). Float vs linear on the chip | FACT (code), UNVERIFIED (chip) |
 | `AL_LPF_Q` 4 | 0x04 = 0 dB resonance (Corlett) | REPORTED |
 | The style pass of al_dsp_data.h (header, one comment a line under 100 columns, numbers moved here) changes no byte of any src object | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
 

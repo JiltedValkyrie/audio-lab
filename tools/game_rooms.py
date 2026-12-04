@@ -14,14 +14,14 @@ sys.path.insert(0, here)
 import knockgen as k
 
 CLS = {"small": 0, "medium": 1, "large": 2}
-# Ambient bed per room type (src/core/al_bed.h): bed 0 hall, 1 corridor, 2 small room. TL about -30 dB under the demo level, start soft (ESTIMATE, set by ear);
+# Ambient bed per room type (src/core/al_bed.h): bed 0 hall, 1 corridor, 2 small room. TL about -30 dB under the demo level, start soft, set by ear;
 # cutoff: open, a closet and an alcove 4 kHz (small, soft: darker). Junction = corridor bed.
 BED = {"hall": (0, 80, "open"), "corridor": (1, 84, "open"), None: (1, 84, "open"), "room": (2, 88, "open"), "alcove": (2, 88, 4000), "closet": (2, 88, 4000)}
 BED_ROOM = {"R03": (255, 255, "open")}    # the yard: no room bed, its outdoor beds instead (OUTDOOR)
 OPEN = 0x1F95   # al_bed.h AL_BED_OPEN = flv(11000)
-# Outdoor beds: the open-top room, and per source (in bed, out bed, TL) in al_bed.h order. TL set by ear, start soft (ESTIMATE).
+# Outdoor beds: the open-top room, and per source (in bed, out bed, TL) in al_bed.h order. TL set by ear, start soft.
 OUTDOOR = dict(room="R03", src=[("wind", 3, 4, 76), ("rain", 5, 6, 84)])
-# Outside cutoff, one row a doubling of distance past 1.5 m (and one a further opening): open up to 3 m, then 6, 4, 2.5, 1.5 kHz (ESTIMATE).
+# Outside cutoff, one row a doubling of distance past 1.5 m (and one a further opening): open up to 3 m, then 6, 4, 2.5, 1.5 kHz.
 OUT_FLV_HZ = ["open", 6000, 4000, 2500, 1500]
 
 
