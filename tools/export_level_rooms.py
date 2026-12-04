@@ -2,9 +2,11 @@
 #   blender -b <level_stage5_...>.blend --python export_level_rooms.py -- <output.json>
 # READ-ONLY on the .blend (bmesh copies, nothing saved). Deterministic: no timestamps, no absolute paths in the output, sorted keys, 4-decimal rounding.
 # Room cut = plan-box heuristic (room_of), floor/wall/ceiling class by normal, ceilings assigned to a room by ray down to the floor (same as stage 4).
-# Output keys: meta, materials, rooms[] (bounds, floor_heights, volume, areas, mesh = flat-colour panels), floor_faces[] (footstep tags),
+# Output keys: meta, materials, rooms[] (bounds, floor_heights, volume, areas, open_top + open_top_area_m2 + open_top_plane [a, b, c] of z = a x + b y + c,
+#   mesh = flat-colour panels), floor_faces[] (footstep tags),
 #   walls_2d[] (collision segments), portals[], doors[], adjacency[], lights[].
 import bpy, bmesh, json, math, os, sys
+import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -49,23 +51,21 @@ def cls_room(f):
     return "wall", room_of(c.x, c.y)
 
 rooms = {k: dict(id=k, name=NAMES[k][0], type=NAMES[k][1], bounds=None, floor_heights=set(), area=dict(floor=0.0, wall=0.0, ceiling=0.0), volume=0.0,
-                 verts=[], cols=[], faces=[]) for k in NAMES}
+                 verts=[], cols=[], faces=[], open=[], raw=[]) for k in NAMES}
 floor_faces, walls, edge_room = [], [], {}
 for f in bm.faces:
     cl, k = cls_room(f)
     assert k != "??"
     r = rooms[k]; a = f.calc_area(); r["area"][cl] += a
     mat = mats[f.material_index]; col = mat["rgb"]
-    base = len(r["verts"])
-    for v in f.verts:
-        r["verts"].append([R4(v.co.x), R4(v.co.y), R4(v.co.z)]); r["cols"].append(col)
-    r["faces"].append({"v": base, "n": len(f.verts), "mat": f.material_index, "class": cl})
+    r["raw"].append((cl, [[R4(v.co.x), R4(v.co.y), R4(v.co.z)] for v in f.verts], f.material_index, col))
     c = f.calc_center_median()
     if cl == "floor":
         r["floor_heights"].add(R4(c.z))
         hit = tree.ray_cast(c + Vector((0, 0, 0.01)), Vector((0, 0, 1)))
         h = (hit[0].z - c.z) if hit[0] is not None else None
         if h is not None: r["volume"] += a * h
+        else: r["open"].append((c.x, c.y, c.z, a))
         floor_faces.append({"room": k, "center": [R4(c.x), R4(c.y), R4(c.z)], "area": R4(a), "mat": mat["name"], "tag": mat["acoustic"]})
         for e in f.edges:
             if len(e.link_faces) == 2:
@@ -82,11 +82,34 @@ for f in bm.faces:
     for v in f.verts:
         b = r["bounds"] or [[1e9] * 3, [-1e9] * 3]
         b[0] = [min(b[0][i], v.co[i]) for i in range(3)]; b[1] = [max(b[1][i], v.co[i]) for i in range(3)]; r["bounds"] = b
+# A room with no ceiling over part of its floor gets a virtual lid there: the plane z = a x + b y + c fitted (least squares) through the free rim of its
+# walls (boundary edges above the floor). The lid closes the volume and is reported as the open area; it is not in the mesh.
+for k in sorted(rooms):
+    r = rooms[k]; r["lid"] = None; r["lid_area"] = 0.0
+    if not r["open"]: continue
+    zf = min(r["floor_heights"])
+    rim = sorted({(R4(v.co.x), R4(v.co.y), R4(v.co.z)) for e in bm.edges if len(e.link_faces) == 1 for v in e.verts
+                  if room_of(v.co.x, v.co.y) == k and v.co.z > zf + 0.5})
+    assert len(rim) >= 3, (k, len(rim))
+    sol = np.linalg.lstsq(np.array([[x, y, 1.0] for x, y, z in rim]), np.array([z for x, y, z in rim]), rcond=None)[0]
+    a_, b_, c_ = (float(s) for s in sol)
+    for x, y, z, area in r["open"]:
+        h = a_ * x + b_ * y + c_ - z
+        assert h > 0, (k, x, y, h)
+        r["volume"] += area * h; r["lid_area"] += area * math.sqrt(1.0 + a_ * a_ + b_ * b_)
+    r["lid"] = [R4(a_), R4(b_), R4(c_)]
+# Stable order, so two exports compare index by index: a room's faces by class, then by their sorted corners (a face keeps its own corner order);
+# the floor and wall rows by their content. Blender's face order shifts whenever the mesh upstream changes.
+floor_faces.sort(key=lambda x: json.dumps(x, sort_keys=True)); walls.sort(key=lambda x: json.dumps(x, sort_keys=True))
 out_rooms = []
 for k in sorted(rooms):
     r = rooms[k]
+    for cl, corners, mi, col in sorted(r["raw"], key=lambda x: (x[0], sorted(x[1]), x[2])):
+        r["faces"].append({"v": len(r["verts"]), "n": len(corners), "mat": mi, "class": cl})
+        r["verts"] += corners; r["cols"] += [col] * len(corners)
     out_rooms.append({"id": k, "name": r["name"], "type": r["type"], "bounds_min": [R4(x) for x in r["bounds"][0]], "bounds_max": [R4(x) for x in r["bounds"][1]],
                       "floor_heights": sorted(r["floor_heights"]), "volume_m3": R4(r["volume"]),
+                      "open_top": r["lid"] is not None, "open_top_area_m2": R4(r["lid_area"]), "open_top_plane": r["lid"],
                       "area_m2": {a: R4(b) for a, b in r["area"].items()},
                       "mesh": {"vertices": r["verts"], "colors": r["cols"], "faces": r["faces"]}})
 
