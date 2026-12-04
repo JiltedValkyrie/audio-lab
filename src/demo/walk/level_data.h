@@ -28,6 +28,20 @@ typedef struct {
     uint16_t c[3];
     uint8_t w[3];
 } lv_blend_t;
+/* The wet floor inside a puddle: its colour x scale, then share of the way to tint (0..255). */
+typedef struct {
+    float scale;
+    float share;
+    uint8_t tint[3];
+} lv_wet_t;
+#define LV_PUDDLE_MAX 8
+/* A puddle outline on the floor z = 0 of room room: n corners (x, y metres), anticlockwise from
+ * above, convex. */
+typedef struct {
+    int room;
+    int n;
+    float xy[LV_PUDDLE_MAX][2];
+} lv_puddle_t;
 typedef struct { int on, rays; float reach; int look; } lv_ao_t;   /* occlusion: on (0 = flat tones), rays a point, reach metres, look (SH4DER_AOLOOK_*) */
 /* texture id: tools/level_tex.py TILES order + 1 (level_bake.py checks it); 0 untextured */
 enum {
@@ -56,6 +70,11 @@ extern const lv_vlit_t lv_vlit[];
 extern uint32_t lv_col[];                                      /* RAM: vertex colours 0xAARRGGBB, written once by gao_bake (game_ao.c) */
 extern const int lv_blend_count;
 extern const lv_blend_t lv_blend[];                            /* sorted by v */
+extern const lv_wet_t lv_wet;
+extern const int lv_wet_count;
+extern const uint16_t lv_wet_vert[];
+extern const int lv_puddle_count;
+extern const lv_puddle_t lv_puddle[];
 extern const int lv_box_count;
 extern const lv_box_t lv_box[];
 extern const lv_ao_t lv_ao;

@@ -4,7 +4,8 @@
  * colour. A point that comes out closed is baked once more from deeper in its face.
  * The ray set is made once (sh4der_aobake_rays); the maths is SH4ZAM's.
  * The cut points of panel walls (lv_blend) cast no rays: they take the blend of their face's
- * corners, the colour the whole face drew there.
+ * corners, the colour the whole face drew there. Last, the floor inside the puddles takes the
+ * wet tone (lv_wet).
  *
  * Use: gao_bake(&stats) once at start (see game_ao.h).
  */
@@ -120,6 +121,27 @@ static void sample_point(const lv_vert_t *v, const float m[3], int deep, float s
     s[2] = shz_fmaf(d[2], k, v->z);
 }
 
+/* One 8-bit channel at bit shift sh of colour c on the wet floor: x lv_wet.scale, then
+ * lv_wet.share of the way to tint. */
+static uint32_t wet_channel(uint32_t c, unsigned sh, uint8_t tint) {
+    const float v = (float)((c >> sh) & 255u) * lv_wet.scale;
+    const float w = shz_lerpf(v, (float)tint, lv_wet.share);
+
+    return (uint32_t)(shz_clampf(w, 0.0f, 255.0f) + 0.5f) << sh;
+}
+
+/* Darkens the floor inside the puddles (lv_wet_vert) toward the wet tone. Their colours, cut
+ * points included, must be final. */
+static void wet_floor(void) {
+    for (int i = 0; i < lv_wet_count; ++i) {
+        const uint32_t c = lv_col[lv_wet_vert[i]];
+        const uint32_t r = wet_channel(c, 16u, lv_wet.tint[0]);
+        const uint32_t g = wet_channel(c, 8u, lv_wet.tint[1]);
+
+        lv_col[lv_wet_vert[i]] = 0xFF000000u | r | g | wet_channel(c, 0u, lv_wet.tint[2]);
+    }
+}
+
 /* Bakes every vertex of face fi of room R: occlusion byte (also to bytes, if not NULL), then colour
  * into lv_col. */
 static void bake_face(const lv_room_t *R, int fi, unsigned rays, gao_stats_t *st, uint8_t *bytes) {
@@ -193,6 +215,7 @@ void gao_bake(gao_stats_t *st, uint8_t *bytes) {
         }
         st->verts = (unsigned)lv_vert_count;
         blend_cuts(bytes);
+        wet_floor();
         return;
     }
     sh4der_aobake_rays(dirs, rays);
@@ -205,4 +228,5 @@ void gao_bake(gao_stats_t *st, uint8_t *bytes) {
         }
     }
     blend_cuts(bytes);
+    wet_floor();
 }

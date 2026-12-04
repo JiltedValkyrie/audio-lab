@@ -76,7 +76,35 @@ void gm_update(gm_state_t *s, const gm_input_t *in, float dt) {
     if (r != s->room) { s->room = r; s->visible = r < 0 ? 0 : gm_visible(r, 2, 0); }
 }
 
+/* 1 if plan point (x, y) m lies inside a puddle outline of room room (lv_puddle), else 0. */
+static int in_puddle(float x, float y, int room) {
+    for (int i = 0; i < lv_puddle_count; ++i) {
+        const lv_puddle_t *p = &lv_puddle[i];
+        int k = 0;
+
+        if (p->room != room) {
+            continue;
+        }
+        for (; k < p->n; ++k) {
+            const float *a = p->xy[k];
+            const float *b = p->xy[(k + 1) % p->n];
+            const shz_vec2_t edge = shz_vec2_init(b[0] - a[0], b[1] - a[1]);
+
+            if (shz_vec2_cross(edge, shz_vec2_init(x - a[0], y - a[1])) < 0.0f) {
+                break;
+            }
+        }
+        if (k == p->n) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int gm_floor_tag(float x, float y, int room) {
+    if (in_puddle(x, y, room)) {
+        return LV_TAG_WATER;
+    }
     int tag = 0; float best = 1e30f;
     for (int i = 0; i < lv_floor_count; ++i) {
         if (lv_floor[i].room != room) continue;
