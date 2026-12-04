@@ -1,7 +1,10 @@
-/* Level drawing on the PVR (game_render.h): loads the level tiles and the relief maps into video
- * memory, then each frame sends the view's strips to the opaque list and the normal map cells
- * (flat level, grey passes, wall tile) through KOS pvr_prim.
- * Use: gr_init once after pvr_init, then gr_draw once a frame (it runs the whole scene). */
+/* game_render.c: level drawing on the PVR (see game_render.h).
+ *
+ * Loads the level tiles and the relief maps into video memory, then each frame sends the view's
+ * strips to the opaque list and the normal map cells (flat level, grey passes, wall tile).
+ *
+ * Use: gr_init once after pvr_init, then gr_draw once a frame (it runs the whole scene).
+ */
 #include <kos.h>
 #include <dc/pvr.h>
 #include <stdio.h>
@@ -51,11 +54,15 @@ static int load_tiles(void) {
         printf("tex: VRAM free %u B before\n", (unsigned)pvr_mem_available());
         for (int t = LV_TEX_WALL; t < LV_TEX_COUNT && ok; ++t) {
             pvr_ptr_t p = pvr_mem_malloc(TILE_BYTES);
-            if (!p) { ok = 0; break; }
+            if (!p) {
+                ok = 0;
+                break;
+            }
             tile_mem[t] = p;
             pvr_txr_load(buf + (t - 1) * TILE_BYTES, p, TILE_BYTES);
             pvr_poly_cxt_t c;
-            pvr_poly_cxt_txr(&c, PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED, 64, 64, p, PVR_FILTER_BILINEAR);   /* no mipmap, no bias */
+            pvr_poly_cxt_txr(&c, PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED, 64, 64,
+                             p, PVR_FILTER_BILINEAR);                   /* no mipmap, no bias */
             c.gen.culling = PVR_CULLING_NONE;
             pvr_poly_compile(&hdr_tex[t], &c);
         }
@@ -171,48 +178,68 @@ static int load_nmap(void) {
     return 1;
 }
 
+/* See game_render.h. */
 void gr_init(void) {
     pvr_set_bg_color(8.0f / 255.0f, 8.0f / 255.0f, 8.0f / 255.0f);
     pvr_poly_cxt_t cxt;
     pvr_poly_cxt_col(&cxt, PVR_LIST_OP_POLY);
-    cxt.gen.culling = PVR_CULLING_NONE;           /* the back faces are culled on the CPU, the clipped polygons keep any winding */
+    cxt.gen.culling = PVR_CULLING_NONE;           /* back faces culled on the CPU */
     pvr_poly_compile(&hdr, &cxt);
-    pvr_poly_cxt_col(&cxt, PVR_LIST_TR_POLY);     /* tracer, sparks, flash: additive, tested against the level, no depth write */
+    pvr_poly_cxt_col(&cxt, PVR_LIST_TR_POLY);     /* tracer, sparks, flash: additive */
     cxt.gen.culling = PVR_CULLING_NONE;
     cxt.blend.src = PVR_BLEND_SRCALPHA;
     cxt.blend.dst = PVR_BLEND_ONE;
     cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
     pvr_poly_compile(&hdr_tr, &cxt);
     have_tex = load_tiles();
-    if (!have_tex) printf("tex: %s missing or short, level draws untextured\n", TILE_FILE);
+    if (!have_tex) {
+        printf("tex: %s missing or short, level draws untextured\n", TILE_FILE);
+    }
     load_nmap();
 }
 
+/* Sends vertex s through the store queues (direct render); eol ends the strip. */
 static inline void put(const gv_vert_t *s, int eol) {
     pvr_vertex_t *v = (pvr_vertex_t *)pvr_dr_target();
     v->flags = eol ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-    v->x = s->x; v->y = s->y; v->z = s->z; v->u = s->u; v->v = s->v; v->argb = s->argb; v->oargb = 0;
+    v->x = s->x;
+    v->y = s->y;
+    v->z = s->z;
+    v->u = s->u;
+    v->v = s->v;
+    v->argb = s->argb;
+    v->oargb = 0;
     pvr_dr_commit(v);
 }
 
+/* Sends ns strips of vertices v, strip k len[k] long, under the header already sent. */
 static void strips(const gv_vert_t *v, const uint16_t *len, int ns) {
     int o = 0;
     for (int s = 0; s < ns; ++s) {
         int n = len[s];
-        for (int k = 0; k < n; ++k) put(&v[o + k], k == n - 1);
+        for (int k = 0; k < n; ++k) {
+            put(&v[o + k], k == n - 1);
+        }
         o += n;
     }
 }
 
-/* the level strips of one texture id; tex 0 (and every strip when the tiles did not load) goes with the plain header */
+/* The level strips of texture id tex, one header first when any; tex 0 (and every strip when
+ * the tiles did not load) goes with the plain header. */
 static void level_pass(const gv_frame_t *f, int tex) {
-    int o = 0, any = 0;
+    int o = 0;
+    int any = 0;
     for (int s = 0; s < f->ns; ++s) {
         int n = f->strip_len[s];
         int t = have_tex ? f->strip_tex[s] : 0;
         if (t == tex) {
-            if (!any) { pvr_prim(tex ? &hdr_tex[tex] : &hdr, sizeof(hdr)); any = 1; }
-            for (int k = 0; k < n; ++k) put(&f->v[o + k], k == n - 1);
+            if (!any) {
+                pvr_prim(tex ? &hdr_tex[tex] : &hdr, sizeof(hdr));
+                any = 1;
+            }
+            for (int k = 0; k < n; ++k) {
+                put(&f->v[o + k], k == n - 1);
+            }
         }
         o += n;
     }
@@ -228,7 +255,11 @@ static uint32_t grey(uint8_t v) {
 static unsigned send_cell(const gv_cell_t *c, int which) {
     sh4der_normalmap_vert_t t[GV_NM_VERTS];
     for (int k = 0; k < c->n; ++k) {
-        t[k].x = c->v[k].x; t[k].y = c->v[k].y; t[k].z = c->v[k].z; t[k].u = c->v[k].u; t[k].v = c->v[k].v;
+        t[k].x = c->v[k].x;
+        t[k].y = c->v[k].y;
+        t[k].z = c->v[k].z;
+        t[k].u = c->v[k].u;
+        t[k].v = c->v[k].v;
         if (which < 0) {
             t[k].argb = grey(c->flat[k]);
         } else if (which < c->np) {
@@ -287,18 +318,29 @@ static void apply_pass(const gv_frame_t *f, int t) {
     }
 }
 
-const gr_nm_stats_t *gr_nm_stats(void) { return &nm_stats; }
+/* See game_render.h. */
+const gr_nm_stats_t *gr_nm_stats(void) {
+    return &nm_stats;
+}
 
+/* See game_render.h. */
 void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx) {
     pvr_wait_ready();
     const uint64_t t0 = timer_us_gettime64();
-    nm_stats.cells = f->ncell; nm_stats.draws = 0; nm_stats.ta_bytes = 0;
+    nm_stats.cells = f->ncell;
+    nm_stats.draws = 0;
+    nm_stats.ta_bytes = 0;
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
-    for (int t = LV_TEX_NONE; t < LV_TEX_COUNT; ++t) level_pass(f, t);
-    if (f->ncell && sh4der_normalmap_send_header(&hdr)) {            /* the normal map cells' flat level: grey, kept at half */
+    for (int t = LV_TEX_NONE; t < LV_TEX_COUNT; ++t) {
+        level_pass(f, t);
+    }
+    if (f->ncell && sh4der_normalmap_send_header(&hdr)) {    /* cells' flat level: grey, at half */
         nm_stats.ta_bytes += 32;
-        for (int i = 0; i < f->ncell; ++i) { nm_stats.ta_bytes += 32 * send_cell(&f->cell[i], -1); ++nm_stats.draws; }
+        for (int i = 0; i < f->ncell; ++i) {
+            nm_stats.ta_bytes += 32 * send_cell(&f->cell[i], -1);
+            ++nm_stats.draws;
+        }
     }
     pvr_prim(&hdr, sizeof(hdr));
     strips(gun->v, gun->strip_len, gun->ns);          /* after the level, own depth keys above it */
