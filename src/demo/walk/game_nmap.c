@@ -23,7 +23,7 @@ const gn_dial_t gn_dial[GN_HEIGHTS] = {
     { 3.0f, 1.0f, 0, 0.0f },
     { 3.0f, 1.0f, 0, 0.0f },
     { 3.0f, 1.0f, 0, 0.0f },
-    { 3.0f, 1.0f, 0, 0.0f },
+    { 3.0f, 1.0f, 0, 0.85f },
 };
 #else
 const gn_dial_t gn_dial[GN_HEIGHTS] = {

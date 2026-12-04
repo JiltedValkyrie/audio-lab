@@ -43,7 +43,7 @@ SH4DER-PVR's highlight-power-2 method with two grey terms, N.x N.z and N.y N.z. 
 - **White hold (tile):** a corner's sum is held so that its lit colour (baked + muzzle, brightest channel) x (1 + sum) stays under 0.85 of full white, and never over `GN_CAP`. Near the flash, where the tile is already bright, the relief fades; away from it the dial is as before. Both sides scale together, so the groove keeps its shape. Host, looking down at the worst pose: relief pixels above the flat tile and at or over 210 (0.85 x 0.97 tile white x 255): 33 without the hold, 2 with it. Wall heights have white 0: their stills are byte-identical with and without the hold (C08 and R01 views).
 - The floor lane at 0.6: the sawn joints flash as a bar across the corridor at the wall's strength (look review).
 - Soft on the floor: the dark side of a joint stays mid-dark. Worst case the level is `0.5 - 0.5 x 0.5 x 0.85` = 0.29, a texel at 0.58 of the picture; without it 0.075, a texel at 0.15 (COMPUTED, at the cap).
-- `GN_FLOOR_FULL 1` (game_nmap.h) gives every height the wall's dial: one line to switch.
+- `GN_FLOOR_FULL 1` (game_nmap.h) gives every height the wall's relief, gain and soft: one line to switch. The tile keeps its white hold (0.85) in both tables, so the lip stays under white either way.
 - Each map is normalised by its own largest slope, which is the tile-edge joint (the grout line on the small tile) in all six heights, so the same gain gives the same joint strength across them.
 
 ## H at every corner
