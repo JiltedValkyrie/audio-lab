@@ -1,7 +1,8 @@
 /* game_render.c: level drawing on the PVR (see game_render.h).
  *
- * Loads the level tiles and the relief maps into video memory, then each frame sends the view's
- * strips to the opaque list and the normal map cells (flat level, grey passes, wall tile).
+ * Loads the level tiles, the relief maps and the night sky (SKY.BIN) into video memory, then each
+ * frame sends the view's strips and sky strips to the opaque list and the normal map cells (flat
+ * level, grey passes, wall tile).
  *
  * Use: gr_init once after pvr_init, then gr_draw once a frame (it runs the whole scene).
  */
@@ -23,6 +24,13 @@
 #define HEIGHT_FILE "/cd/HEIGHT.BIN"
 #define GREY_BYTES (GN_SIDE * GN_SIDE)
 #define TILE_COUNT (LV_TEX_COUNT - 1)
+/* the yard's night sky, written by tools/sky_pack.py at disc build: header, window tile, mesh */
+#define SKY_FILE      "/cd/SKY.BIN"
+#define SKY_MAGIC     0x31594B53u      /* "SKY1" read little endian */
+#define SKY_HDR_BYTES 16
+#define SKY_QUAD_FLAT (4 * sizeof(gv_sky_cv_t))
+#define SKY_QUAD_TEX  (4 * sizeof(gv_sky_tv_t))
+#define SKY_TRI       (3 * sizeof(gv_sky_cv_t))
 
 static pvr_poly_hdr_t hdr;
 static pvr_poly_hdr_t hdr_tr;
@@ -34,6 +42,10 @@ static pvr_ptr_t tile_mem[LV_TEX_COUNT];
 static pvr_ptr_t grey_mem[GN_HEIGHTS][GN_TEXS];
 static int have_tex;
 static gr_nm_stats_t nm_stats;
+static pvr_poly_hdr_t hdr_sky;          /* the sky's window tile, point sampled, repeat */
+static pvr_ptr_t sky_mem;
+static gv_sky_mesh_t sky_mesh;
+static int have_sky;
 
 /* Loads TILES.BIN into video memory, a tile and an opaque header each texture id.
  * Returns 1 when every tile is in; 0 (file missing, short or no memory) draws untextured. */
@@ -178,6 +190,58 @@ static int load_nmap(void) {
     return 1;
 }
 
+/* Loads SKY.BIN: the window tile into video memory with its opaque header, the mesh into main
+ * RAM (kept for game_view), and the background colour. Returns 1 when the sky is in; 0 (file
+ * missing or short, wrong magic, no memory) leaves the plain background and no sky. */
+static int load_sky(void) {
+    file_t fd = fs_open(SKY_FILE, O_RDONLY);
+    if (fd < 0) {
+        printf("sky: %s missing, no sky\n", SKY_FILE);
+        return 0;
+    }
+    uint32_t head[SKY_HDR_BYTES / 4];
+    int ok = fs_read(fd, head, SKY_HDR_BYTES) == SKY_HDR_BYTES && head[0] == SKY_MAGIC;
+    const int nflat = (int)(head[2] & 0xFFFFu);
+    const int ntex = (int)(head[2] >> 16);
+    const int ntri = (int)(head[3] & 0xFFFFu);
+    const size_t mesh_bytes = nflat * SKY_QUAD_FLAT + ntex * SKY_QUAD_TEX + ntri * SKY_TRI;
+    uint8_t *tile = ok ? (uint8_t *)memalign(32, TILE_BYTES) : NULL;
+    uint8_t *mesh = ok ? (uint8_t *)memalign(32, mesh_bytes) : NULL;
+    ok = ok && tile && mesh && fs_read(fd, tile, TILE_BYTES) == (ssize_t)TILE_BYTES
+         && fs_read(fd, mesh, mesh_bytes) == (ssize_t)mesh_bytes;
+    fs_close(fd);
+    if (ok) {
+        sky_mem = pvr_mem_malloc(TILE_BYTES);
+        ok = sky_mem != NULL;
+    }
+    if (!ok) {
+        printf("sky: %s short, wrong or no memory: no sky\n", SKY_FILE);
+        free(tile);
+        free(mesh);
+        return 0;
+    }
+    pvr_txr_load(tile, sky_mem, TILE_BYTES);
+    free(tile);
+    pvr_poly_cxt_t c;
+    pvr_poly_cxt_txr(&c, PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED, 64, 64,
+                     sky_mem, PVR_FILTER_NONE);
+    c.gen.culling = PVR_CULLING_NONE;
+    pvr_poly_compile(&hdr_sky, &c);
+    sky_mesh.nflat = nflat;
+    sky_mesh.ntex = ntex;
+    sky_mesh.ntri = ntri;
+    sky_mesh.flat = (const gv_sky_cv_t *)mesh;
+    sky_mesh.tex = (const gv_sky_tv_t *)(mesh + nflat * SKY_QUAD_FLAT);
+    sky_mesh.tri = (const gv_sky_cv_t *)(mesh + nflat * SKY_QUAD_FLAT + ntex * SKY_QUAD_TEX);
+    gv_sky_mesh(&sky_mesh);
+    const uint32_t bg = head[1];
+    pvr_set_bg_color((float)((bg >> 16) & 255u) / 255.0f, (float)((bg >> 8) & 255u) / 255.0f,
+                     (float)(bg & 255u) / 255.0f);
+    printf("sky: %d flat, %d textured, %d stars, mesh %u B, VRAM free %u B after\n", nflat, ntex,
+           ntri, (unsigned)mesh_bytes, (unsigned)pvr_mem_available());
+    return 1;
+}
+
 /* See game_render.h. */
 void gr_init(void) {
     pvr_set_bg_color(8.0f / 255.0f, 8.0f / 255.0f, 8.0f / 255.0f);
@@ -196,6 +260,7 @@ void gr_init(void) {
         printf("tex: %s missing or short, level draws untextured\n", TILE_FILE);
     }
     load_nmap();
+    have_sky = load_sky();
 }
 
 /* Sends vertex s through the store queues (direct render); eol ends the strip. */
@@ -219,6 +284,25 @@ static void strips(const gv_vert_t *v, const uint16_t *len, int ns) {
         int n = len[s];
         for (int k = 0; k < n; ++k) {
             put(&v[o + k], k == n - 1);
+        }
+        o += n;
+    }
+}
+
+/* The sky strips of kind under header h, the header sent once when any. */
+static void sky_pass(const gv_frame_t *f, int kind, const pvr_poly_hdr_t *h) {
+    int o = 0;
+    int any = 0;
+    for (int s = 0; s < f->sns; ++s) {
+        const int n = f->sky_len[s];
+        if (f->sky_kind[s] == kind) {
+            if (!any) {
+                pvr_prim(h, sizeof(*h));
+                any = 1;
+            }
+            for (int k = 0; k < n; ++k) {
+                put(&f->sv[o + k], k == n - 1);
+            }
         }
         o += n;
     }
@@ -334,6 +418,10 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
     pvr_list_begin(PVR_LIST_OP_POLY);
     for (int t = LV_TEX_NONE; t < LV_TEX_COUNT; ++t) {
         level_pass(f, t);
+    }
+    if (have_sky && f->sns) {                         /* far behind the level: depth hides it */
+        sky_pass(f, GV_SKY_FLAT, &hdr);
+        sky_pass(f, GV_SKY_TEX, &hdr_sky);
     }
     if (f->ncell && sh4der_normalmap_send_header(&hdr)) {    /* cells' flat level: grey, at half */
         nm_stats.ta_bytes += 32;

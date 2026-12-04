@@ -47,8 +47,32 @@ typedef struct {
     uint8_t g[GN_MAPS][GV_NM_VERTS];
 } gv_cell_t;
 
+/* The night sky round the open-top room (tools/sky_pack.py, SKY.BIN): world-fixed quads in strip
+ * order (bottom left, bottom right, top left, top right, seen from the yard) and star triangles,
+ * metres in level axes. Flat quads and stars carry a colour, textured quads u v in tile repeats. */
+typedef struct { float x, y, z; uint32_t argb; } gv_sky_cv_t;
+typedef struct { float x, y, z, u, v; } gv_sky_tv_t;
+typedef struct {
+    int nflat;
+    int ntex;
+    int ntri;
+    const gv_sky_cv_t *flat;       /* nflat x 4 */
+    const gv_sky_tv_t *tex;        /* ntex x 4 */
+    const gv_sky_cv_t *tri;        /* ntri x 3 */
+} gv_sky_mesh_t;
+#define GV_SKY_VERTS  256           /* cap for sky strip vertices a frame */
+#define GV_SKY_STRIPS 64
+#define GV_SKY_FLAT   0             /* sky strip kinds: vertex colour, or the window tile x white */
+#define GV_SKY_TEX    1
+
 typedef struct {
     gv_vert_t v[GV_MAX_VERTS]; uint16_t strip_len[GV_MAX_STRIPS]; uint8_t strip_tex[GV_MAX_STRIPS];
+    gv_vert_t sv[GV_SKY_VERTS];
+    uint16_t sky_len[GV_SKY_STRIPS];
+    uint8_t sky_kind[GV_SKY_STRIPS];
+    int snv;
+    int sns;
+    int sky_dropped;
     gv_cell_t cell[GV_NM_CELLS]; int ncell, cells_dropped;
     int nv, ns;
     int faces_in, faces_back, faces_clip, faces_side, rooms_drawn, dropped;     /* stats of the last build */
@@ -72,6 +96,11 @@ typedef struct {
 #define GV_SKY_CAP  217.0f          /* the flash lifts a channel to 0.85 x 255 at most */
 
 /* Builds the view of player state s: strips and normal map cells into f. light: the muzzle
- * light, sky: the sky flash; either may be NULL. */
+ * light, sky: the sky flash; either may be NULL. When the mesh is set and sky->room is in view,
+ * also the sky strips (sv, sky_len, sky_kind) of that room's backdrop. */
 void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const gv_sky_t *sky);
+
+/* Sets the sky backdrop gv_build draws round the open-top room; m is kept, not copied (NULL = no
+ * sky). No return. */
+void gv_sky_mesh(const gv_sky_mesh_t *m);
 #endif

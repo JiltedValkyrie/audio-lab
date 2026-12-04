@@ -42,6 +42,8 @@ if ($App -eq "game_app") {   # the level's detail tiles: made by level_tiles.py,
     if ($LASTEXITCODE) { throw "level_tiles failed, see build\build.log" }
     & python (Join-Path $root "tools\level_tex.py") $tiles (Join-Path $stage "TILES.BIN") (Join-Path $stage "HEIGHT.BIN") 2>&1 | Tee-Object -FilePath $log -Append
     if ($LASTEXITCODE) { throw "level_tex failed, see build\build.log" }
+    & python (Join-Path $root "tools\sky_pack.py") (Join-Path $stage "SKY.BIN") 2>&1 | Tee-Object -FilePath $log -Append   # the yard's night sky from level_sky.py: geometry and window tile
+    if ($LASTEXITCODE) { throw "sky_pack failed, see build\build.log" }
 }
 $dcout = $cfg["DC_OUT"]; New-Item -ItemType Directory -Force $dcout | Out-Null
 if (-not $Out) { $Out = Join-Path $dcout "dc-$name-test.cdi" }

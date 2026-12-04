@@ -9,7 +9,7 @@ sources: [src/demo/walk/game_render.c, src/demo/walk/game_render.h, src/demo/wal
 **What you will learn:** how a game_view frame reaches the PVR, which headers and textures it uses, the list order, and the cost.
 **For:** anyone adding a render pass (for example a render-to-texture layer) or changing the level's textures.
 
-`gr_init` once after `pvr_init` loads the level tiles and the relief maps into video memory and compiles the headers. `gr_draw` once a frame runs the whole scene: wait ready, begin; opaque list (the level by texture, the normal map cells' flat level, then the pistol); translucent list (the normal map passes, then the additive effects); finish. `gr_nm_stats` gives the last scene's normal map cells, draws, TA bytes and the CPU ms of the whole submit.
+`gr_init` once after `pvr_init` loads the level tiles, the relief maps and the night sky (`SKY.BIN`, see [level-sky.md](level-sky.md)) into video memory and compiles the headers. `gr_draw` once a frame runs the whole scene: wait ready, begin; opaque list (the level by texture, the sky strips, the normal map cells' flat level, then the pistol); translucent list (the normal map passes, then the additive effects); finish. `gr_nm_stats` gives the last scene's normal map cells, draws, TA bytes and the CPU ms of the whole submit.
 
 ## Rules
 

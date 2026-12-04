@@ -1,7 +1,8 @@
 /* game_render.h: PVR submit of a game_view frame.
  *
- * Loads the level tiles and the relief maps into video memory, then each frame sends the level
- * strips, the normal map cells and the pistol to the opaque list and the normal map passes and
+ * Loads the level tiles, the relief maps and the night sky into video memory, then each frame
+ * sends the level strips, the sky strips, the normal map cells and the pistol to the opaque list
+ * and the normal map passes and
  * the additive effects to the translucent list (drawn in the order sent: autosort off).
  *
  * Use: gr_init once after pvr_init; gr_draw once a frame (it runs the whole scene); gr_nm_stats
@@ -20,12 +21,13 @@ typedef struct {
     float submit_ms;                /* CPU ms of the whole submit */
 } gr_nm_stats_t;
 
-/* Compiles the headers and loads tiles and relief maps (prints VRAM free). No input, no return;
- * missing assets leave the level untextured or without relief. */
+/* Compiles the headers and loads tiles, relief maps and the sky (prints VRAM free), and hands
+ * the sky mesh to game_view. No input, no return; missing assets leave the level untextured,
+ * without relief or without sky. */
 void gr_init(void);
 
 /* One whole scene of frame f, the pistol gun and the additive effects fx: wait ready, begin,
- * opaque list (level, normal map flat cells, pistol), translucent list (normal map passes,
+ * opaque list (level, sky, normal map flat cells, pistol), translucent list (normal map passes,
  * effects), finish. No return. */
 void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx);
 

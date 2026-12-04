@@ -2,7 +2,7 @@
 title: Night sky and skyline of the yard (level_sky)
 tags: [module, walk-demo, graphics, pvr, tool]
 updated: 2026-12-04
-sources: [tools/level_sky.py; level export v5 (room R03 without a ceiling); host mock renders of the generator's own output]
+sources: [tools/level_sky.py; tools/sky_pack.py; src/demo/walk/game_render.c; src/demo/walk/game_view.c; level export v5 (room R03 without a ceiling); host mock renders of the generator's own output; host renders of game_view's sky strips]
 ---
 # Night sky and skyline of the yard (level_sky)
 
@@ -32,6 +32,23 @@ The tool also writes `sky_puddles.txt`, the yard's three puddles for the planar 
 A quad's vertices are in strip order (bottom left, bottom right, top left, top right, seen from the yard). The first 64 flat quads are the four sky rings, 16 quads each, in ring order, so a renderer may join each ring into one strip.
 
 The output is the same bytes on every run: all choices come from a fixed integer hash.
+
+## In the game: SKY.BIN, loader, draw
+
+- **Disc file:** `tools/sky_pack.py` imports the generator and writes `SKY.BIN` (build step in `tools/build.ps1`, next to `TILES.BIN`): a 16 B header (`SKY1`, background colour, the three counts), the window tile as 64 x 64 RGB565 twiddled (8,192 B, row 0 = v 0, as `level_tex.py`), then the flat quads (x y z float + colour, 64 B a quad), the textured quads (x y z u v, 80 B a quad) and the stars (48 B each). 18,928 B for the current backdrop.
+- **Load (`game_render.c` `load_sky`, once at start):** the tile into video memory with an opaque header, point sampled, repeat; the mesh (10,720 B) into main RAM, kept and handed to `game_view` (`gv_sky_mesh`); the background colour set to the top band. A missing, short or wrong file leaves the old plain background and no sky.
+- **Build (`game_view.c` `sky_build_`, a frame):** only when the open-top room (`gv_sky_t.room`, the room the sky flash uses) is in view. Every quad and star is put through the view matrix; one wholly behind the eye or outside one side plane is dropped, one wholly in front is dropped when its screen box misses that room's portal rectangle, and one across the near plane is clipped. The rest go to their own strip buffer (`sv`, cap `GV_SKY_VERTS` 256, `GV_SKY_STRIPS` 64), so the sky never takes room from the level's.
+- **Draw (`gr_draw`):** in the opaque list after the level, flat strips under the level's colour header, textured strips under the sky header. The level is nearer, so depth hides the sky wherever a wall or roof stands.
+- **KOS path:** `fs_open` / `fs_read`, `pvr_mem_malloc`, `pvr_txr_load`, `pvr_poly_cxt_txr` / `pvr_poly_compile`, `pvr_prim`, direct render (`pvr_dr_target` / `pvr_dr_commit`), `pvr_set_bg_color`.
+- **Builds without the sound side:** the open-top room comes from the sound build's rooms (`al_out_room`), so a build without it draws no sky.
+
+| Item | Value | Status |
+|---|---|---|
+| Sky strips a frame, yard views | worst 201 vertices, 53 strips over a sweep of 576 views (6 spots, 16 headings, 6 pitches); 104 to 148 in four sample views | MEASURED (host) |
+| TA a frame | at most 201 x 32 B + 2 headers = 6,496 B; 3.4 to 4.8 KB in the sample views | MEASURED (host) |
+| Main RAM | mesh 10,720 B (heap) + strip buffer 6,348 B (bss) + code 2,668 B | MEASURED (sh-elf-size, KOS build) |
+| Video memory | 8,192 B | FACT |
+| CPU | 132 quads and 40 stars through the view matrix a frame while the yard is in view | FACT (code); time OPEN until a boot |
 
 ## The parts
 

@@ -44,18 +44,25 @@ static uint8_t grey_byte_(float g) {
     return (uint8_t)(shz_saturatef(g) * 255.0f + 0.5f);
 }
 
-static void emit(gv_frame_t *f, const cv_t *p, int n, int tex) {
-    if (f->nv + n > GV_MAX_VERTS || f->ns >= GV_MAX_STRIPS) { ++f->dropped; return; }
+/* Projects convex polygon p (n corners round the edge, camera space, n <= 8) into out as one
+ * strip in zig-zag order 0, 1, n-1, 2, ... */
+static void zigzag_(gv_vert_t *out, const cv_t *p, int n) {
     int i = 1, j = n - 1, k = 0;
     int order[8]; order[k++] = 0;
     while (k < n) { order[k++] = i++; if (k < n) order[k++] = j--; }
     for (k = 0; k < n; ++k) {
         const cv_t *c = &p[order[k]]; float iz = inv_(c->z);
-        gv_vert_t *o = &f->v[f->nv++];
+        gv_vert_t *o = &out[k];
         o->x = 320.0f + GV_FOCAL * c->x * iz; o->y = 240.0f - GV_FOCAL * c->y * iz; o->z = iz;
         o->argb = 0xFF000000u | ((uint32_t)c->r << 16) | ((uint32_t)c->g << 8) | (uint32_t)c->b;
         o->u = c->u; o->v = c->v;
     }
+}
+
+static void emit(gv_frame_t *f, const cv_t *p, int n, int tex) {
+    if (f->nv + n > GV_MAX_VERTS || f->ns >= GV_MAX_STRIPS) { ++f->dropped; return; }
+    zigzag_(&f->v[f->nv], p, n);
+    f->nv += n;
     f->strip_tex[f->ns] = (uint8_t)tex;
     f->strip_len[f->ns++] = (uint16_t)n;
 }
@@ -222,9 +229,133 @@ static void add_sky_(cv_t *c, float nz, float k) {
     c->b = sky_channel_(c->b, w, GV_SKY_B_C);
 }
 
+static const gv_sky_mesh_t *g_sky;
+
+/* See game_view.h. */
+void gv_sky_mesh(const gv_sky_mesh_t *m) {
+    g_sky = m;
+}
+
+/* One sky corner at world (x, y, z): camera space from the loaded view matrix, colour argb,
+ * texture coordinates u v. */
+static cv_t sky_corner_(float x, float y, float z, uint32_t argb, float u, float v) {
+    cv_t c;
+    float o[3];
+    xm_tf(x, y, z, o);
+    c.x = o[0];
+    c.y = o[1];
+    c.z = o[2];
+    c.r = (float)((argb >> 16) & 255u);
+    c.g = (float)((argb >> 8) & 255u);
+    c.b = (float)(argb & 255u);
+    c.u = u;
+    c.v = v;
+    c.wx = x;
+    c.wy = y;
+    c.wz = z;
+    return c;
+}
+
+/* Sky polygon p (n corners round the edge, camera space) of kind GV_SKY_FLAT or GV_SKY_TEX into
+ * the sky strips: dropped when behind the eye, outside one side plane, or (whole in front)
+ * outside screen rectangle rect; clipped at the near plane otherwise. */
+static void sky_poly_(gv_frame_t *f, const cv_t *p, int n, int kind, const float *rect) {
+    int behind = 0;
+    unsigned all = 15u;
+    for (int k = 0; k < n; ++k) {
+        const cv_t *c = &p[k];
+        behind += c->z < GV_NEAR;
+        all &= (c->x > GV_TANX * c->z ? 1u : 0u) | (c->x < -GV_TANX * c->z ? 2u : 0u)
+               | (c->y > GV_TANY * c->z ? 4u : 0u) | (c->y < -GV_TANY * c->z ? 8u : 0u);
+    }
+    if (behind == n || all) {
+        return;
+    }
+    cv_t q[8];
+    int nq = 0;
+    if (!behind) {
+        float x0 = 1e9f;
+        float y0 = 1e9f;
+        float x1 = -1e9f;
+        float y1 = -1e9f;
+        for (int k = 0; k < n; ++k) {
+            const float iz = inv_(p[k].z);
+            const float px = 320.0f + GV_FOCAL * p[k].x * iz;
+            const float py = 240.0f - GV_FOCAL * p[k].y * iz;
+            x0 = shz_fminf(px, x0);
+            x1 = shz_fmaxf(px, x1);
+            y0 = shz_fminf(py, y0);
+            y1 = shz_fmaxf(py, y1);
+        }
+        if (x1 < rect[0] || x0 > rect[2] || y1 < rect[1] || y0 > rect[3]) {
+            return;
+        }
+        for (int k = 0; k < n; ++k) {
+            q[nq++] = p[k];
+        }
+    } else {
+        for (int k = 0; k < n; ++k) {
+            const cv_t *a = &p[k];
+            const cv_t *b = &p[(k + 1) % n];
+            const int ia = a->z >= GV_NEAR;
+            const int ib = b->z >= GV_NEAR;
+            if (ia) {
+                q[nq++] = *a;
+            }
+            if (ia != ib) {
+                q[nq++] = lerp_cv(a, b, (GV_NEAR - a->z) / (b->z - a->z));
+            }
+        }
+    }
+    if (nq < 3) {
+        return;
+    }
+    if (f->snv + nq > GV_SKY_VERTS || f->sns >= GV_SKY_STRIPS) {
+        ++f->sky_dropped;
+        return;
+    }
+    zigzag_(&f->sv[f->snv], q, nq);
+    f->snv += nq;
+    f->sky_kind[f->sns] = (uint8_t)kind;
+    f->sky_len[f->sns++] = (uint16_t)nq;
+}
+
+/* The sky strips of the whole backdrop, culled to screen rectangle rect (the open-top room's
+ * portal rectangle). Needs the view matrix loaded. A quad's strip order (bottom left, bottom
+ * right, top left, top right) is walked round the edge as 0, 1, 3, 2. */
+static void sky_build_(gv_frame_t *f, const float *rect) {
+    static const int round_[4] = { 0, 1, 3, 2 };
+    const gv_sky_mesh_t *m = g_sky;
+    cv_t p[4];
+    for (int i = 0; i < m->nflat; ++i) {
+        for (int k = 0; k < 4; ++k) {
+            const gv_sky_cv_t *s = &m->flat[i * 4 + round_[k]];
+            p[k] = sky_corner_(s->x, s->y, s->z, s->argb, 0.0f, 0.0f);
+        }
+        sky_poly_(f, p, 4, GV_SKY_FLAT, rect);
+    }
+    for (int i = 0; i < m->ntex; ++i) {
+        for (int k = 0; k < 4; ++k) {
+            const gv_sky_tv_t *s = &m->tex[i * 4 + round_[k]];
+            p[k] = sky_corner_(s->x, s->y, s->z, 0xFFFFFFFFu, s->u, s->v);
+        }
+        sky_poly_(f, p, 4, GV_SKY_TEX, rect);
+    }
+    for (int i = 0; i < m->ntri; ++i) {
+        for (int k = 0; k < 3; ++k) {
+            const gv_sky_cv_t *s = &m->tri[i * 3 + k];
+            p[k] = sky_corner_(s->x, s->y, s->z, s->argb, 0.0f, 0.0f);
+        }
+        sky_poly_(f, p, 3, GV_SKY_FLAT, rect);
+    }
+}
+
 void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const gv_sky_t *sky) {
     f->nv = f->ns = 0; f->faces_in = f->faces_back = f->faces_clip = f->faces_side = f->rooms_drawn = f->dropped = 0;
     f->ncell = f->cells_dropped = 0;
+    f->snv = 0;
+    f->sns = 0;
+    f->sky_dropped = 0;
     if (s->room < 0) return;
     float sy, cy, sp, cp; sincos_(s->yaw, &sy, &cy); sincos_(s->pitch, &sp, &cp);
     float ex = s->x, ey = s->y, ez = s->z + GM_EYE;
@@ -279,7 +410,10 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
         }
         if (!grown) break;
     }
-    uint16_t nbr = 0;                                           /* rooms joined to the muzzle's room by an open edge: lit at GV_LIGHT_NEAR */
+    if (g_sky && sky && sky->room >= 0 && (vis & (1u << sky->room))) {
+        sky_build_(f, rr[sky->room]);
+    }
+    uint16_t nbr = 0;                                          /* rooms joined to the muzzle's room by an open edge: lit at GV_LIGHT_NEAR */
     if (light && light->k > 0.0f && light->room >= 0)
         for (int e = 0; e < lv_edge_count; ++e) {
             if (!lv_edge[e].open) continue;
