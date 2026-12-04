@@ -69,7 +69,7 @@ OBJS += build/game_move.o build/game_view.o build/game_render.o build/level_data
 GAME_AUDIO ?= 1
 ifeq ($(GAME_AUDIO),1)
 CFLAGS_ALL += -DGAME_AUDIO
-OBJS += build/aica_reg.o build/al_shadow.o build/al_pool.o build/walk_audio.o build/al_rooms_data.o build/knock_lib.o build/al_dsp.o build/al_dsp_data.o build/knock_data.o build/knock_screen.o
+OBJS += build/aica_reg.o build/al_shadow.o build/al_pool.o build/al_bed.o build/walk_audio.o build/al_rooms_data.o build/knock_lib.o build/al_dsp.o build/al_dsp_data.o build/knock_data.o build/knock_screen.o
 endif
 endif
 all: $(TARGET)

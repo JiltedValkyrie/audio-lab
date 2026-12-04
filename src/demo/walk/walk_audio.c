@@ -4,9 +4,11 @@
  * Room reverb: the Knock's 44-step DSP program with the listener's room preset (al_rooms.h, baked from the level). Walking into a room of the same delay class
  * morphs the COEF words over 300 ms (no ring clear, no dip); a class change (the hall door) fades the outputs (about 75 ms), clears the ring in slices (about 64 ms)
  * and loads the new tables: a dip of about 140 ms in the tail. A room with no preset (the junction) keeps the reverb it is entered with.
+ * Ambient beds (al_bed.c): BED_HALL, BED_CORR, BED_SMALL.PCM, PCM16 mono 11025 Hz 5.0 s loops, one voice each, the room's bed up and the others silent, TL and cutoff
+ * ramped 300 ms at a doorway beside the reverb morph (table al_bed_rooms, tools/game_rooms.py). A missing bed file = that bed silent.
  * Disc files: STEP_C1..3.PCM, STEP_S1..3.PCM (optional), SHOT.PCM, HIT.PCM, raw PCM16 mono 22050 Hz, staged by the image build, never in git. A missing file = that sound silent.
  * Cost (sh-elf-size): SH-4 RAM static 0.4 KB here (385 B: clip table, morph state), code 2.1 KB (2,071 B) + al_pool + al_shadow; AICA RAM ring 65.5 KB (65,536 B) + clips (sizes printed at load);
- * AICA voices 24 of 64; DSP 44 of 128 steps; VRAM 0. Audio thread wakes every 1 ms (game_app sets thd_set_hz(1000)).
+ * AICA voices 27 of 64 (24 pool + 3 beds); AICA RAM beds 330.8 KB (3 x 110,272 B = 330,816 B, 32 B rounding); DSP 44 of 128 steps; VRAM 0. Audio thread wakes every 1 ms (game_app sets thd_set_hz(1000)).
  */
 #include <stdio.h>
 #include <string.h>
@@ -17,12 +19,14 @@
 #include "al_mbox.h"
 #include "al_pool.h"
 #include "al_rooms.h"
+#include "al_bed.h"
 #include "al_shadow.h"
 #include "knock_data.h"
 #include "al_dsp.h"
 #include "level_data.h"
 
 #define FS_CLIP       22050u
+#define FS_BED        11025u
 #define MORPH_STEPS   10u
 #define MORPH_STEP_MS 30u           /* 10 x 30 ms = 300 ms COEF morph between rooms of one class */
 #define STEP_TL       40u           /* -15 dB at the working 0.375 dB a unit: steps under the shots (design, ESTIMATE) */
@@ -51,7 +55,20 @@ static uint32_t ms(void) { return (uint32_t)timer_ms_gettime64(); }
 
 static int s13(uint16_t v) { return (v & 0x1000u) ? (int)v - 0x2000 : (int)v; }   /* COEF 13-bit two's complement */
 
+static int bed_room = -1;
+
+static void bed_enter(int r, uint32_t now) {      /* every room, the junction too: its bed, the others silent, 300 ms ramp */
+    if (r < 0 || r >= (int)AL_ROOMS || r == bed_room) return;
+    bed_room = r;
+    const al_bed_room_t *B = &al_bed_rooms[r];
+    al_bed_mix_t m;
+    for (unsigned i = 0; i < AL_BEDS; ++i) { m.tl[i] = AL_BED_SILENT; m.flv[i] = B->flv; }
+    if (B->bed < AL_BEDS) m.tl[B->bed] = B->tl;
+    al_bed_go(&m, now);
+}
+
 static void room_enter(int r, uint32_t now) {
+    bed_enter(r, now);
     if (r < 0 || r >= (int)AL_ROOMS || !al_rooms[r].has) return;     /* outside or no preset: keep the reverb */
     if (r == cur_room) return;
     const al_room_t *R = &al_rooms[r];
@@ -111,11 +128,13 @@ static void *audio_main(void *unused) {
         int fresh = al_mbox_get_listener(&l);
         if (fresh && l.room != cur_room) room_enter(l.room == AL_ROOM_NONE ? -1 : (int)l.room, now);
         morph_tick(now);
+        al_bed_tick(now);
         al_mix_t mix = { al_dsp_ok(), feed };
         al_pool_tick(fresh ? &l : NULL, &mix, now);
         thd_sleep(1);
     }
     al_pool_all_off();
+    al_bed_off();
     al_dsp_fade();
     al_dsp_stop();
     return NULL;
@@ -136,6 +155,8 @@ void al_audio_start(void) {
     if (!soft_own) printf("AL: no soft step clips, soft floors reuse the hard set (TL +%u, 2 kHz cutoff)\n", SOFT_TL);
     if (al_clip_load(&shot, "/cd/SHOT.PCM", FS_CLIP) < 0) printf("AL: SHOT.PCM missing, shots silent\n");
     if (al_clip_load(&hit, "/cd/HIT.PCM", FS_CLIP) < 0) printf("AL: HIT.PCM missing, impacts silent\n");
+    static const char *const bp[AL_BEDS] = { "/cd/BED_HALL.PCM", "/cd/BED_CORR.PCM", "/cd/BED_SMALL.PCM" };   /* index = al_bed_rooms bed */
+    for (unsigned i = 0; i < AL_BEDS; ++i) al_bed_load(i, bp[i], FS_BED);
     printf("AL: sound RAM free %lu KB after the clips\n", (unsigned long)(snd_mem_available() / 1024));
     quit = 0;
     th = thd_create(0, audio_main, NULL);

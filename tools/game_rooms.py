@@ -12,6 +12,10 @@ sys.path.insert(0, here)
 import knockgen as k
 
 CLS = {"small": 0, "medium": 1, "large": 2}
+# Ambient bed per room type (src/core/al_bed.h): bed 0 hall, 1 corridor, 2 small room. TL about -30 dB under the demo level, start soft (ESTIMATE, owner judges by ear);
+# cutoff: open, a closet and an alcove 4 kHz (small, soft: darker). Junction = corridor bed.
+BED = {"hall": (0, 80, "open"), "corridor": (1, 84, "open"), None: (1, 84, "open"), "room": (2, 88, "open"), "alcove": (2, 88, 4000), "closet": (2, 88, 4000)}
+OPEN = 0x1F95   # al_bed.h AL_BED_OPEN = flv(11000)
 
 
 def level_rooms_and_edges(path):
@@ -26,9 +30,11 @@ def main():
     src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "build", "rooms_baked.json")
     baked = {r["id"]: r for r in json.load(open(src, encoding="utf-8"))["rooms"]}
     ids, edges = level_rooms_and_edges(os.path.join(here, "..", "src", "demo", "walk", "level_data.c"))
-    rows = []
+    rows, beds = [], []
     for rid in ids:
         r = baked.get(rid)
+        b, tl, cut = BED[r.get("type") if r else None]
+        beds.append((rid, b, tl, OPEN if cut == "open" else k.flv(cut), cut))
         if not r or "skip" in r:
             rows.append(dict(id=rid, has=0, cls=0, send=0, rt=0, coef=[0] * k.NSTEPS, madrs=[0] * 14, note=r.get("skip", "not baked") if r else "not baked"))
             continue
@@ -60,6 +66,11 @@ def main():
         rb, ri = (bus["isel"], bus["imxl"]) if bus else (0, 0)
         fdl, fdp = (max(dl, bus["adl"]), bus["adp"]) if bus else (dl, dp)
         L.append("    { %d, %d, %d, %d, %d, %d },   /* %+7.2f deg */" % (dl, dp, rb, ri, fdl, fdp, az))
+    L.append("};")
+    L.append("")
+    L.append("const al_bed_room_t al_bed_rooms[AL_ROOMS] = {")
+    for rid, b, tl, fl, cut in beds:
+        L.append("    { %d, %d, 0x%04X },   /* %s %s */" % (b, tl, fl, rid, "open" if cut == "open" else "%d Hz" % cut))
     L.append("};")
     L.append("")
     out =os.path.join(here, "..", "src", "demo", "walk", "al_rooms_data.c")

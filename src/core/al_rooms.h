@@ -27,4 +27,8 @@ extern const al_room_t al_rooms[AL_ROOMS];
 typedef struct { uint8_t disdl, dipan, rbus, rim, fdl, fdp; } al_pan_t;
 extern const al_pan_t al_pan[AL_PAN_N];
 
+/* Ambient bed per room (same file, same tool, tools/game_rooms.py BED): which bed (src/core/al_bed.h), its TL and cutoff; the other beds are silent. 40 B const. */
+typedef struct { uint8_t bed, tl; uint16_t flv; } al_bed_room_t;
+extern const al_bed_room_t al_bed_rooms[AL_ROOMS];
+
 #endif

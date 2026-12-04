@@ -80,3 +80,16 @@ const al_pan_t al_pan[AL_PAN_N] = {
     { 9, 15, 3, 15, 15, 15 },   /* +168.75 deg */
     { 7, 15, 3, 15, 15, 15 },   /* +174.38 deg */
 };
+
+const al_bed_room_t al_bed_rooms[AL_ROOMS] = {
+    { 1, 84, 0x1F95 },   /* C07 open */
+    { 1, 84, 0x1F95 },   /* C08 open */
+    { 1, 84, 0x1F95 },   /* C09 open */
+    { 1, 84, 0x1F95 },   /* C10 open */
+    { 1, 84, 0x1F95 },   /* J06 open */
+    { 0, 80, 0x1F95 },   /* R01 open */
+    { 2, 88, 0x1F95 },   /* R02 open */
+    { 2, 88, 0x1F95 },   /* R03 open */
+    { 2, 88, 0x1EBD },   /* R04 4000 Hz */
+    { 2, 88, 0x1EBD },   /* R05 4000 Hz */
+};

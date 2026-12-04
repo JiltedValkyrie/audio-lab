@@ -95,6 +95,18 @@ A gunshot beat could replace or add to the knock. Three shots in one sequence: a
 
 **Open:** identity of the pack; the binding EULA text; whether video and derived-file redistribution are allowed; the licensee's purchase record (the project team states who the licensee is; this is not verified here).
 
+## Licence summary: Bluezone Eternity Ethereal (2026-12-03)
+
+Used for the three walk demo ambient beds (hall, corridor, small room). Source: the licence agreement PDF in the pack folder of the owner's library, read by Lead. Summary (REPORTED from that PDF):
+
+- Purchaser only.
+- Original projects, commercial or non-commercial.
+- No sharing of the sounds.
+- Not transferable.
+- No reuse in sample packs or instruments.
+
+Here: private builds only, never in git, never shared raw (THIRD_PARTY_NOTICES row).
+
 ## Related
 
 [Release needs](release-needs.md), [the room demo script](the-knock.md), [concept v2](concept-v2.md).
