@@ -15,7 +15,7 @@
 #include "game_render.h"
 #include "level_data.h"
 #ifdef GAME_AUDIO
-extern void al_audio_start(void);       /* audio thread that consumes al_mbox (Senior) */
+extern void al_audio_start(void);       /* audio thread that consumes al_mbox */
 extern void al_audio_stop(void);
 extern int al_spike_run(void);          /* after al_audio_stop: draws its own screen, returns 0 when closed, -1 if setup failed */
 #endif
