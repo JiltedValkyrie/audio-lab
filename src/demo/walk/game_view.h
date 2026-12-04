@@ -43,6 +43,11 @@ typedef struct {
     float z;
     float k;
     int room;
+#if GAME_TORCH
+    float torch;             /* the torch's near add at the eye (game_torch.h gt_near), 0 = off:
+                                every vertex within GT_REACH_M of the eye gains
+                                torch x (1 - d^2 / reach^2) of full colour, amber */
+#endif
 } gv_light_t;
 #define GV_LIGHT_PEAK 1.6f                 /* k at the shot (game_gun.h GG_LAMP_PEAK is this) */
 
@@ -123,6 +128,10 @@ typedef struct {
     int faces_side;
     int rooms_drawn;
     int dropped;
+#if GAME_TORCH
+    float lum_sum;           /* torch on: baked luminance (0..1) summed over the level vertices */
+    int lum_n;               /* within GT_SAMPLE_M of the eye and in front, and their count */
+#endif
 } gv_frame_t;
 
 /* The sky flash of a lightning strike (game_storm.h): the open-top room whole, rooms through

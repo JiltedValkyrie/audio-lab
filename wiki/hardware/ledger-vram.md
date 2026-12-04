@@ -29,7 +29,26 @@ sources: [KallistiOS pvr.h pvr_default_params and pvr_buffers.c buffer layout; s
 
 Texture pool: 8,388,608 - 2,599,168 = 5,789,440 B (COMPUTED; the boot line `GAME: VRAM free ... at start` measures it, less allocator overhead).
 
-A frame's vertex data sits in one set's vertex buffer (524,288 B). The worst yard frame is about 80,000 B, plus about 16,500 B for a mirror scene (ESTIMATE). The look batch adds, a frame: the first-person hands 10,112 B (12,800 B at their 400-triangle limit), the pistol's chrome pass 416 B, the ceiling light planes 384 B each (at most 5,376 B for all 14), the grain and vignette mesh 3,488 B. Worst frame with all of it: 80,000 + 16,500 + 12,800 + 416 + 5,376 + 3,488 = 118,580 B = 22.6 % of one vertex buffer, 405,708 B left (ESTIMATE: a sum of counted parts, not a count of one frame).
+## Vertex buffer use a frame
+
+A scene's vertex data and polygon headers go into one set's vertex buffer (524,288 B). 32 B a vertex, 32 B a header, headers counted.
+
+| Part | Worst, bytes | Status |
+|---|---|---|
+| Level strips, screen scene (puddle patches in) | 47,232 B: 1,467 of the 2,048-vertex cap, 9 headers | MEASURED (host sweep) |
+| Sky, yard views | 6,496 B | MEASURED (host, wiki/modules/level-sky.md) |
+| Pistol and shot effects | 4,224 B in the worst screen view | MEASURED (host sweep) |
+| Puddle reflection layer | 13,952 B | MEASURED (host sweep) |
+| Echo rings | 672 B in the worst screen view | MEASURED (host sweep) |
+| Torch | 9,856 B in the worst screen view (306 vertices, 2 headers, the mesh cap); 0 while off | MEASURED (host sweep) |
+| Relief cells of the muzzle flash | 42,848 B | COMPUTED (the code's caps, not swept) |
+| Mirror target scene (level only, no sky) | 41,600 B | MEASURED (host sweep) |
+| Look batch: hands 12,800 B at the 400-triangle limit (10,112 B as modelled), chrome pass 416 B, ceiling light planes 5,376 B for all 14 (384 B each), grain and vignette mesh 3,488 B | 22,080 B | COUNTED (the generators' output and the mesh sizes) |
+
+- The host sweep: every room, eyes on a 0.5 m grid, 16 headings, 3 pitches, standing and crouched: 207,360 views, the puddle layer drawn in 44,146, no view-buffer drop (2026-12-04).
+- Worst single screen view found by the sweep (level, pistol, layer, echo, torch together): 72,608 B.
+- Sum of the worsts of every screen part, which no single view reaches: 47,232 + 6,496 + 4,224 + 13,952 + 672 + 9,856 + 42,848 = 125,280 B; with the look batch 147,360 B = 28.1 % of one vertex buffer, 376,928 B left (ESTIMATE: an upper bound from parts).
+- The mirror target scene is a scene of its own: 41,600 B = 7.9 % of a vertex buffer. Were it to share a buffer with the screen scene, the bound is 188,960 B = 36.0 %, 335,328 B left.
 
 ## Textures
 
@@ -52,6 +71,8 @@ Yard puddles, wet patch and water tag (wiki/modules/game-puddles.md): ELF text +
 Night sky loader and draw (wiki/modules/level-sky.md): ELF text +2,668 B, bss +6,348 B sky strip buffer (+6,432 B with alignment), heap 10,720 B (the mesh, kept), VRAM 8,192 B (the tile above), TA at most 6,496 B a yard frame (MEASURED: sh-elf-size, KOS build 2026-12-04, against the tree with the puddles; TA from a host sweep of 576 yard views). The load buffer of the tile (8,192 B) is freed after upload. Main RAM in all: about 19.8 KB, about 3.8 KB over the estimate of about 16 KB made before the code (the estimate left out the code and counted a smaller strip buffer).
 
 Puddle reflection (wiki/modules/game-puddles.md): ELF text 407,832 -> 413,148 B (+5,316, with the untextured reflection and anchored strips), bss 117,100 -> 128,300 B (+11,200, the layer buffer of 448 vertices: 1.25 x the worst 354 measured), VRAM 16,384 B (the target), sound RAM 0 (MEASURED, sh-elf-size, KOS build 2026-12-04, against the tree with the mirror-layer dials). TA on frames with a puddle in view: the target scene at most 13,760 B + headers, the layer at most 11,360 B (MEASURED, host sweep of 512 yard views); each scene fills its own vertex buffer. bss is 11,200 B over the estimate of 0 B made before the code (the estimate left out the layer buffer: the layer is built before the reflection pass decides to run, so it needs its own).
+
+Hand torch (wiki/modules/game-torch.md), GAME_TORCH=1 (default): text +3,380 B and bss +4,976 B, object by object against commit 7658e75 with the same flags (game_torch.o 492 B, sh4der_torch.o 1,868 B, game_app.o +440 B text and +4,912 B bss (the mesh buffer 4,904 B, the luminance sample 8 B in the view frame), game_render.o +192 B text and +64 B bss (two headers), game_view.o +380 B, game_gun.o +8 B), VRAM 0, sound RAM 0 (the click reuses a resident sound) (MEASURED, sh-elf-size, 2026-12-04). TA at most 9,856 B a frame while lit, 0 while off. GAME_TORCH=0: text and bss of every object equal to 7658e75 (game_render and game_app differ only by the stack slot of the sixth gr_draw argument) (MEASURED).
 
 Echo rings overlay (wiki/modules/game-echo.md), drawn only while the L trigger is held: ELF text 414,964 -> 417,788 B (+2,824), bss +0 B, VRAM 0, sound RAM 0 (MEASURED, sh-elf-size, KOS build 2026-12-04, against the tree with the flicker lamp and the ceiling rule). TA while held: mean 1,058 B, most 2,912 B measured over 103,680 host views, cap 6,560 B from the code (6 ticks a ring); 0 when not held. Against the estimate before the code (text 1.4 to 1.8 KB, bss 0, TA cap 6.9 KB): text about 1.0 KB over (the near-plane cut, run joining and the called store-queue put were under-counted), bss as estimated, TA cap 6,560 B under the 6.9 KB estimate (ticks capped at 6 a ring to pay for the 44 vertices a ring the code allows, not 40).
 

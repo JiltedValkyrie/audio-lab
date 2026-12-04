@@ -32,6 +32,7 @@ Pure maths on the baked level (level_data.h), no KOS: host-testable through SH4Z
 |---|---|---|
 | State | 40 B (sizeof gm_state_t; 36 B before the crouch's `eye`) | COMPUTED |
 | Code | 2,144 B text (game_move.o; 2,008 B before the crouch, +136 B) | MEASURED (sh-elf-size, KOS build 2026-12-04) |
+| Crouch in other objects | game_app.o +12 B, game_mirror.o +12 B (3,032 -> 3,044), game_echo.o -4 B, game_view.o and game_render.o text 0; baseline: the whole src tree of commit 9b22831 against that of 7658e75, each built alone with the same flags | MEASURED (sh-elf-size, 2026-12-04) |
 | CPU | about 0.05 ms a frame (137 wall segments, circle test, 2 substeps) | ESTIMATE |
 | RAM, VRAM, AICA otherwise | 0 | FACT |
 | The style pass of game_move.c and game_move.h (header, docs, braces, one statement and one declaration a line, numbers moved here) changes no byte of any src object | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |

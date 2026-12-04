@@ -10,6 +10,10 @@
 #define WALK_SND_BLAST  0u          /* barrel blast at the barrel's centre */
 #define WALK_SND_THUNDER 1u         /* lightning strike point, posted with the flash: the
                                        thunder follows at the speed of sound */
-#define WALK_SND_N      2u
+#define WALK_SND_MAG_OUT 2u         /* reload: the magazine drops, at the muzzle */
+#define WALK_SND_MAG_IN  3u         /* reload: the new magazine seats, at the muzzle */
+#define WALK_SND_SLIDE   4u         /* reload from empty: the slide, at the muzzle */
+#define WALK_SND_TORCH   5u         /* torch switch click, at the player */
+#define WALK_SND_N      6u
 
 #endif

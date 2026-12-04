@@ -113,13 +113,17 @@ void gg_step(gg_state_t *g, float dt) {
 }
 
 /* gg_light: copies the muzzle light of g into *out for gv_build: position (world m), strength k
- * (0 when off) and the room it lights. No side effect on g. */
+ * (0 when off) and the room it lights; with GAME_TORCH, the torch field 0 (the caller sets it).
+ * No side effect on g. */
 void gg_light(const gg_state_t *g, gv_light_t *out) {
     out->x = g->lx;
     out->y = g->ly;
     out->z = g->lz;
     out->k = g->lamp;
     out->room = g->lroom;
+#if GAME_TORCH
+    out->torch = 0.0f;
+#endif
 }
 
 /* gg_ping_due: 1 once, when the owed ricochet sound is due; the landing in *out (may be NULL). */

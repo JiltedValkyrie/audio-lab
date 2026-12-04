@@ -66,6 +66,12 @@ OBJS += build/game_nmap.o build/game_ao.o build/game_storm.o build/game_flick.o 
 # the puddles' reflection: SH4DER-PVR's pl4nar target and its pvrx scene end only (not the whole library); this KallistiOS has pvr_scene_begin_rtt
 OBJS += build/game_mirror.o build/lib/sh4der/sh4der_pl4nar.o build/lib/sh4der/sh4der_pvrx.o
 CFLAGS_ALL += -DSH4DER_PL4NAR_HAVE_RTT
+# GAME_TORCH=1 (default): the hand torch on D-pad up (game_torch.c, SH4DER-PVR's torch mesh only); GAME_TORCH=0 builds without it
+GAME_TORCH ?= 1
+ifeq ($(GAME_TORCH),1)
+CFLAGS_ALL += -DGAME_TORCH=1
+OBJS += build/game_torch.o build/lib/sh4der/sh4der_torch.o
+endif
 GAME_AUDIO ?= 1
 ifeq ($(GAME_AUDIO),1)
 CFLAGS_ALL += -DGAME_AUDIO

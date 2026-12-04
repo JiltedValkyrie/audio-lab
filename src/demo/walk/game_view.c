@@ -8,8 +8,15 @@
  */
 #include "game_view.h"
 #include "game_nmap.h"
+#include "game_torch.h"
 #include "level_data.h"
 #include <sh4zam/shz_sh4zam.h>
+
+#define LUM_R          0.299f       /* luminance weights of red, green, blue (Rec. 601) */
+#define LUM_G          0.587f
+#define LUM_B          0.114f
+#define TORCH_INV_R2   (1.0f / (GT_REACH_M * GT_REACH_M))
+
 static shz_mat4x4_t g_mat;
 
 /* Loads the 16 floats m (column-major) into XMTRX. */
@@ -405,6 +412,24 @@ static void sky_build_(gv_frame_t *f, const float *rect) {
     }
 }
 
+#if GAME_TORCH
+/* The torch at corner c, d2 its squared distance to the eye (m^2), z its camera depth (m), tk
+ * the near add (gv_light_t torch): first the baked luminance into f's sample when the corner is
+ * near and in front, then the amber add k (1 - d2 / reach^2), clamped to full. */
+static void torch_(gv_frame_t *f, cv_t *c, float d2, float z, float tk) {
+    if (z > 0.0f && d2 < GT_SAMPLE_M * GT_SAMPLE_M) {
+        f->lum_sum += shz_dot6f(c->r, c->g, c->b, LUM_R, LUM_G, LUM_B) * (1.0f / 255.0f);
+        ++f->lum_n;
+    }
+    const float w = 255.0f * sh4der_torch_near_at(d2, 1.0f, tk, TORCH_INV_R2);
+    if (w > 0.0f) {
+        c->r = shz_fminf(255.0f, c->r + w);
+        c->g = shz_fminf(255.0f, c->g + w * GT_TINT_G);
+        c->b = shz_fminf(255.0f, c->b + w * GT_TINT_B);
+    }
+}
+#endif
+
 /* See game_view.h. */
 void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const gv_sky_t *sky) {
     f->nv = f->ns = 0;
@@ -412,6 +437,10 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
         = 0;
     f->ncell = f->cells_dropped = 0;
     f->snv = 0;
+#if GAME_TORCH
+    f->lum_sum = 0.0f;
+    f->lum_n = 0;
+#endif
     f->sns = 0;
     f->sky_dropped = 0;
     if (s->room < 0) {
@@ -571,6 +600,9 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
                          : (nbr & (1u << ri)) ? light->k * GV_LIGHT_NEAR : 0.0f;
         const int lit = lk > 0.0f;
         const int nm = lit && light->room == ri && gn_ready();   /* cells: the muzzle's own room */
+#if GAME_TORCH
+        const float tk = light ? light->torch : 0.0f;
+#endif
         float lc[3] = { 0.0f, 0.0f, 0.0f };
         float lw[3] = { 0.0f, 0.0f, 0.0f };
         float ew[3] = { ex, ey, ez };
@@ -606,6 +638,11 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
                 p[k].b = (float)(col & 255);
                 p[k].u = (float)V->u * (1.0f / 256.0f);
                 p[k].v = (float)V->v * (1.0f / 256.0f);
+#if GAME_TORCH
+                if (tk > 0.0f) {
+                    torch_(f, &p[k], shz_mag_sqr3f(V->x - ex, V->y - ey, V->z - ez), o[2], tk);
+                }
+#endif
                 if (lit) {                       /* added to the baked colour: k (1 - d/R)^2 n.l */
                     float dx = light->x - V->x;
                     float dy = light->y - V->y;

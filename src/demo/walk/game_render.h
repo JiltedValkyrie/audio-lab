@@ -2,8 +2,8 @@
  *
  * Loads the level tiles, the relief maps and the night sky into video memory, then each frame
  * sends the level strips, the sky strips, the normal map cells and the pistol to the opaque list
- * and the normal map passes, the reflection layer, the echo rings and the additive effects to
- * the translucent list (drawn in the order sent: autosort off).
+ * and the normal map passes, the reflection layer, the torch, the echo rings and the additive
+ * effects to the translucent list (drawn in the order sent: autosort off).
  *
  * Use: gr_init once after pvr_init; gr_mirror before the frame's own gv_build when a puddle is
  * in view; gr_draw once a frame (it runs the whole scene); gr_nm_stats for the last scene's
@@ -15,6 +15,7 @@
 #include "game_gun.h"
 #include "game_mirror.h"
 #include "game_echo.h"
+#include "game_torch.h"
 
 /* The last scene's normal map numbers. */
 typedef struct {
@@ -50,12 +51,13 @@ typedef struct {
 } gr_echo_t;
 
 /* One whole scene of frame f, the pistol gun, the additive effects fx, the puddles'
- * reflection layer (NULL or no strips: none) and the echo rings (NULL: none): wait ready,
- * begin, opaque list (level, sky, normal map flat cells, pistol), translucent list (normal map
- * passes, the layer once a reflection pass has run, the echo rings, effects), finish. No
- * return. */
+ * reflection layer (NULL or no strips: none), the torch's meshes (NULL or empty: none; built
+ * with GAME_TORCH only) and the echo rings (NULL: none): wait ready, begin, opaque list (level,
+ * sky, normal map flat cells, pistol), translucent list (normal map passes, the layer once a
+ * reflection pass has run, the torch carve and boost over the level and under the pistol, the
+ * echo rings, effects), finish. No return. */
 void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx,
-             const gmi_layer_t *layer, const gr_echo_t *echo);
+             const gmi_layer_t *layer, const gt_mesh_t *torch, const gr_echo_t *echo);
 
 /* Vertices the last scene's echo rings sent (0: none drawn). */
 int gr_echo_verts(void);

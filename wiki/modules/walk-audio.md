@@ -21,6 +21,8 @@ The thread drains the mailbox ([audio wake](audio-wake.md), posted by game_app.c
 | IMPACT | HIT.PCM at TL 8; id 1 (the ricochet landing) PING.PCM at TL 13, or the hit when PING.PCM is missing. On metal both play at 16,538 Hz (3/4 of 22,050 Hz, a fourth lower: a heavier body, TD-35), same sound RAM | FACT (code) |
 | ONESHOT WALK_SND_BLAST | BLAST.PCM at TL 40 (TD-34) | FACT (code) |
 | ONESHOT WALK_SND_THUNDER | queued (2 at most), played distance / 343 m/s later, see [Outdoor beds of the yard](walk-outdoor.md#thunder) (TD-36) | FACT (code) |
+| ONESHOT WALK_SND_TORCH | the torch switch click: HIT.PCM at 33,075 Hz (3/2 of 22,050 Hz, a fifth up, about 0.33 s) at TL 32, same sound RAM as the hit; silent without HIT.PCM (TD-40) | FACT (code) |
+| ONESHOT WALK_SND_MAG_OUT, MAG_IN, SLIDE | nothing yet: the reload clips are not loaded (tracker F-AUD-WALK-RELOAD) | FACT (code) |
 | DOOR | nothing: no clip on this disc | FACT (code) |
 
 Priorities in the voice pool: step 1, hit 2, shot (and blast, thunder) 3. Every sound goes through the pool ([voice pool](al-pool.md)): direct pan by azimuth, distance in TL, a feed to the room reverb.
@@ -34,6 +36,7 @@ Priorities in the voice pool: step 1, hit 2, shot (and blast, thunder) 3. Every 
 | `HIT_TL` | 8 | | ESTIMATE |
 | `BLAST_TL` | 40, -15 dB | 6 dB under the shot by RMS of the first 0.3 s | TD-34 |
 | `THUNDER_TL` | 17 | loudest roll at the shot's level in the yard | TD-36 |
+| `TORCH_TL`, `TICK_FREQ` | 32 (-12 dB), 33,075 Hz | the click about 6 dB under a step at the ear | TD-40 |
 | `OUT_GAIN` | x4 on BED_WIND and BED_RAIN | quiet files; their TL is in game_rooms.py OUTDOOR | TD-32 |
 
 A clip's gain is applied once at load, in the staging buffer ([al_gain.h](../../src/core/al_gain.h), 8.8 fixed point, held at full scale); the disc file stays as it is and sound RAM holds the same bytes. Load cost: one integer multiply and clamp a sample, over the gained clips only (steps, splash, wind, rain); time ESTIMATE, not measured. tools/stage_knock.py `LOAD_GAIN` fails the stage when a gained clip would pass int16. TL only cuts, so a clip that must play above its file's level takes a gain.

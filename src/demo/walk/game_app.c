@@ -3,7 +3,8 @@
  * Walks the Blender level in first person: pad -> movement and collision (game_move) -> room
  * id and visibility -> al_mbox listener and events for the audio thread (single producer: this
  * thread) -> view build (game_view) -> PVR (game_render). Pad: Y forward, A back, X / B strafe,
- * stick turn and look, D-pad down held crouch, R fire, L held echo rings, START quit.
+ * stick turn and look, D-pad up torch (GAME_TORCH), D-pad down held crouch, R fire, L held echo
+ * rings, START quit.
  *
  * Use: the walk demo's main; build with GAME_AUDIO for sound.
  */
@@ -25,9 +26,10 @@
 #include "level_data.h"
 #include "game_storm.h"
 #include "game_flick.h"
+#include "game_torch.h"
+#include "walk_sounds.h"
 #ifdef GAME_AUDIO
 #include "al_rooms.h"
-#include "walk_sounds.h"
 extern void al_audio_start(void);       /* audio thread that consumes al_mbox */
 extern void al_audio_stop(void);
 extern int al_spike_run(void);          /* after al_audio_stop: 0 when closed, -1 setup failed */
@@ -42,11 +44,19 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #define STORM_SEED 0x5747u              /* the same seed gives the same strikes */
 #define FLICK_SEED 0x464Cu              /* the same seed gives the same lamp bursts */
 #define DIAG_TRIG  128                  /* L trigger past this: the echo rings show */
+#define APP_W      640.0f               /* screen px, and its centre: the torch's circle */
+#define APP_H      480.0f
+#define APP_CX     320.0f
+#define APP_CY     240.0f
+#define TORCH_CLICK_DROP 0.3f           /* the switch click, this far under the eye: the hand, m */
 
 static gv_frame_t frame;
 static gg_batch_op_t gun_op;            /* the pistol, drawn after the level */
 static gg_batch_tr_t fx_tr;             /* tracer, ricochet, sparks, flash: additive */
 static gmi_layer_t layer;               /* the puddles' reflection layer */
+#if GAME_TORCH
+static gt_mesh_t torch_mesh;            /* the torch's carve and boost */
+#endif
 
 /* Signed 8-bit stick value v as -1..1, 15 % dead zone. */
 static float axis(int v) {
@@ -120,6 +130,11 @@ int main(void) {
     gfl_state_t flick;
     gfl_start(&flick, (uint32_t)(timer_us_gettime64() / 1000u), FLICK_SEED);
     ge_state_t echo = { 0 };
+#if GAME_TORCH
+    gt_state_t torch;
+    gt_init(&torch);
+    int torch_said = 0;
+#endif
     uint16_t fires = 0;
     uint16_t prev_room = room_u16(s.room);
 #ifdef GAME_AUDIO
@@ -151,6 +166,14 @@ int main(void) {
         if ((b & CONT_START) && !(prev_buttons & CONT_START)) {
             break;
         }
+#if GAME_TORCH
+        if ((b & CONT_DPAD_UP) && !(prev_buttons & CONT_DPAD_UP)) {
+            gt_toggle(&torch);
+            al_event_t e = { AL_EV_ONESHOT, 0, WALK_SND_TORCH, s.x, s.y,
+                             s.z + s.eye - TORCH_CLICK_DROP, (uint32_t)(t0 / 1000u) };
+            al_mbox_post(&e);
+        }
+#endif
         prev_buttons = b;
         gm_input_t in = { 0, 0, 0, 0, 0 };
         if (st) {
@@ -215,6 +238,9 @@ int main(void) {
         uint64_t tb = timer_us_gettime64();
         gv_light_t lamp;
         gg_light(&gun, &lamp);
+#if GAME_TORCH
+        lamp.torch = gt_near(&torch);
+#endif
         const gv_sky_t sky = { sky_room, sky_room >= 0 ? gs_sky(&storm) : 0.0f };
         gfl_tick(&flick, now_ms);           /* flicker lamp: colours move when its level changes */
         const int mirror = gmi_layer_build(&layer, &s) > 0;
@@ -231,13 +257,27 @@ int main(void) {
         ms_build = 0.9f * ms_build + 0.1f * (float)(timer_us_gettime64() - tb) * 1e-3f;
         gg_build(&gun, &s, &gun_op, &fx_tr);
         const gr_echo_t ring = { &echo, &s, now_ms };
-        gr_draw(&frame, &gun_op, &fx_tr, &layer, diag ? &ring : NULL);
+#if GAME_TORCH
+        gt_step(&torch, dt, frame.lum_sum, frame.lum_n);
+        gt_build(&torch, APP_CX, APP_CY, GV_FOCAL, APP_W, APP_H, &torch_mesh);
+        gr_draw(&frame, &gun_op, &fx_tr, &layer, &torch_mesh, diag ? &ring : NULL);
+#else
+        gr_draw(&frame, &gun_op, &fx_tr, &layer, NULL, diag ? &ring : NULL);
+#endif
         if (mirror && GMI_LAG) {
             gr_mirror(&frame, &s, &sky);    /* read by the next frame's layer */
         }
         float ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
         ms_avg = 0.95f * ms_avg + 0.05f * ms;
         ms_max = shz_fmaxf(ms, ms_max);
+#if GAME_TORCH
+        if (!torch_said && torch.power >= 1.0f) {
+            const unsigned tv = torch_mesh.nc + torch_mesh.nb;
+            torch_said = 1;
+            printf("TORCH: %u verts (%u B TA), frame %.1f ms avg, lum %.2f\n", tv, tv * 32u + 64u,
+                   (double)ms_avg, (double)torch.lum);
+        }
+#endif
         if (gun.lamp > 0.0f && frame.ncell && t0 - t_nm >= 1000000u && nm_prints < 64) {
             const gr_nm_stats_t *nm = gr_nm_stats();
             t_nm = t0;

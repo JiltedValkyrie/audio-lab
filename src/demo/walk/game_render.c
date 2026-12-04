@@ -35,6 +35,8 @@
 #define SKY_QUAD_TEX  (4 * sizeof(gv_sky_tv_t))
 #define SKY_TRI       (3 * sizeof(gv_sky_cv_t))
 #define SKY_RING_QUADS 64              /* sky rings first in the flat quads (level_sky.py mesh) */
+#define GR_TORCH_Z     6.9f            /* torch layers' depth key: over the level (at most
+                                          1 / GV_NEAR = 6.7), under the pistol (7 and up) */
 
 static pvr_poly_hdr_t hdr;
 static pvr_poly_hdr_t hdr_tr;
@@ -55,6 +57,9 @@ static gv_sky_mesh_t sky_mirror;        /* the sky without rings and stars, for 
 static int have_sky;
 static sh4der_pl4nar_target_t mirror_tgt;
 static pvr_poly_hdr_t hdr_layer;
+#if GAME_TORCH
+static pvr_poly_hdr_t hdr_torch[2];  /* carve MULTIPLY, boost BOOST; depth over the level only */
+#endif
 static int have_mirror;
 static int mirror_drawn;                /* 1 once the target holds a reflection */
 static gr_mirror_stats_t mirror_stats;
@@ -277,6 +282,27 @@ static int load_sky(void) {
     return 1;
 }
 
+#if GAME_TORCH
+/* The torch's two headers: sh4der_torch_headers' blends (carve: ZERO, DESTCOLOR; boost:
+ * DESTCOLOR, ONE), translucent, no depth write, but a depth test, so at GR_TORCH_Z they cover
+ * the level and the sky and leave the pistol as it is. */
+static void torch_headers(void) {
+    static const int src_of[2] = { PVR_BLEND_ZERO, PVR_BLEND_DESTCOLOR };
+    static const int dst_of[2] = { PVR_BLEND_DESTCOLOR, PVR_BLEND_ONE };
+    for (int k = 0; k < 2; ++k) {
+        pvr_poly_cxt_t c;
+        pvr_poly_cxt_col(&c, PVR_LIST_TR_POLY);
+        c.gen.culling = PVR_CULLING_NONE;
+        c.gen.fog_type = PVR_FOG_DISABLE;
+        c.depth.comparison = PVR_DEPTHCMP_GREATER;
+        c.depth.write = PVR_DEPTHWRITE_DISABLE;
+        c.blend.src = src_of[k];
+        c.blend.dst = dst_of[k];
+        pvr_poly_compile(&hdr_torch[k], &c);
+    }
+}
+#endif
+
 /* See game_render.h. */
 void gr_init(void) {
     pvr_set_bg_color(8.0f / 255.0f, 8.0f / 255.0f, 8.0f / 255.0f);
@@ -290,6 +316,9 @@ void gr_init(void) {
     cxt.blend.dst = PVR_BLEND_ONE;
     cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
     pvr_poly_compile(&hdr_tr, &cxt);
+#if GAME_TORCH
+    torch_headers();
+#endif
     have_tex = load_tiles();
     if (!have_tex) {
         printf("tex: %s missing or short, level draws untextured\n", TILE_FILE);
@@ -521,7 +550,14 @@ void gr_mirror(gv_frame_t *f, const gm_state_t *s, const gv_sky_t *sky) {
 
 /* See game_render.h. */
 void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx,
-             const gmi_layer_t *layer, const gr_echo_t *echo) {
+             const gmi_layer_t *layer, const gt_mesh_t *torch, const gr_echo_t *echo) {
+#if GAME_TORCH
+    const int lit = torch && torch->nc + torch->nb;
+#else
+    const int lit = 0;
+
+    (void)torch;
+#endif
     const int lay = mirror_drawn && layer && layer->ns;
     echo_verts = 0;
     pvr_wait_ready();
@@ -548,7 +584,7 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
     pvr_prim(&hdr, sizeof(hdr));
     strips(gun->v, gun->strip_len, gun->ns);          /* after the level, own depth keys above it */
     pvr_list_finish();
-    if (f->ncell || fx->ns || lay || echo) {
+    if (f->ncell || fx->ns || lay || lit || echo) {
         pvr_list_begin(PVR_LIST_TR_POLY);
         for (int k = 0; k < GN_HEIGHTS * GN_MAPS && f->ncell; ++k) {
             grey_pass(f, k / GN_MAPS, k % GN_MAPS);
@@ -560,6 +596,12 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
             pvr_prim(&hdr_layer, sizeof(hdr_layer));
             strips(layer->v, layer->len, layer->ns);
         }
+#if GAME_TORCH
+        if (lit) {                                    /* over the level, under the pistol */
+            sh4der_torch_draw(&hdr_torch[0], torch->v, torch->nc, GR_TORCH_Z);
+            sh4der_torch_draw(&hdr_torch[1], &torch->v[torch->nc], torch->nb, GR_TORCH_Z);
+        }
+#endif
         if (echo) {                                   /* diagnostic, over the layer */
             pvr_prim(&hdr_tr, sizeof(hdr_tr));
             echo_verts = ge_draw(echo->e, echo->s, echo->now_ms, put);

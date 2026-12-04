@@ -45,6 +45,8 @@
 #define THUNDER_Q     2u            /* thunders on their way at once */
 #define SOUND_MPS     343.0f        /* speed of sound, m/s */
 #define CLANG_FREQ    16538u        /* 3/4 of 22050 Hz: the nail clips a fourth lower */
+#define TICK_FREQ     33075u        /* 3/2 of 22050 Hz: the nail hit a fifth higher, a click */
+#define TORCH_TL      32u           /* torch click under the steps */
 #define BLAST_TL      40u           /* under the shot */
 #define SPLASH_TL     11u           /* splash layer under the step */
 #define SPLASH_GAIN   AL_GAIN_X2
@@ -71,6 +73,7 @@ static al_clip_t splash;
 static al_clip_t thunder;
 static al_clip_t hit_low;                /* hit and ping at CLANG_FREQ: same sound RAM */
 static al_clip_t ping_low;
+static al_clip_t hit_tick;                /* hit at TICK_FREQ: the torch click */
 static int soft_own;                     /* 1 = STEP_S clips on the disc */
 static unsigned step_next;
 
@@ -259,6 +262,8 @@ static void event(const al_event_t *e, uint32_t now) {
             al_pool_play(&blast, PRIO_SHOT, e->x, e->y, e->z, BLAST_TL, 0, now);
         } else if (e->id == WALK_SND_THUNDER) {         /* no THUNDER.PCM: silent */
             thunder_post(e->x, e->y, now);
+        } else if (e->id == WALK_SND_TORCH) {           /* no HIT.PCM: silent */
+            al_pool_play(&hit_tick, PRIO_STEP, e->x, e->y, e->z, TORCH_TL, 0, now);
         }
         break;
     default:                                            /* DOOR: no clip on this disc */
@@ -355,6 +360,8 @@ void al_audio_start(void) {
     hit_low.freq = CLANG_FREQ;
     ping_low = ping;
     ping_low.freq = CLANG_FREQ;
+    hit_tick = hit;
+    hit_tick.freq = TICK_FREQ;
     if (al_clip_load(&blast, "/cd/BLAST.PCM", FS_CLIP, AL_GAIN_ONE) < 0) {
         printf("AL: BLAST.PCM missing, blasts silent\n");
     }
