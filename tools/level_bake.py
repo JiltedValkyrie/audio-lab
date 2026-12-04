@@ -2,6 +2,7 @@
 """Bake the Blender level export (tools/export_level_rooms.py, v2 JSON) into src/demo/walk/level_data.c for the game loop.
 
   python tools/level_bake.py LEVEL.json [src/demo/walk/level_data.c] [--flat]
+  python tools/level_bake.py [- [src/demo/walk/level_data.c]] [--flat]      (- or nothing: the export named by LEVEL_EXPORT in config/config.local)
 
 With tools/level_lights.cfg present each vertex gets two light parts (tools/level_ao.c, built and run here with the host gcc: lamps and shadow
 rays from the pinned sh4der-pvr; needs numpy: call it as plain python): A, the ambient part, and Lh, half the lamp part. The occlusion is baked by
@@ -522,9 +523,13 @@ def main(a):
     flat = "--flat" in a
     a = [x for x in a if x != "--flat"] + (["--flat"] if flat else [])
     pos_args = [x for x in a if x != "--flat"]
-    if len(pos_args) not in (2, 3):
+    if len(pos_args) not in (1, 2, 3):
         sys.exit(__doc__)
-    d = json.load(open(pos_args[1], encoding="utf-8"))
+    src = pos_args[1] if len(pos_args) > 1 and pos_args[1] != "-" else None
+    if src is None:
+        import cfg as cfgmod
+        src = cfgmod.need(cfgmod.load(), "LEVEL_EXPORT")             # the level export the committed level_data.c is baked from
+    d = json.load(open(src, encoding="utf-8"))
     out = pos_args[2] if len(pos_args) == 3 else "src/demo/walk/level_data.c"
     rooms = d["rooms"]; idx = {r["id"]: i for i, r in enumerate(rooms)}
     L = []
