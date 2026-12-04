@@ -42,7 +42,7 @@ RT_MAX = 8.0           # s: the host model is checked up to about 6 s; longer is
 # DESIGN CAP, not physical: in the b3 listening test a long rear-heavy tail sat "on top of me, very long", so these rooms are baked shorter than their Eyring value.
 # Only RT is capped (the 4 kHz decay keeps its ratio to the 500 Hz one); the delay class (volume based) is unchanged, and the wet send is set from the design RT,
 # so the wet level follows the shorter decay instead of jumping. All other rooms are uncapped.
-DESIGN_CAP = {"R01": 2.5, "R03": 1.5}
+DESIGN_CAP = {"R01": 2.5}
 R_REF = 1.5            # m, listener-to-source distance the wet send is set for (working value)
 Q_SRC = 1.0            # source directivity factor for the critical distance (working value)
 
@@ -219,9 +219,24 @@ def load_v2(d):
             rflags.append("carpet: thickness unknown, soft 10 mm row used (OPEN)")
         if any(a["kind"] == "open_floor_connection" and r["id"] in a["rooms"] for a in d["adjacency"]):
             rflags.append("open-connection area = floor edge x lower room height (ESTIMATE)")
-        rr = dict(id=r["id"], flags=rflags, name=r["name"], type=r["type"], volume_m3=r["volume_m3"], floor_area_m2=r["area_m2"]["floor"],
-                  wall_area_m2=r["area_m2"]["wall"], ceiling_area_m2=r["area_m2"]["ceiling"],
-                  materials=dict(floor=TAG_FLOOR[ft], wall=TAG_WALL[wt], ceiling=TAG_FLOOR[ft]))
+        vol, ceil_a, ceil_m = r["volume_m3"], r["area_m2"]["ceiling"], TAG_FLOOR[ft]
+        if r.get("open_top"):                                          # open top from the export: its open area and its volume closed by the top plane
+            ceil_a, ceil_m = r["open_top_area_m2"], "open"
+            rflags.append("open top: ceiling = open (alpha 1.0), %.1f m2, volume %.1f m3 closed by the export's top plane" % (ceil_a, vol))
+        elif ceil_a <= 0.0 and r["area_m2"]["wall"] > 0.0:            # an older export with no open_top field: the sky is an opening the size of the floor
+            ceil_a, ceil_m = r["area_m2"]["floor"], "open"
+            top = {}                                                   # a virtual lid at the wall tops: per plan segment, its highest z (rows are stacked in z bands)
+            for w in d["walls_2d"]:
+                if w["room"] == r["id"]:
+                    key = tuple(sorted((tuple(round(v, 3) for v in w["p0"][:2]), tuple(round(v, 3) for v in w["p1"][:2]))))
+                    top[key] = max(top.get(key, 0.0), w["z1"])
+            run = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in top)
+            if vol <= 0.0 and run > 0.0:                               # an open mesh has no volume: floor area x length-weighted wall top
+                vol = r["area_m2"]["floor"] * sum(math.hypot(b[0] - a[0], b[1] - a[1]) * z for (a, b), z in top.items()) / run
+            rflags.append("open top: ceiling = open (alpha 1.0) over the floor area %.1f m2, volume %.1f m3 = floor x mean wall top, a virtual lid (ESTIMATE)" % (ceil_a, vol))
+        rr = dict(id=r["id"], flags=rflags, name=r["name"], type=r["type"], volume_m3=vol, floor_area_m2=r["area_m2"]["floor"],
+                  wall_area_m2=r["area_m2"]["wall"], ceiling_area_m2=ceil_a,
+                  materials=dict(floor=TAG_FLOOR[ft], wall=TAG_WALL[wt], ceiling=ceil_m))
         rooms.append(rr)
     leaf_top = {x["portal_id"]: x["bounds_max"][2] for x in d.get("doors", []) if x.get("part") == "leaf"}
     portals = []

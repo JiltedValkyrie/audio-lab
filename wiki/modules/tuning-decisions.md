@@ -33,7 +33,7 @@ Source comments state what a value does, not who chose it. The kind of origin an
 | TD-16 | Game disc clips (steps, hit, ping, shot) | knock_picks.cfg | milestone pick | 2026-12-03 | FACT | tools/knock_picks.cfg |
 | TD-17 | Soft steps fall back to the concrete clips if no file is found | no extra sound RAM | budget ruling | 2026-12-03 | FACT | tools/knock_picks.cfg |
 | TD-18 | Ambient beds staged after review | knock_picks.cfg | review sent back, then staged | 2026-12-03 | FACT | tools/knock_picks.cfg |
-| TD-19 | Hall feed 6 dB lower (`HALL_IMXL` 11), hall RT cap 2.5 s, R03 cap 1.5 s, damping change | knockgen.py, rooms_bake.py DESIGN_CAP | listening test, build b3: the hall tail heard as on top of the listener and very long | 2026-12-03 | OBSERVED | tools/knockgen.py, tools/rooms_bake.py |
+| TD-19 | Hall feed 6 dB lower (`HALL_IMXL` 11), hall RT cap 2.5 s, damping change (an R03 cap of 1.5 s was dropped 2026-12-04, see TD-27) | knockgen.py, rooms_bake.py DESIGN_CAP | listening test, build b3: the hall tail heard as on top of the listener and very long | 2026-12-03 | OBSERVED | tools/knockgen.py, tools/rooms_bake.py |
 | TD-20 | No tones, sweeps or noise in a test or on the disc; every test sound soft | t0_lock.c, stage_knock.py, knockgen.py | project rule | 2026-12-03 | FACT | src/apps/t0_lock.c, tools/stage_knock.py, tools/knockgen.py |
 | TD-21 | T0 lock test judged by ear, faintest phase first | retired as a listening test, code kept | listening test design | 2026-12-03 | FACT | src/apps/t0_lock.c |
 | TD-22 | Door open area up to the leaf top (`DOOR_OPEN_TO_LEAF`) | True | level author's assumption, to be confirmed | 2026-12-03 | ESTIMATE | tools/rooms_bake.py |
@@ -41,6 +41,7 @@ Source comments state what a value does, not who chose it. The kind of origin an
 | TD-24 | Scratch output | outside the system drive; working folder kept, deleted by hand only | project rule | 2026-12-03 | FACT | tools/level_bake.py |
 | TD-25 | Surface tag table for AL_EV_STEP / AL_EV_IMPACT; level rooms export | consumed by the engine and the acoustics bake | interface | 2026-12-03 | FACT | tools/level_bake.py, tools/export_level_rooms.py |
 | TD-26 | blender_sealed_qem.py | MIT, ported from an earlier Dreamcast port by the same author | licence | 2026-11-29 | FACT | tools/lod/blender_sealed_qem.py, THIRD_PARTY_NOTICES |
+| TD-27 | R03 yard reverb: open top (sky as an opening, alpha 1.0), physical value kept, no design cap | Eyring RT500 0.36 s, RT4k 0.34 s, send step 13, delay class small (same as C10: a COEF morph at the yard opening, no ring clear) | design ruling: open sky is short and dry, the contrast with the hall is the point | 2026-12-04 | ESTIMATE (bake of export v5b: volume 274.5 m3 closed by the export's top plane, open area 90.0 m2) | tools/rooms_bake.py |
 
 ## Open
 
