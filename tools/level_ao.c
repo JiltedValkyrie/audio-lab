@@ -11,8 +11,9 @@
  *   in.bin   u32 V, u32 T, V x 12 floats (pos, normal, face middle, base colour 0..255), T x 9 floats (triangle)
  *   out.bin  V x 6 bytes: A r g b, Lh r g b; stats line on stdout.
  * Config (same file as the python bake): ambient R G B, gain G, sky R G B (0 = none),
- * lamp X Y Z R G B RANGE [name]. The ao_* and roof_open keys are the game's occlusion settings,
- * read by tools/level_bake.py: skipped here. */
+ * lamp X Y Z R G B RANGE [name], ceil_share PREFIX K (a ceiling vertex, normal z < -0.7, takes
+ * K of the light of each lamp whose name starts with PREFIX). The ao_*, roof_open and flicker
+ * keys are read by tools/level_bake.py: skipped here. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,8 +26,9 @@
 #define INSET     0.05f                     /* metres from the vertex toward the face middle: the sample point */
 #define SKY_RAYS  64                        /* sky rays a vertex, cosine weighted, stratified */
 #define SKY_REACH 1000.0f                   /* metres: a ray clear this far has left the level */
+#define CEIL_NZ   -0.7f                     /* a vertex normal z below this is a ceiling */
 
-typedef struct { float p[3], c[3], range; } lamp_t;
+typedef struct { float p[3], c[3], range, ceil; char name[32]; } lamp_t;
 
 static float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
@@ -99,10 +101,16 @@ static float open_sky(const float *o, const float *n, float (*tri)[3][3], uint32
     return (float)esc / SKY_RAYS;
 }
 
+/* Reads the light cfg at path into amb, gain, sky and lamps (nl of them), then gives each lamp
+ * its ceiling share from the ceil_share lines (1 when none matches). Returns 1, or 0 on a bad
+ * file (message on stderr). */
 static int read_cfg(const char *path, float amb[3], float *gain, float sky[3], lamp_t *lamps,
                     int *nl) {
     FILE *f = fopen(path, "r");
     char line[512];
+    char pre[8][32];
+    float pk[8];
+    int np = 0;
 
     if (!f) return 0;
     amb[0] = 0.25f; amb[1] = 0.25f; amb[2] = 0.27f; *gain = 1.0f; *nl = 0;
@@ -119,14 +127,30 @@ static int read_cfg(const char *path, float amb[3], float *gain, float sky[3], l
             sscanf(line + off, "%f %f %f", &sky[0], &sky[1], &sky[2]);
         }
         else if (!strncmp(key, "ao_", 3) || !strcmp(key, "roof_open") || !strcmp(key, "flicker")) continue;
+        else if (!strcmp(key, "ceil_share")) {
+            if (np >= 8 || sscanf(line + off, "%31s %f", pre[np], &pk[np]) != 2) {
+                fprintf(stderr, "level_ao: bad ceil_share line\n");
+                return 0;
+            }
+            ++np;
+        }
         else if (!strcmp(key, "lamp")) {
             lamp_t *l = &lamps[*nl];
 
-            if (*nl >= MAX_LAMPS || sscanf(line + off, "%f %f %f %f %f %f %f", &l->p[0], &l->p[1], &l->p[2], &l->c[0], &l->c[1], &l->c[2], &l->range) != 7) { fprintf(stderr, "level_ao: bad lamp line\n"); return 0; }
+            l->name[0] = 0;
+            if (*nl >= MAX_LAMPS || sscanf(line + off, "%f %f %f %f %f %f %f %31s", &l->p[0], &l->p[1], &l->p[2], &l->c[0], &l->c[1], &l->c[2], &l->range, l->name) < 7) { fprintf(stderr, "level_ao: bad lamp line\n"); return 0; }
             ++*nl;
         } else { fprintf(stderr, "level_ao: unknown key %s\n", key); return 0; }
     }
     fclose(f);
+    for (int j = 0; j < *nl; j++) {
+        lamps[j].ceil = 1.0f;
+        for (int q = 0; q < np; q++) {
+            if (!strncmp(lamps[j].name, pre[q], strlen(pre[q]))) {
+                lamps[j].ceil = pk[q];
+            }
+        }
+    }
     return 1;
 }
 
@@ -180,7 +204,8 @@ int main(int argc, char **argv) {
                 continue;
             }
             fall = 1.0f - dist / l->range;
-            for (k = 0; k < 3; k++) lamp[k] += l->c[k] * ndl * fall * fall;
+            const float share = n[2] < CEIL_NZ ? l->ceil : 1.0f;
+            for (k = 0; k < 3; k++) lamp[k] += l->c[k] * ndl * fall * fall * share;
         }
         if (sky[0] > 0.0f || sky[1] > 0.0f || sky[2] > 0.0f) {
             const float share = open_sky(o, n, tri, T);
