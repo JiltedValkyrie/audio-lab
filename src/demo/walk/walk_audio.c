@@ -204,7 +204,7 @@ static void event(const al_event_t *e, uint32_t now) {
         unsigned v = step_next++ % 3u;
         uint8_t tl = (uint8_t)(STEP_TL + (soft && !soft_own ? SOFT_TL : 0u));
         al_pool_play(&set[v], PRIO_STEP, e->x, e->y, e->z, tl, soft && !soft_own ? SOFT_FLV : 0u, now);
-        if (e->arg == WALK_TAG_WATER) {                 /* no splash clip: the step alone */
+        if (e->arg == LV_TAG_WATER) {                 /* no splash clip: the step alone */
             al_pool_play(&splash, PRIO_STEP, e->x, e->y, e->z, SPLASH_TL, 0u, now);
         }
         break;
