@@ -1,7 +1,12 @@
-/* Room reverb table of the walk demo, GENERATED into al_rooms_data.c by tools/game_rooms.py from the room bake (tools/rooms_bake.py).
- * Index = the level's room index (src/demo/walk/level_data.c, the mailbox room field). Same 44-step program as the Knock (al_dsp_data.h al_mpro).
- * cls: delay class (0 small, 1 medium, 2 large); rooms of one class share the MADRS, so a move between them is a COEF morph, no ring clear.
- * Cost (sh-elf-size): SH-4 RAM 1.6 KB const (1,604 B: rooms 10 x 122 B = 1,220 B + azimuth table 384 B), AICA RAM 0 (the Knock's ring), DSP steps 0 new. */
+/* al_rooms.h: room audio tables of the walk demo.
+ *
+ * Declares the per-room reverb presets, the azimuth pan table, the ambient bed a room and the
+ * outdoor beds; tools/game_rooms.py writes them into al_rooms_data.c from the room bake. Index
+ * = the level's room index. Rooms of one delay class (cls) share the MADRS, so a move between
+ * them is a COEF morph, no ring clear.
+ *
+ * Use: index al_rooms / al_bed_rooms by room; al_pan_index gives the al_pan entry of a sound.
+ */
 #ifndef AL_ROOMS_H
 #define AL_ROOMS_H
 
@@ -13,7 +18,7 @@
 
 typedef struct {
     uint8_t has;                         /* 0 = no preset baked: keep the current reverb */
-    uint8_t cls;
+    uint8_t cls;                         /* delay class: 0 small, 1 medium, 2 large */
     uint8_t send;                        /* reverb feed IMXL step */
     uint16_t rt_ms;                      /* design RT, for the screen and notes */
     uint16_t coef[AL_DSP_STEPS];
@@ -22,14 +27,25 @@ typedef struct {
 
 extern const al_room_t al_rooms[AL_ROOMS];
 
-/* Azimuth table (same file, same tool): entry i = -180 + i x 5.625 degrees, 0 = ahead, + = right. The Knock's mapping (tools/knockgen.py place): front 60 degrees direct pan,
- * beyond that the direct level falls and the rest goes to the Ls / Rs / Cs bus of the sign-only encoder. fdl / fdp = direct values with the encoder or the DSP off. 384 B const. */
+/* Azimuth table: entry i = -180 + i x 5.625 degrees, 0 = ahead, + = right. Front 60 degrees
+ * direct pan; beyond that the direct level falls and the rest goes to the Ls / Rs / Cs bus. */
 #define AL_PAN_N 64u
-typedef struct { uint8_t disdl, dipan, rbus, rim, fdl, fdp; } al_pan_t;
+typedef struct {
+    uint8_t disdl;
+    uint8_t dipan;
+    uint8_t rbus;
+    uint8_t rim;
+    uint8_t fdl;                         /* direct level with the encoder or the DSP off */
+    uint8_t fdp;                         /* direct pan with the encoder or the DSP off */
+} al_pan_t;
 extern const al_pan_t al_pan[AL_PAN_N];
 
-/* Ambient bed per room (same file, same tool, tools/game_rooms.py BED): which bed (src/core/al_bed.h), its TL and cutoff; the other beds are silent. 40 B const. */
-typedef struct { uint8_t bed, tl; uint16_t flv; } al_bed_room_t;
+/* Ambient bed per room: which bed (al_bed.h), its TL and cutoff; the other beds are silent. */
+typedef struct {
+    uint8_t bed;
+    uint8_t tl;
+    uint16_t flv;
+} al_bed_room_t;
 extern const al_bed_room_t al_bed_rooms[AL_ROOMS];
 
 /* ------------------------------------------------------------------------------------------------

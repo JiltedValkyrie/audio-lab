@@ -34,6 +34,26 @@ The probe ring base register RBP is 0x60: in a 2 KB base unit that is 0x030000 (
 | Cost: AICA RAM 65,536 B (one ring; the second probe ring is freed); driver tables 44 program steps, 44 COEF and 14 MADRS words a preset (SH-4 writes); SH-4 RAM nothing persistent; transient peak about 6,656 B at boot (4,096 B read window on the heap for one call, 2,048 B stack in aica_dsp_mpro_load and zero, 512 B marker table) | ESTIMATE (stack and heap by reading), FACT (ring) | al_dsp.c |
 | The style pass of al_dsp.c and al_dsp.h (header, docs, braces, one statement a line, guard renamed AL_DSP_H, numbers moved here) changes no byte of any src object | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
 
+## Data tables (al_dsp_data.h)
+
+tools/knockgen.py writes the tables into al_dsp_data.c (GENERATED, no disc data). The preset COEF / MADRS tables belong to whoever uses the program: knock_data.c for the Knock demo, al_rooms_data.c for the walk demo ([room tables](al-rooms.md)).
+
+| Item | Rule | Status |
+|---|---|---|
+| `al_mpro` | the 44-step program (mono room tail + sign-only encode) of the 128 MPRO steps | ESTIMATE (host model of the step loop) |
+| `AL_DSP_MADRS` | 14 MADRS words a preset | FACT |
+| Buses | MIXS (the voice ISEL): 0 reverb feed, 1 Cs, 2 Ls, 3 Rs | FACT |
+| `al_probe_mpro` | ring length probe: write at MADRS + ring counter (TABLE = 0) | FACT |
+| `al_probe_mpro_rel` | relative test and ring base probe: write at RBP + MADRS, no ring counter (TABLE = 1) | FACT |
+| `al_fade` | raised-cosine edge, 44 samples (2 ms at 22050 Hz), 15-bit fraction, rising; at load the first 44 samples are scaled up and the last 44 down | FACT |
+| `AL_PROBE_TEMP` 0x123456 | marker in all 128 TEMP words | FACT |
+| `AL_PROBE_COEF` 0x0800 | 0.5 as 13 bit | FACT |
+| `AL_PROBE_REL0` 0x6800 | relative test MADRS word: the marker lands 0xD000 bytes from RBP | FACT |
+| `AL_PROBE_REL` 0x6000 | ring base probe MADRS word: the marker lands 0xC000 bytes from RBP. Both sit above the KOS driver stack (0xB000) and image (3,360 B), in its unused program area | FACT |
+| `AL_PROBE_WORD` 0x091A | what the model writes: (marker x 0.5) >> 8, 16-bit linear. The chip may differ; the test passes on any nonzero word | FACT (model) |
+| `AL_LPF_Q` 4 | 0x04 = 0 dB resonance (Corlett) | REPORTED |
+| The style pass of al_dsp_data.h (header, one comment a line under 100 columns, numbers moved here) changes no byte of any src object | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
+
 KOS path: `snd_mem_malloc` / `snd_mem_free`, `spu_memread`, `spu_memset_sq`, `thd_sleep`; DSP registers through aica_reg.c (`aica_dsp_*`, `aica_fx_bus`).
 
 ## Related

@@ -44,6 +44,7 @@ Format: `path | title | tags | updated | summary`. `llms.txt` is the short guide
 - [modules/aica-reg.md](modules/aica-reg.md) | AICA register layer (aica_reg) | module, aica, sh4, dsp | 2026-12-04 | direct G2 register access beside KOS: one-write key on and off, voice words, DSP table load; hazards and what is unchecked
 - [modules/al-bed.md](modules/al-bed.md) | Ambient beds (al_bed) | module, aica, sh4 | 2026-12-04 | looping ambient beds: load, slew, placement, voice setup, cost
 - [modules/al-dsp.md](modules/al-dsp.md) | DSP engine (al_dsp) | module, aica, dsp, sh4 | 2026-12-04 | boot ring probe (placement, TABLE = 1 base, base unit, length), table load, sliced ring clear, output gate, cost
+- [modules/al-rooms.md](modules/al-rooms.md) | Room tables of the walk demo (al_rooms) | module, aica, dsp, walk-demo | 2026-12-04 | reverb preset a room, delay class, azimuth pan table, bed a room, cost
 - [modules/al-pool.md](modules/al-pool.md) | Voice pool (al_pool) | module, aica, sh4 | 2026-12-04 | positional one-shots: two voices a sound, start, steal, distance loss, reverb feed, cost
 - [modules/al-shadow.md](modules/al-shadow.md) | Shadow registers (al_shadow) | module, aica, sh4 | 2026-12-04 | per-voice AICA words kept in SH-4 RAM, dirty-word flush in batches of 8, cost
 - [modules/audio-wake.md](modules/audio-wake.md) | Audio thread wake (al_mbox_wait) | module, aica, sh4, threads | 2026-12-04 | what wakes the audio thread instead of a 1 ms sleep, its deadlines, cost and latency.

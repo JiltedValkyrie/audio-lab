@@ -26,6 +26,7 @@
 - [AICA register layer](modules/aica-reg.md): aica_reg key on and off in one write, voice words, DSP tables, hazards
 - [Ambient beds](modules/al-bed.md): al_bed load, level slew, placement and cost
 - [DSP engine](modules/al-dsp.md): al_dsp boot ring probe, table load, sliced clear, output gate and cost
+- [Room tables](modules/al-rooms.md): al_rooms reverb presets, azimuth pan table, bed a room, cost
 - [Voice pool](modules/al-pool.md): al_pool one-shots, two voices a sound, steal rule, distance loss and cost
 - [Shadow registers](modules/al-shadow.md): al_shadow copies of the voice words, write-only changes, batched flush
 - [Audio thread wake](modules/audio-wake.md): al_mbox_wait, the semaphore wake and deadlines that replace the 1 ms poll
