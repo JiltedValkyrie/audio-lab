@@ -10,6 +10,7 @@ Also fails on a port-template placeholder left in src/, tools/, config/ or the M
 Use:
     python tools/style_gate.py                     every .c / .h under src/
     python tools/style_gate.py FILE [FILE ...]     only these files
+    python tools/style_gate.py --self-test         the rule tests in SELF_TESTS (exit 0 = all pass)
 Exit 0 = clean, 1 = hits (path:line: rule: text). A line that must stay is listed in
 tools/style_gate_exceptions.txt (or tools/maths_gate_exceptions.txt) as  path:line-text | reason.
 """
@@ -94,12 +95,19 @@ def header_hits(lines):
 
 
 def file_hits(path):
-    lines = open(path, encoding="utf-8").read().split("\n")
+    return text_hits(open(path, encoding="utf-8").read().split("\n"))
+
+
+def text_hits(lines):
+    """The hits of one file's lines. A line that starts inside an open parenthesis of an earlier
+    line (a wrapped parameter or argument list) is a continuation, not a declaration."""
     hits = header_hits(lines)
     in_comment = False
     in_comment_c = False
     prev_line = ""
+    paren = 0
     for n, line in enumerate(lines, 1):
+        cont = paren > 0
         prev_code_line = prev_line
         if line.strip():
             prev_line = line
@@ -120,6 +128,7 @@ def file_hits(path):
             hits.append((n, "comment words", m.group(0)))
 
         code, in_comment = code_only(line, in_comment)
+        paren = max(0, paren + code.count("(") - code.count(")"))
         stripped = code.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -130,7 +139,8 @@ def file_hits(path):
             if not stripped.endswith("{") and not stripped.endswith("while (0);"):
                 if not (stripped.startswith("}") and stripped.endswith(";")):
                     hits.append((n, "braces", stripped[:60]))
-        if TYPE_START.match(code) and "(" not in code.split("=")[0] and top_level(code, ",") > 0:
+        if not cont and TYPE_START.match(code) and "(" not in code.split("=")[0] \
+                and top_level(code, ",") > 0:
             if not stripped.endswith("{") and not stripped.endswith("= {"):
                 hits.append((n, "one declaration a line", stripped[:60]))
         if re.match(r"^[a-z_].*\)\s*\{\s*$", code) and not CONTROL.match(code):
@@ -177,7 +187,61 @@ def exceptions():
     return ex
 
 
+HEAD_OK = ["/* t.c: a test file.", " *", " * Does nothing.", " *", " * Use: none.", " */"]
+
+# (name, lines after HEAD_OK, rule, expected hits of that rule)
+SELF_TESTS = [
+    ("wrapped prototype passes", [
+        "int f(const char *c,",
+        "      float x, float y,",
+        "      int z);",
+    ], "one declaration a line", 0),
+    ("wrapped definition passes", [
+        "/* f. */",
+        "int f(const char *c, uint8_t p, float x,",
+        "      uint16_t flv, uint32_t now) {",
+        "    return 0;",
+        "}",
+    ], "one declaration a line", 0),
+    ("two declarations still fail", [
+        "/* g. */",
+        "void g(void) {",
+        "    int a, b;",
+        "}",
+    ], "one declaration a line", 1),
+    ("two statements still fail", [
+        "/* h. */",
+        "void h(int *a, int *b) {",
+        "    *a = 1; *b = 2;",
+        "}",
+    ], "one statement a line", 1),
+    ("two declarations after a wrapped call still fail", [
+        "/* k. */",
+        "void k(void) {",
+        "    g(1,",
+        "      2);",
+        "    float x, y;",
+        "}",
+    ], "one declaration a line", 1),
+]
+
+
+def self_test():
+    """Runs SELF_TESTS; prints each result. Returns 0 when all pass, 1 otherwise."""
+    bad = 0
+    for name, body, rule, want in SELF_TESTS:
+        got = sum(1 for _, r, _ in text_hits(HEAD_OK + body) if r == rule)
+        ok = got == want
+        bad += not ok
+        print("style gate self-test: %s: %s (%s: %d, want %d)"
+              % ("PASS" if ok else "FAIL", name, rule, got, want))
+    print("style gate self-test: %d of %d pass" % (len(SELF_TESTS) - bad, len(SELF_TESTS)))
+    return 1 if bad else 0
+
+
 def main(argv):
+    if argv == ["--self-test"]:
+        return self_test()
     files = [os.path.abspath(a) for a in argv]
     scan = files or placeholder_files()
     if not files:

@@ -100,6 +100,11 @@ def main():
     print(summary)
     red += hits
 
+    rc, out = run([sys.executable, "-I", os.path.join("tools", "style_gate.py"), "--self-test"])
+    print(out.strip().splitlines()[-1] if out.strip() else "style gate self-test: no output")
+    if rc:
+        red += [l for l in out.splitlines() if ": FAIL: " in l] or ["style gate self-test failed"]
+
     hits, summary = gate("style_gate.py")
     enforced = [h for h in hits if h.split(": ")[1] in STYLE_ENFORCED]
     print("%s (enforced: %d, reported only: %d)" % (summary, len(enforced), len(hits) - len(enforced)))
