@@ -59,6 +59,13 @@ STEP_C1..3.PCM, STEP_S1..3.PCM (optional), SHOT, HIT, PING, BLAST, SPLASH, MAG_O
 - HIT.PCM is a metal nail impact, not a wall hit: whether it suits a shot hitting a concrete wall has not been checked by ear. Test: shoot a wall at 2 m and at 10 m and listen.
 - STEP_S1..3 (soft floors): no clip picked yet; soft floors use the concrete set (TL +6, 2 kHz cutoff).
 
+## Clip cuts
+
+| Clip | Cut | Status |
+|---|---|---|
+| SPLASH.PCM | the strongest transient of PlayOnLoop's water stream ambience (no licence-clear dedicated splash in the library): 0.300 s from 3.070 s, fades 2 / 50 ms | ESTIMATE (cut and fades by waveform reading) |
+| THUNDER.PCM | the first roll of PlayOnLoop's distant thunders: 4.9 s from 1.5 s, raised-cosine fades 300 / 400 ms | ESTIMATE (cut and fades by waveform reading) |
+
 ## Thread
 
 Each pass: drain the mailbox, take a fresh listener (beds, outdoor beds, reverb), `al_bed_tick`, `al_pool_tick`, the thunder queue, then `al_mbox_wait` until the earliest of: the next post or listener write, the next bed slew step, a pool start check or key off, the next thunder. game_app.c sets `thd_set_hz(1000)`: 1 ms timeouts.

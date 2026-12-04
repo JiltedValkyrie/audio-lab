@@ -122,6 +122,13 @@ Counted from the submit code; 1 KB = 1000 B; each header and each vertex is 32 B
 
 The screen on its own clock, no audio. Its cue table is a stand-in built from the script beats (docs/prologic2-eax-plan.md section 6); the real table and clock belong to the engine. Pad: X held = DIAG, Y = blind on or off, A = start (first press), then encoder_id 0 or 1, B = fake mute (the screen must not change), START = fade to black over 1 s, then quit. The script loops every 92 s; the clock holds 0 for the 0.5 s fade-in. Meter weights are a stand-in from the last knock's azimuth (1.2071 to 0.2071 across ±90 degrees; the other encoder flips the Rt sign). With `KS_HASH` it first checks two encoder states give the same blind frame.
 
+## Knock clip picks (tools/knock_picks.cfg)
+
+| Pick | Fact | Status |
+|---|---|---|
+| K3 (default) | one fist hit on a table, 0.150 s from 0.185 s, fades 5 / 20 ms | FACT (cfg) |
+| K6 | one real door knock of binaural-door-knock.mp3 (onset 3.143 s, cut 5 ms before it), folded to mono: left 5 dB louder than right, L/R correlation 0.26; the fold loses at most 1.5 dB under 450 Hz and 2.8 dB at 450-1500 Hz, no notch | ESTIMATE (this knock's spectra) |
+
 ## Related
 
 - [DSP engine](al-dsp.md)
