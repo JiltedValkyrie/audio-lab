@@ -89,9 +89,33 @@ The outside voice keys on half a loop after the inside one (wind 2,500 ms, rain 
 
 KOS path: `snd_sfx_chn_alloc`, `snd_mem_malloc`, `spu_memload`, `snd_sh4_to_aica` (AICA_CMD_CHAN, loop = 1, AICA_CH_START_DELAY) at load; key on `aica_keyon_single` from `al_bed_tick`; register words through al_shadow.c.
 
+## Thunder
+
+The storm's thunder follows the same law. The game posts a one-shot `WALK_SND_THUNDER` at the lightning's strike point when it shows the flash; the audio thread queues it (two at most) and plays it distance / 343 m/s later, measured from where the listener stood at the post. Where it is heard:
+
+| Listener | Level | Cutoff | Direction |
+|---|---|---|---|
+| In the yard | `THUNDER_TL` plus the inside wind bed's share | open | toward the strike |
+| Elsewhere, the opening louder | `THUNDER_TL` plus the outside wind bed's extra TL (3 dB a doubling past 1.5 m, 1 dB a further opening) | the outside wind bed's cutoff row | toward the nearest point of that opening |
+| No way out (both silent) | not played | | |
+
+It is played 1 m from the listener, so the voice pool adds no distance loss: the strike's distance gives the delay only (thunder is always far). `THUNDER_TL` 33 puts its loudest 0.3 s RMS (-10.5 dBFS in the clip) 6 dB under the shot's (-16.7 dBFS), the blast's rule.
+
+| Item | Value | Status |
+|---|---|---|
+| Clip | `THUNDER.PCM`, PCM16 mono 11,025 Hz, 4.9 s (54,022 samples, 108,044 B); al_clip_load allocates 108,128 B | FACT (staged size) |
+| Rate | 11,025 Hz: a one-shot is capped at 65,534 samples, 2.97 s at 22,050 Hz, too short for a roll; over 99 % of the clip's energy is under 5 kHz | FACT |
+| Source | first roll of "Distant Thunders", PlayOnLoop.com, CC BY 4.0, cut 1.5 s to 6.4 s, raised-cosine fades 300 / 400 ms | FACT |
+| Sound RAM after load, all staged clips (thunder included) | used 974,272 B (951.4 KB, the two 64 KB DSP rings in it); free 926,272 B (904.6 KB) in two blocks, 914,368 B and 11,904 B; floor 900 KB for the storm | MEASURED (host model of KOS snd_mem best fit over the walk demo's load order and the staged files; tools: none committed) |
+| Without the thunder | free 1,034,400 B (1,010.2 KB) | MEASURED (same model) |
+| The load print `AL: sound RAM largest free block` | `snd_mem_available` returns the largest free block, not the sum: 892 KB expected | FACT (KOS snd_mem.c); console line from the next boot |
+| SH-4 | text +984 B (walk_audio +932, walk_bed +52), static RAM +160 B (last listener and its exposure, queue, clip) | MEASURED (sh-elf-size) |
+| Voices, DSP, VRAM | 0 new (the pool), 0, 0 | FACT |
+
 ## Open
 
 - The rain loop is 2.5 s: a repeat rhythm may be heard. Test: 30 s standing in the yard, listen for the repeat.
+- Thunder level and its muffling indoors are set by reasoning only; no game code posts the strike yet.
 - Source TLs and the cutoff rows are set by reasoning only. Test: walk from the hall to the yard and back with the beds on.
 
 ## Related

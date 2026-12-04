@@ -18,7 +18,9 @@ import cfg as cfgmod
 RATE = 22050
 BED_RATE = 11025
 BED_CLIPS = ("BED_HALL.PCM", "BED_CORR.PCM", "BED_SMALL.PCM", "BED_WIND.PCM", "BED_RAIN.PCM")   # ambient loops: whole file is the loop, seam crossfade baked here, no edge fade in the engine
-GAME_CLIPS = BED_CLIPS + ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.PCM", "STEP_S2.PCM", "STEP_S3.PCM", "SHOT.PCM", "HIT.PCM", "PING.PCM", "BLAST.PCM", "SPLASH.PCM")   # game disc: library picks only, never synthetic
+GAME_CLIPS = BED_CLIPS + ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.PCM", "STEP_S2.PCM", "STEP_S3.PCM", "SHOT.PCM", "HIT.PCM", "PING.PCM", "BLAST.PCM", "SPLASH.PCM", "THUNDER.PCM")   # game disc: library picks only, never synthetic
+CLIP_RATE = {"THUNDER.PCM": 11025}   # one-shots not at RATE: a 5 s thunder roll only fits the sample limit at 11025 Hz
+SMP_MARGIN = 64                 # src/core/al_pool.c: zero bytes after a one-shot's last sample (beds have none)
 MAX_SAMPLES = 65534           # knock.c limit per file
 PICKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knock_picks.cfg")
 
@@ -66,7 +68,7 @@ def read_any(path):
     r = 44100
     return a.mean(axis=1), r
 
-def library(sfx_dir, pick):
+def library(sfx_dir, pick, rate=RATE):
     """Cut from the library file: mono average, fades on the cut, FFT resample to RATE, PCM16. No gain, no EQ. Returns (bytes, note) or None if missing."""
     rel, start, length, fin, fout, pid = pick
     if rel.startswith("GUN_DIR/"):                      # the gun pack lives outside SFX_DIR: config key GUN_DIR (or the environment), never a path in git
@@ -85,7 +87,7 @@ def library(sfx_dir, pick):
     ni, no = int(round(fin * r / 1000)), int(round(fout * r / 1000))
     if ni: seg[:ni] *= np.hanning(2 * ni)[:ni]
     if no: seg[-no:] *= np.hanning(2 * no)[no:]
-    y = seg if r == RATE else st.resample(seg, r, RATE)
+    y = seg if r == rate else st.resample(seg, r, rate)
     pcm = st.to_int16(y)
     pk = 20 * np.log10(max(abs(pcm).max(), 1) / 32768.0)
     return pcm.astype("<i2").tobytes(), "%s%s, %d Hz source, %.3f s from %.3f s, fades %g/%g ms, peak %.1f dBFS" % ((pid + " " if pid else "") , rel.split("/")[-1], r, length, start, fin, fout, pk)
@@ -140,7 +142,10 @@ def main(argv):
     synth_bytes = {"KNOCK.PCM": lambda: synth(st.gen_knock, -18.0, 1), "DOOR.PCM": lambda: synth(st.gen_door, -18.0, 0)}
     bad = 0
     for name in GAME_CLIPS:      # rule: no tones, sweeps or noise on the disc. No pick or no library file = the clip is OPEN: left off, the event is silent
-        lib = (bed if name in BED_CLIPS else library)(sfx, pk[name]) if (sfx or name == "SHOT.PCM") and name in pk else None
+        if name in BED_CLIPS:
+            lib = bed(sfx, pk[name]) if sfx and name in pk else None
+        else:
+            lib = library(sfx, pk[name], CLIP_RATE.get(name, RATE)) if (sfx or name == "SHOT.PCM") and name in pk else None
         path = os.path.join(out, name)
         if not lib:
             print("%s: OPEN (no pick or library file missing): not staged, that event is silent" % name)
@@ -152,7 +157,7 @@ def main(argv):
         if os.path.exists(path) and open(path, "rb").read() != data and not replace:
             print("%s: exists with different content, left alone (pass --replace to overwrite); would be LIBRARY %s" % (name, note)); bad += 1; continue
         open(path, "wb").write(data)
-        print("%s: LIBRARY %s: %d bytes (%d samples, sound RAM block %d B), limit %d samples: %s" % (name, note, len(data), n, (len(data) + 31) & ~31, MAX_SAMPLES, "ok" if ok else "TOO LONG"))
+        print("%s: LIBRARY %s: %d bytes (%d samples, sound RAM block %d B), limit %d samples: %s" % (name, note, len(data), n, (len(data) + (0 if name in BED_CLIPS else SMP_MARGIN) + 31) & ~31, MAX_SAMPLES, "ok" if ok else "TOO LONG"))
     for name in ("KNOCK.PCM", "DOOR.PCM"):
         lib = library(sfx, pk[name]) if sfx and name in pk else None
         if lib:

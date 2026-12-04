@@ -52,6 +52,8 @@ void walk_bed_eval(float x, float y, int room, walk_bed_t *o) {
     }
     for (unsigned r = 0; r < AL_ROOMS; ++r) if (al_bed_rooms[r].bed < AL_BEDS) base[al_bed_rooms[r].bed] = al_bed_rooms[r].tl;   /* one TL a bed (tools/game_rooms.py asserts it) */
     o->ra = room; o->rb = -1; o->t = 0.0f; o->rev_n = 0;
+    o->out_dx = 0.0f;
+    o->out_dy = 0.0f;
     if (room < 0 || room >= (int)AL_ROOMS) {
         for (unsigned i = 0; i < AL_BEDS; ++i) o->tl[i] = AL_BED_SILENT;
         return;
@@ -191,6 +193,8 @@ void walk_out_eval(float x, float y, float yaw, int room, walk_bed_t *o) {
         float ny;
         seg_near(&lv_edge[best], x, y, &nx, &ny);
         pan = (uint8_t)al_pan_index(nx - x, ny - y, yaw);
+        o->out_dx = nx - x;
+        o->out_dy = ny - y;
     }
     for (unsigned s = 0; s < AL_OUT_SRC; ++s) {
         const al_out_src_t *S = &al_out_src[s];

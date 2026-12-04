@@ -21,6 +21,8 @@ typedef struct {
     uint8_t tl[AL_BEDS];
     uint16_t flv[AL_BEDS];
     uint8_t pan[AL_BEDS];                /* al_pan index, AL_BED_CENTRE = centre */
+    float out_dx, out_dy;                /* listener to the opening the outdoors comes through, m;
+                                            0, 0 = none (in the yard, or no outdoor room) */
     int ra, rb;                          /* the opening's rooms (a = t 0 side), -1 = no opening in reach: ra = the room, t = 0 */
     float t;
     unsigned rev_n;                      /* reverb weights: the listener's room (1) and every opening of it in reach (tan^2 of its t: cos^2 / sin^2 for one opening) */

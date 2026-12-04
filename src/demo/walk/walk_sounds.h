@@ -9,7 +9,9 @@
 #define WALK_SOUNDS_H
 
 #define WALK_SND_BLAST  0u          /* barrel blast at the barrel's centre */
-#define WALK_SND_N      1u
+#define WALK_SND_THUNDER 1u         /* lightning strike point, posted with the flash: the
+                                       thunder follows at the speed of sound */
+#define WALK_SND_N      2u
 
 #define WALK_TAG_WATER  6           /* level_bake.py TAGS index of "water" */
 

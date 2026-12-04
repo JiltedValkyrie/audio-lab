@@ -43,8 +43,8 @@ Source comments state what a value does, not who chose it. The kind of origin an
 | TD-26 | blender_sealed_qem.py | MIT, ported from an earlier Dreamcast port by the same author | licence | 2026-11-29 | FACT | tools/lod/blender_sealed_qem.py, THIRD_PARTY_NOTICES |
 | TD-27 | R03 yard reverb: open top (sky as an opening, alpha 1.0), physical value kept, no design cap | Eyring RT500 0.36 s, RT4k 0.34 s, send step 13, delay class small (same as C10: a COEF morph at the yard opening, no ring clear) | design ruling: open sky is short and dry, the contrast with the hall is the point | 2026-12-04 | ESTIMATE (bake of export v5b: volume 274.5 m3 closed by the export's top plane, open area 90.0 m2) | tools/rooms_bake.py |
 | TD-28 | `GN_RELIEF` (game_nmap.h): depth of the wall height tile's full range | 3.0 texels (was 2.0) | look mock of height tile v2 | 2026-12-04 | ESTIMATE | src/demo/walk/game_nmap.h |
-| TD-29 | `GN_GAIN` (game_nmap.h): highlight gain on SH4DER_NORMALMAP_STRENGTH | 1.5 (was 1.0) | look mock of height tile v2 | 2026-12-04 | ESTIMATE | src/demo/walk/game_nmap.h |
-| TD-30 | `GN_CAP` (game_nmap.h): the most a normal map cell's highlight adds over the lit picture | 0.85 of it (strength x k held to 0.85 in game_view.c add_cell) | look mock of height tile v2 | 2026-12-04 | ESTIMATE | src/demo/walk/game_nmap.h, game_view.c |
+| TD-29 | `GN_GAIN` (game_nmap.h): highlight gain on SH4DER_NORMALMAP_STRENGTH | 4.5 (was 1.5, 1.0) | per-corner half vector: 4.5 matches the b8 relief strength on host stills | 2026-12-04 | OBSERVED | src/demo/walk/game_nmap.h |
+| TD-30 | `GN_CAP` (game_nmap.h): the most a normal map cell's highlight adds over the lit picture | 0.85 of it (the weights' sum x strength held to 0.85 at each corner in game_view.c add_cell; per cell before 2026-12-04) | look mock of height tile v2 | 2026-12-04 | ESTIMATE | src/demo/walk/game_nmap.h, game_view.c |
 | TD-31 | `ao_strength` (tools/level_lights.cfg): occlusion look | 2.0 = STRONG (the share squared) | look choice from host stills, plain against strong | 2026-12-04 | OBSERVED (not recorded) | tools/level_lights.cfg |
 
 ## Open
@@ -54,6 +54,7 @@ Source comments state what a value does, not who chose it. The kind of origin an
 | TD-33 | Outdoor law and outside cutoff (`OUT_NEAR_M`, `OUT_TL_HOP`, `OUT_FLV_HZ`); outside voice key-on lag | 3 dB a doubling past 1.5 m, 1 dB a further opening; open, 6, 4, 2.5, 1.5 kHz a doubling; lag half a loop (wind 2,500 ms, rain 1,250 ms) | design spec: area source, approved in review | 2026-12-04 | ESTIMATE | src/demo/walk/walk_bed.c, src/demo/walk/walk_audio.c, tools/game_rooms.py |
 | TD-34 | Barrel blast level (`BLAST_TL`, walk_audio.c) | TL 40: 6 dB under the shot by RMS of the first 0.3 s; the clip and the shot peak alike (-0.3 and -0.5 dBFS), the blast is 8.8 dB louder by RMS | cap rule: no sound louder than 6 dB under the loudest existing one; clip pick by fastest decay of 18 candidates | 2026-12-04 | MEASURED (clip levels), ESTIMATE (the cap reading by RMS) | src/demo/walk/walk_audio.c, tools/knock_picks.cfg |
 | TD-35 | Metal clang pitch (`CLANG_FREQ`) and splash layer level (`SPLASH_TL`) | hit and ping at 16,538 Hz (3/4 rate, a fourth lower); splash TL 48, 3 dB under the step | design spec: a heavier body from the nail clips; the splash sits under the step | 2026-12-04 | ESTIMATE | src/demo/walk/walk_audio.c |
+| TD-36 | Thunder (`THUNDER_TL`, `SOUND_MPS`, `FS_THUNDER`) | TL 33: loudest 0.3 s RMS 6 dB under the shot's; delay distance / 343 m/s; 11,025 Hz | the blast's cap rule; speed of sound at 20 C; the one-shot sample limit | 2026-12-04 | MEASURED (clip levels), ESTIMATE (rule reading) | src/demo/walk/walk_audio.c, tools/stage_knock.py CLIP_RATE |
 
 ## Related
 

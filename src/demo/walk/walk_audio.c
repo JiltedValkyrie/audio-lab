@@ -43,6 +43,10 @@
 #define SOFT_FLV      0x1DFCu       /* 2 kHz cutoff code (tools/knockgen.py flv(2000), the spike CUTOFF block measures it) */
 #define HIT_TL        8u
 #define PING_TL       13u           /* PING peak 1.8 dB over HIT in the file: +5 TL (1.9 dB) over HIT, same peak as the nail hit (ESTIMATE, the TL figure is DISPUTED) */
+#define FS_THUNDER    11025u        /* thunder is a low roll: 5 s fits the 65,534-sample limit */
+#define THUNDER_TL    33u           /* level under the shot */
+#define THUNDER_Q     2u            /* thunders on their way at once */
+#define SOUND_MPS     343.0f        /* speed of sound, m/s */
 #define CLANG_FREQ    16538u        /* 3/4 of 22050 Hz: the nail clips a fourth lower, a heavier body */
 #define BLAST_TL      40u           /* -15 dB: 6 dB under the shot, RMS over the first 0.3 s */
 #define SPLASH_TL     48u           /* splash layer 3 dB under the step */
@@ -51,6 +55,7 @@
 #define PRIO_SHOT     3u
 
 static al_clip_t step_h[3], step_s[3], shot, hit, ping, blast, splash;
+static al_clip_t thunder;
 static al_clip_t hit_low, ping_low;      /* hit and ping at CLANG_FREQ: same sound RAM */
 static int soft_own;                     /* 1 = STEP_S clips on the disc */
 static unsigned step_next;
@@ -91,6 +96,16 @@ static void reverb_pos(const walk_bed_t *o) {
         if (c[i] != coef_now[i]) { coef_now[i] = c[i]; al_dsp_coef_live(i, &coef_now[i], 1); }
 }
 
+static al_listener_t lis_now;             /* the last listener, and its outdoor exposure */
+static walk_bed_t out_now;
+static int have_lis;
+
+typedef struct {
+    uint32_t at;                         /* audio-thread ms when it arrives, 0 = slot free */
+    float x, y;                          /* strike point, m */
+} thunder_t;
+static thunder_t thunder_q[THUNDER_Q];
+
 static void listener_pos(const al_listener_t *l) {
     walk_bed_t o;
     int room = l->room == AL_ROOM_NONE ? -1 : (int)l->room;
@@ -101,6 +116,82 @@ static void listener_pos(const al_listener_t *l) {
         al_bed_place(i, o.pan[i], al_dsp_ok());
     }
     reverb_pos(&o);
+    lis_now = *l;
+    out_now = o;
+    have_lis = 1;
+}
+
+/* Queues the thunder of a strike at (x, y) m: it arrives distance / SOUND_MPS after now (ms).
+ * A full queue drops it. */
+static void thunder_post(float x, float y, uint32_t now) {
+    if (!have_lis || !thunder.base) {
+        return;
+    }
+    float d = shz_vec2_magnitude(shz_vec2_init(x - lis_now.x, y - lis_now.y));
+    for (unsigned i = 0; i < THUNDER_Q; ++i) {
+        if (thunder_q[i].at == 0u) {
+            uint32_t at = now + (uint32_t)(d * (1000.0f / SOUND_MPS)) + 1u;
+            thunder_q[i] = (thunder_t){ at ? at : 1u, x, y };
+            return;
+        }
+    }
+}
+
+/* Plays thunder from strike (x, y) as heard where the listener stands: in the open its full
+ * level from the strike's direction; elsewhere through the opening the yard's sounds come
+ * through, with the outside wind bed's extra TL and cutoff (the area law of walk_out_eval).
+ * Played 1 m from the listener: the pool adds no distance loss. Silent with no way out. */
+static void thunder_play(float x, float y, uint32_t now) {
+    float dx = x - lis_now.x;
+    float dy = y - lis_now.y;
+    unsigned add = 0u;
+    uint16_t flv = 0u;
+    if (al_out_room >= 0) {
+        const al_out_src_t *W = &al_out_src[0];
+        uint8_t ti = out_now.tl[W->in_bed];
+        uint8_t to = out_now.tl[W->out_bed];
+        if (ti == AL_BED_SILENT && to == AL_BED_SILENT) {
+            return;
+        }
+        if (to < ti) {                                  /* the opening is louder: through it */
+            add = (unsigned)(to - W->tl);
+            flv = out_now.flv[W->out_bed];
+            dx = out_now.out_dx;
+            dy = out_now.out_dy;
+        } else {
+            add = (unsigned)(ti - W->tl);
+        }
+    }
+    float m = shz_vec2_magnitude(shz_vec2_init(dx, dy));
+    if (m > 0.01f) {
+        dx /= m;
+        dy /= m;
+    } else {
+        dx = 0.0f;
+        dy = 1.0f;
+    }
+    unsigned tl = THUNDER_TL + add;
+    al_pool_play(&thunder, PRIO_SHOT, lis_now.x + dx, lis_now.y + dy, lis_now.z,
+                 (uint8_t)(tl > 255u ? 255u : tl), flv == AL_BED_OPEN ? 0u : flv, now);
+}
+
+/* Plays every queued thunder that has arrived by now (ms); returns ms until the next, or
+ * AL_WAIT_FOREVER. */
+static uint32_t thunder_tick(uint32_t now) {
+    uint32_t due = AL_WAIT_FOREVER;
+    for (unsigned i = 0; i < THUNDER_Q; ++i) {
+        thunder_t *q = &thunder_q[i];
+        if (q->at == 0u) {
+            continue;
+        }
+        if ((int32_t)(now - q->at) >= 0) {
+            q->at = 0u;
+            thunder_play(q->x, q->y, now);
+        } else if (q->at - now < due) {
+            due = q->at - now;
+        }
+    }
+    return due;
 }
 
 /* Plays the sound of one mailbox event e (positions in metres) through the voice pool at audio
@@ -131,6 +222,8 @@ static void event(const al_event_t *e, uint32_t now) {
     case AL_EV_ONESHOT:
         if (e->id == WALK_SND_BLAST) {                  /* no BLAST.PCM: silent */
             al_pool_play(&blast, PRIO_SHOT, e->x, e->y, e->z, BLAST_TL, 0, now);
+        } else if (e->id == WALK_SND_THUNDER) {         /* no THUNDER.PCM: silent */
+            thunder_post(e->x, e->y, now);
         }
         break;
     default:                                            /* DOOR: no clip on this disc */
@@ -153,7 +246,9 @@ static void *audio_main(void *unused) {
         al_pool_tick(fresh ? &l : NULL, &mix, now);
         uint32_t due = al_bed_due_ms(now);                             /* sleep until the mailbox */
         uint32_t pd = al_pool_due_ms(now);                             /* signals or work is due */
-        al_mbox_wait(pd < due ? pd : due);
+        uint32_t td = thunder_tick(now);
+        due = pd < due ? pd : due;
+        al_mbox_wait(td < due ? td : due);
     }
     al_pool_all_off();
     al_bed_off();
@@ -185,6 +280,9 @@ void al_audio_start(void) {
     if (al_clip_load(&blast, "/cd/BLAST.PCM", FS_CLIP) < 0) {
         printf("AL: BLAST.PCM missing, blasts silent\n");
     }
+    if (al_clip_load(&thunder, "/cd/THUNDER.PCM", FS_THUNDER) < 0) {
+        printf("AL: THUNDER.PCM missing, no thunder\n");
+    }
     if (al_clip_load(&splash, "/cd/SPLASH.PCM", FS_CLIP) < 0) {
         printf("AL: SPLASH.PCM missing, water steps are plain steps\n");
     }
@@ -200,7 +298,8 @@ void al_audio_start(void) {
     if (al_bed_load(BED_RAIN_IN, "/cd/BED_RAIN.PCM", FS_RAIN) == 0) {
         al_bed_share(BED_RAIN_OUT, BED_RAIN_IN, FS_RAIN, RAIN_OUT_LAG_MS);
     }
-    printf("AL: sound RAM free %lu KB after the clips\n", (unsigned long)(snd_mem_available() / 1024));
+    printf("AL: sound RAM largest free block %lu KB after the clips\n",
+           (unsigned long)(snd_mem_available() / 1024));
     quit = 0;
     th = thd_create(0, audio_main, NULL);
 }
