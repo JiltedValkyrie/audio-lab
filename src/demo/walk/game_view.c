@@ -54,13 +54,14 @@ static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, con
     gn_cell_passes(gn_scale(), c, ew, lw, (F->nx * F->nx >= F->ny * F->ny && F->nx * F->nx >= F->nz * F->nz) ? 0 : F->ny * F->ny >= F->nz * F->nz ? 1 : 2, nrm, &gp);   /* face_tex's argmax: first of x, y, z on a tie */
     if (!gp.np) return 0;
     if (f->ncell >= GV_NM_CELLS) { ++f->cells_dropped; return 0; }
+    const float hold = vmax * gp.k > GN_CAP ? shz_divf(GN_CAP, vmax * gp.k) : 1.0f;   /* the brightest texel: 2 x level = 1 + strength x k, held to 1 + GN_CAP */
     gv_cell_t *cl = &f->cell[f->ncell++];
     for (int k = 0; k < n; ++k) {
         const float iz = inv_(p[k].z);
         cl->v[k].x = 320.0f + GV_FOCAL * p[k].x * iz; cl->v[k].y = 240.0f - GV_FOCAL * p[k].y * iz; cl->v[k].z = iz;
         cl->v[k].u = p[k].u; cl->v[k].v = p[k].v;
         cl->v[k].argb = 0xFF000000u | ((uint32_t)p[k].r << 16) | ((uint32_t)p[k].g << 8) | (uint32_t)p[k].b;
-        cl->sv[k] = sv[k];
+        cl->sv[k] = sv[k] * hold;
     }
     cl->n = (uint8_t)n; cl->np = gp.np; cl->k = gp.k;
     for (int i = 0; i < GV_NM_PASSES; ++i) { cl->map[i] = gp.map[i]; cl->w[i] = gp.w[i]; }

@@ -42,6 +42,10 @@ Source comments state what a value does, not who chose it. The kind of origin an
 | TD-25 | Surface tag table for AL_EV_STEP / AL_EV_IMPACT; level rooms export | consumed by the engine and the acoustics bake | interface | 2026-12-03 | FACT | tools/level_bake.py, tools/export_level_rooms.py |
 | TD-26 | blender_sealed_qem.py | MIT, ported from an earlier Dreamcast port by the same author | licence | 2026-11-29 | FACT | tools/lod/blender_sealed_qem.py, THIRD_PARTY_NOTICES |
 | TD-27 | R03 yard reverb: open top (sky as an opening, alpha 1.0), physical value kept, no design cap | Eyring RT500 0.36 s, RT4k 0.34 s, send step 13, delay class small (same as C10: a COEF morph at the yard opening, no ring clear) | design ruling: open sky is short and dry, the contrast with the hall is the point | 2026-12-04 | ESTIMATE (bake of export v5b: volume 274.5 m3 closed by the export's top plane, open area 90.0 m2) | tools/rooms_bake.py |
+| TD-28 | `GN_RELIEF` (game_nmap.h): depth of the wall height tile's full range | 3.0 texels (was 2.0) | look mock of height tile v2 | 2026-12-04 | ESTIMATE | src/demo/walk/game_nmap.h |
+| TD-29 | `GN_GAIN` (game_nmap.h): highlight gain on SH4DER_NORMALMAP_STRENGTH | 1.5 (was 1.0) | look mock of height tile v2 | 2026-12-04 | ESTIMATE | src/demo/walk/game_nmap.h |
+| TD-30 | `GN_CAP` (game_nmap.h): the most a normal map cell's highlight adds over the lit picture | 0.85 of it (strength x k held to 0.85 in game_view.c add_cell) | look mock of height tile v2 | 2026-12-04 | ESTIMATE | src/demo/walk/game_nmap.h, game_view.c |
+| TD-31 | `ao_strength` (tools/level_lights.cfg): occlusion look | 2.0 = STRONG (the share squared) | look choice from host stills, plain against strong | 2026-12-04 | OBSERVED (not recorded) | tools/level_lights.cfg |
 
 ## Open
 

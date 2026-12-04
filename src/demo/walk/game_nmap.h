@@ -14,8 +14,9 @@
 #include <stdint.h>
 
 #define GN_SIDE   64
-#define GN_RELIEF 2.0f          /* depth of the full height range in texels (ASSUMPTION: a joint 2 texels deep; a look value) */
-#define GN_GAIN   1.0f          /* highlight gain on SH4DER_NORMALMAP_STRENGTH 0.65 (ASSUMPTION) */
+#define GN_RELIEF 3.0f          /* depth of the full height range in texels (a look value) */
+#define GN_GAIN   1.5f          /* highlight gain on SH4DER_NORMALMAP_STRENGTH (a look value) */
+#define GN_CAP    0.85f         /* most a highlight adds over the lit picture, a share of it */
 #define GN_PASSES 2             /* grey passes a cell takes: one for N.x N.z, one for N.y N.z (the sign picks the + or - copy) */
 enum { GN_XZP, GN_XZN, GN_YZP, GN_YZN, GN_MAPS };
 
