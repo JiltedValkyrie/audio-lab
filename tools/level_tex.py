@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack the level tiles for the PVR: TILES.BIN, the disc file game_render.c loads. Host only, plain python, no numpy.
 
-    python tools/level_tex.py <dir with tile_wall.pgm tile_floor.pgm tile_tile.pgm> <out TILES.BIN>
+    python tools/level_tex.py <dir with tile_wall.pgm tile_floor.pgm tile_tile.pgm height_wall.pgm> <out TILES.BIN> [out HEIGHT.BIN]
 
 Three tiles in LV_TEX order (wall, floor, tile), each a 64 x 64 grey RGB565 twiddled texture with its whole mip chain
 down to 1 x 1: 0x2AB0 = 10,928 bytes a tile, 32,784 bytes the file (build output, never committed).
@@ -52,9 +52,14 @@ def chain(img):
         img = halve(img, n); n //= 2
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
     src, dst = sys.argv[1], sys.argv[2]
+    if len(sys.argv) == 4:      # HEIGHT.BIN: height_wall.pgm's 64 x 64 bytes, row 0 = v 0, the bottom of the panel, same rows as the picture, for the normal map (src/demo/walk/game_nmap.c)
+        rows = read_pgm("%s/height_wall.pgm" % src)
+        with open(sys.argv[3], "wb") as f:
+            f.write(bytes(v for row in rows for v in row))
+        print("HEIGHT.BIN %d bytes" % (N * N))
     data = b"".join(chain(read_pgm("%s/tile_%s.pgm" % (src, name))) for name in ("wall", "floor", "tile"))
     assert len(data) == 3 * CHAIN
     with open(dst, "wb") as f:

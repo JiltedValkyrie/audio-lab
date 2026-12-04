@@ -16,14 +16,25 @@
 typedef struct { float x, y, z; uint32_t argb; float u, v; } gv_vert_t;    /* x,y screen pixels, z = 1/depth (PVR depth), u,v in repeats (0 when untextured), 24 B */
 /* The muzzle light of a shot: a point light, reach per room (no ray): the muzzle's room whole, rooms through an open edge x GV_LIGHT_NEAR. k = peak x decay (0 = off). */
 #define GV_LIGHT_NEAR 0.4f
-#define GV_LIGHT_R    7.0f                 /* metres */
+#define GV_LIGHT_R    8.0f                 /* metres (owner: 8 m) */
 #define GV_LIGHT_R_C  1.00f                /* colour, Cortana */
 #define GV_LIGHT_G_C  0.72f
 #define GV_LIGHT_B_C  0.38f
 typedef struct { float x, y, z, k; int room; } gv_light_t;
+#define GV_LIGHT_PEAK 1.6f                 /* k at the shot (game_gun.h GG_LAMP_PEAK is this) */
+
+/* Normal map cells (game_nmap.h): the tile_wall faces of the muzzle's room within GV_LIGHT_R of the muzzle, while the light is on and the maps are in video memory.
+ * A cell is NOT also in the strips: game_render.c draws it as a flat level (opaque), the grey passes, then the wall tile. Vertices are the face's, in order round the edge
+ * (24 B each, the layout of sh4der_normalmap_vert_t: x, y, z = 1/depth, u, v, argb = the lit picture colour). */
+#define GV_NM_CELLS  45                    /* worst 36 lit cells over the whole level at 8 m (host sweep, 4,416 muzzle poses), x 1.25 */
+#define GV_NM_VERTS  6
+#define GV_NM_PASSES 2
+typedef struct { float x, y, z, u, v; uint32_t argb; } gv_cvert_t;
+typedef struct { gv_cvert_t v[GV_NM_VERTS]; float sv[GV_NM_VERTS]; uint8_t n, np, map[GV_NM_PASSES]; float w[GV_NM_PASSES]; float k; } gv_cell_t;   /* sv: strength at each vertex; 184 B (6 x 24 + 6 x 4 + 4 + 2 x 4 + 4), 45 cells = 8,280 B */
 
 typedef struct {
     gv_vert_t v[GV_MAX_VERTS]; uint16_t strip_len[GV_MAX_STRIPS]; uint8_t strip_tex[GV_MAX_STRIPS];
+    gv_cell_t cell[GV_NM_CELLS]; int ncell, cells_dropped;
     int nv, ns;
     int faces_in, faces_back, faces_clip, faces_side, rooms_drawn, dropped;     /* stats of the last build */
 } gv_frame_t;

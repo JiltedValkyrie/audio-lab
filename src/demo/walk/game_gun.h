@@ -19,7 +19,7 @@
 #define GG_FX_S      0.10f      /* tracer, bounce and sparks fade out in this time */
 #define GG_RANGE_M   60.0f
 #define GG_BOUNCE_M  12.0f
-#define GG_LAMP_PEAK  1.6f      /* muzzle light: peak, x GG_LAMP_DECAY every frame, off after GG_LAMP_S (Cortana) */
+#define GG_LAMP_PEAK  GV_LIGHT_PEAK      /* muzzle light: peak, x GG_LAMP_DECAY every frame, off after GG_LAMP_S (Cortana) */
 #define GG_LAMP_DECAY 0.55f
 #define GG_LAMP_S     0.12f
 #define GG_LAMP_VIEW  0.5f      /* the pistol is brighter by this x lamp (ASSUMPTION: Cortana gave no number) */

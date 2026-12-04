@@ -25,12 +25,12 @@ if ($App -eq "knock" -or $App -eq "game_app") {   # the Knock demo reads KNOCK.P
     & python (Join-Path $root "tools\stage_knock.py") $stage 2>&1 | Tee-Object -FilePath $log -Append
     if ($LASTEXITCODE) { throw "stage_knock failed, see build\build.log" }
 }
-if ($App -eq "game_app") {   # the level's detail tiles: made by level_tiles.py, packed by level_tex.py into TILES.BIN (twiddled RGB565 + mips) on the staging folder, never in git
+if ($App -eq "game_app") {   # the level's detail tiles: made by level_tiles.py, packed by level_tex.py into TILES.BIN (twiddled RGB565 + mips) and HEIGHT.BIN (the normal map's height tile) on the staging folder, never in git
     $tiles = Join-Path $root "build\tiles"
     New-Item -ItemType Directory -Force $tiles | Out-Null
     & python (Join-Path $root "tools\level_tiles.py") $tiles 2>&1 | Tee-Object -FilePath $log -Append
     if ($LASTEXITCODE) { throw "level_tiles failed, see build\build.log" }
-    & python (Join-Path $root "tools\level_tex.py") $tiles (Join-Path $stage "TILES.BIN") 2>&1 | Tee-Object -FilePath $log -Append
+    & python (Join-Path $root "tools\level_tex.py") $tiles (Join-Path $stage "TILES.BIN") (Join-Path $stage "HEIGHT.BIN") 2>&1 | Tee-Object -FilePath $log -Append
     if ($LASTEXITCODE) { throw "level_tex failed, see build\build.log" }
 }
 $dcout = $cfg["DC_OUT"]; New-Item -ItemType Directory -Force $dcout | Out-Null

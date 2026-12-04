@@ -46,7 +46,9 @@ int main(void) {
 #ifdef GAME_AUDIO
     thd_set_hz(1000);                   /* first: the audio thread needs 1 ms sleeps */
 #endif
-    pvr_init_defaults();
+    pvr_init_params_t pvr_params = pvr_default_params;
+    pvr_params.autosort_disabled = 1;   /* the translucent list draws in the order it is sent: the normal map's grey passes, then its picture */
+    pvr_init(&pvr_params);
     vid_set_mode(DM_640x480, PM_RGB565);
     vid_set_dithering(true);            /* 565 is 5-6 bits a channel: dim walls band without it (KOS sets it with the mode; explicit here) */
     gr_init();
@@ -61,6 +63,7 @@ int main(void) {
     uint32_t prev_buttons = 0; int prev_fire = 0, warned_drop = 0;
     uint64_t t_prev = timer_us_gettime64(), t_print = t_prev;
     float ms_avg = 16.7f, ms_max = 0.0f, ms_build = 0.0f;
+    uint64_t t_nm = 0; int nm_prints = 0;      /* the normal map label: once a second while a flash is on, 64 lines at most */
     for (;;) {
         uint64_t t0 = timer_us_gettime64();
         float dt = (float)(t0 - t_prev) * 1e-6f; t_prev = t0;
@@ -123,6 +126,11 @@ int main(void) {
         gr_draw(&frame, &gun_op, &fx_tr);
         float ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
         ms_avg = 0.95f * ms_avg + 0.05f * ms; if (ms > ms_max) ms_max = ms;
+        if (gun.lamp > 0.0f && frame.ncell && t0 - t_nm >= 1000000u && nm_prints < 64) {
+            const gr_nm_stats_t *nm = gr_nm_stats();
+            t_nm = t0; ++nm_prints;
+            printf("NMAP: lamp %.2f, %d cells (dropped %d), %d draws, %u B TA, submit %.2f ms, frame %.1f ms\n", (double)gun.lamp, nm->cells, frame.cells_dropped, nm->draws, nm->ta_bytes, (double)nm->submit_ms, (double)ms);
+        }
         if (t0 - t_print >= 2000000u) {
             t_print = t0;
             printf("GAME: frame %.1f ms avg, %.1f max, build %.2f ms, strips %d verts %d (%lu B TA with the pistol and effects) drop %d, mailbox dropped %lu\n", (double)ms_avg, (double)ms_max, (double)ms_build,
