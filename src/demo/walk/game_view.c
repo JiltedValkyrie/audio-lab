@@ -10,6 +10,9 @@
 #include "game_nmap.h"
 #include "game_torch.h"
 #include "level_data.h"
+#if GAME_WETWALL
+#include "game_wetwall.h"
+#endif
 #include <sh4zam/shz_sh4zam.h>
 
 #define LUM_R          0.299f       /* luminance weights of red, green, blue (Rec. 601) */
@@ -128,6 +131,40 @@ static void emit(gv_frame_t *f, const cv_t *p, int n, int tex) {
     f->strip_tex[f->ns] = (uint8_t)tex;
     f->strip_len[f->ns++] = (uint16_t)n;
 }
+
+#if GAME_WETWALL
+/* Polygon p (n corners round the edge, camera space, lit colour, world position) of wet face wi
+ * as one droplet strip into f, in the zig-zag order of zigzag_: the same screen place and depth,
+ * the droplet texture place and colour (game_wetwall.h). Left out when every corner's alpha is
+ * 0; dropped and counted when a cap is full. */
+static void wet_emit_(gv_frame_t *f, const cv_t *p, int n, int wi) {
+    if (f->wnv + n > GWW_MAX_VERTS || f->wns >= GWW_MAX_STRIPS) {
+        ++f->wet_dropped;
+        return;
+    }
+    const gww_face_t *w = gww_face(wi);
+    gv_vert_t *out = &f->wv[f->wnv];
+    uint32_t any = 0;
+    int i = 1;
+    int j = n - 1;
+    for (int k = 0; k < n; ++k) {
+        const int c = k == 0 ? 0 : (k & 1) ? i++ : j--;
+        const float pw[3] = { p[c].wx, p[c].wy, p[c].wz };
+        const float rgb[3] = { p[c].r, p[c].g, p[c].b };
+        const float iz = inv_(p[c].z);
+        out[k].x = 320.0f + GV_FOCAL * p[c].x * iz;
+        out[k].y = 240.0f - GV_FOCAL * p[c].y * iz;
+        out[k].z = iz;
+        gww_vert(w, pw, rgb, &out[k].u, &out[k].v, &out[k].argb);
+        any |= out[k].argb >> 24;
+    }
+    if (!any) {
+        return;
+    }
+    f->wnv += n;
+    f->wet_len[f->wns++] = (uint16_t)n;
+}
+#endif
 
 /* The unit world axis, with its sign, nearest to direction d: writes out. */
 static void snap_axis_(const float d[3], float out[3]) {
@@ -451,6 +488,9 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
 #endif
     f->sns = 0;
     f->sky_dropped = 0;
+#if GAME_WETWALL
+    f->wnv = f->wns = f->wet_dropped = 0;
+#endif
     if (s->room < 0) {
         return;
     }
@@ -707,6 +747,12 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
                                      light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) {
                     emit(f, p, F->n, F->tex);
                 }
+#if GAME_WETWALL
+                const int wi = gww_face_of(fi);
+                if (wi >= 0) {
+                    wet_emit_(f, p, F->n, wi);
+                }
+#endif
                 continue;
             }
             cv_t q[8];                                          /* clip against z = GV_NEAR */
@@ -728,6 +774,12 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
                                             light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) {
                 emit(f, q, nq, F->tex);
             }
+#if GAME_WETWALL
+            const int wi = gww_face_of(fi);
+            if (nq >= 3 && wi >= 0) {
+                wet_emit_(f, q, nq, wi);
+            }
+#endif
         }
     }
 }

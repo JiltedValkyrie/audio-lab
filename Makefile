@@ -78,6 +78,12 @@ ifeq ($(GAME_BARREL),1)
 CFLAGS_ALL += -DGAME_BARREL=1
 OBJS += build/game_barrel.o
 endif
+# GAME_WETWALL=1: the yard walls the flood touches darken and carry a droplet pass (game_wetwall.c); GAME_WETWALL=0 (default) builds without it
+GAME_WETWALL ?= 0
+ifeq ($(GAME_WETWALL),1)
+CFLAGS_ALL += -DGAME_WETWALL=1
+OBJS += build/game_wetwall.o
+endif
 GAME_AUDIO ?= 1
 # GAME_GUST=1 (default): the outdoor beds follow the baked gust schedule (walk_gust.c, gust_data.c).
 GAME_GUST ?= 1

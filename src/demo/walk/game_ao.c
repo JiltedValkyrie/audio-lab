@@ -15,6 +15,9 @@
 #include "sh4der_aobake.h"
 #include "sh4der_aolook.h"
 #include "level_data.h"
+#if GAME_WETWALL
+#include "game_wetwall.h"
+#endif
 
 #define GAO_RAYS_MAX 64
 
@@ -235,6 +238,9 @@ void gao_bake(gao_stats_t *st, uint8_t *bytes) {
         st->verts = (unsigned)lv_vert_count;
         blend_cuts(bytes);
         wet_floor();
+#if GAME_WETWALL
+        gww_darken();
+#endif
         return;
     }
     sh4der_aobake_rays(dirs, rays);
@@ -248,6 +254,9 @@ void gao_bake(gao_stats_t *st, uint8_t *bytes) {
     }
     blend_cuts(bytes);
     wet_floor();
+#if GAME_WETWALL
+    gww_darken();
+#endif
 }
 
 /* Writes every colour of lv_col again from bytes (see game_ao.h), less's Lh shares taken off. */
@@ -268,4 +277,7 @@ void gao_recolour(const uint8_t *bytes, const lv_flick_t *less, int n) {
     }
     blend_cuts(NULL);
     wet_floor();
+#if GAME_WETWALL
+    gww_darken();
+#endif
 }

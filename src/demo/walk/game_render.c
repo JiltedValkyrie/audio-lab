@@ -17,6 +17,9 @@
 #include "level_data.h"
 #include "sh4der_normalmap.h"
 #include "sh4der_pl4nar.h"
+#if GAME_WETWALL
+#include "game_wetwall.h"
+#endif
 
 /* one 64 x 64 16-bit twiddled tile, no mip levels (single-pass trilinear mips band) */
 #define TILE_BYTES 8192u
@@ -65,6 +68,11 @@ static pvr_poly_hdr_t hdr_scorch;       /* multiply: DESTCOLOR, ZERO; no depth w
 static pvr_poly_hdr_t hdr_wet_body;     /* bodies in the reflection: SRCALPHA, INVSRCALPHA */
 static const gb_state_t *barrel_b;
 static const gm_state_t *barrel_s;
+#endif
+#if GAME_WETWALL
+static pvr_poly_hdr_t hdr_wet;          /* droplets: ARGB4444 x vertex colour and alpha, blended */
+static pvr_ptr_t wet_mem;
+static int have_wet;
 #endif
 static int have_mirror;
 static int mirror_drawn;                /* 1 once the target holds a reflection */
@@ -288,6 +296,41 @@ static int load_sky(void) {
     return 1;
 }
 
+#if GAME_WETWALL
+/* Makes the droplet texture into video memory and its header: translucent, the equal depth of
+ * the wall under it, no depth write. Returns 1 when it is in; 0 (no wet wall in the level, or
+ * memory short) draws no droplets. */
+static int load_wet(void) {
+    if (gww_init() <= 0) {
+        return 0;
+    }
+    uint16_t *buf = (uint16_t *)memalign(32, GWW_TEX_BYTES);
+    wet_mem = buf ? pvr_mem_malloc(GWW_TEX_BYTES) : NULL;
+    if (!wet_mem) {
+        free(buf);
+        printf("wet: no memory, no droplets\n");
+        return 0;
+    }
+    gww_make_texture(buf, GWW_TEX_SIDE);
+    pvr_txr_load(buf, wet_mem, GWW_TEX_BYTES);
+    free(buf);
+    pvr_poly_cxt_t c;
+    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_TWIDDLED,
+                     GWW_TEX_SIDE, GWW_TEX_SIDE, wet_mem, PVR_FILTER_BILINEAR);
+    c.gen.culling = PVR_CULLING_NONE;
+    c.gen.fog_type = PVR_FOG_DISABLE;
+    c.depth.write = PVR_DEPTHWRITE_DISABLE;
+    c.depth.comparison = PVR_DEPTHCMP_GEQUAL;
+    c.txr.env = PVR_TXRENV_MODULATEALPHA;
+    c.blend.src = PVR_BLEND_SRCALPHA;
+    c.blend.dst = PVR_BLEND_INVSRCALPHA;
+    pvr_poly_compile(&hdr_wet, &c);
+    printf("wet: %d faces, texture %d B, VRAM free %u B after\n", gww_init(), GWW_TEX_BYTES,
+           (unsigned)pvr_mem_available());
+    return 1;
+}
+#endif
+
 #if GAME_TORCH
 /* The torch's two headers: sh4der_torch_headers' blends (carve: ZERO, DESTCOLOR; boost:
  * DESTCOLOR, ONE), translucent, no depth write, but a depth test, so at GR_TORCH_Z they cover
@@ -345,6 +388,9 @@ void gr_init(void) {
     }
     load_nmap();
     have_sky = load_sky();
+#if GAME_WETWALL
+    have_wet = load_wet();
+#endif
     if (GMI_ON) {
         have_mirror = sh4der_pl4nar_target_init(&mirror_tgt, GMI_TEX_W, GMI_TEX_H)
                       && sh4der_pl4nar_layer_header(&mirror_tgt, &hdr_layer, 0);
@@ -606,6 +652,11 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
 #else
     const int bt = 0;
 #endif
+#if GAME_WETWALL
+    const int wet = have_wet && f->wns;
+#else
+    const int wet = 0;
+#endif
     const int lay = mirror_drawn && layer && layer->ns;
     echo_verts = 0;
     pvr_wait_ready();
@@ -637,7 +688,7 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
 #endif
     strips(gun->v, gun->strip_len, gun->ns);          /* after the level, own depth keys above it */
     pvr_list_finish();
-    if (f->ncell || fx->ns || lay || lit || echo || bt) {
+    if (f->ncell || fx->ns || lay || lit || echo || bt || wet) {
         pvr_list_begin(PVR_LIST_TR_POLY);
         for (int k = 0; k < GN_HEIGHTS * GN_MAPS && f->ncell; ++k) {
             grey_pass(f, k / GN_MAPS, k % GN_MAPS);
@@ -645,6 +696,12 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
         for (int t = LV_TEX_WALL; t < LV_TEX_COUNT && f->ncell; ++t) {
             apply_pass(f, t);
         }
+#if GAME_WETWALL
+        if (wet) {                                    /* on the walls, over their relief */
+            pvr_prim(&hdr_wet, sizeof(hdr_wet));
+            strips(f->wv, f->wet_len, f->wns);
+        }
+#endif
 #if GAME_BARREL
         if (bt) {                                     /* on the floor, under the puddles' layer */
             pvr_prim(&hdr_scorch, sizeof(hdr_scorch));

@@ -41,6 +41,7 @@ A scene's vertex data and polygon headers go into one set's vertex buffer (524,2
 | Puddle reflection layer (entry puddle and flood, flow strips) | Bound 61,472 B: the cap `GMI_MAX_VERTS` 1,920 x 32 B = 61,440 B and its header. Worst measured 56,896 B (1,777 vertices, 580 strips; 64 flow phases over 20,160 yard views, tools/mirror_check.c). Before the flood: 13,152 B (410 vertices) | COMPUTED (cap); MEASURED (host sweep) |
 | Echo rings | 672 B in the worst screen view | MEASURED (host sweep) |
 | Barrels (body, scorch, fire) | 8,960 B in the worst screen view (C10; R03 7,680 B since the barrels in the flood leave no scorch; 9,024 B before), every set of blown barrels, two fires at full size | MEASURED (host sweep, tools/barrel_check.c) |
+| Wet wall droplets (`GAME_WETWALL=1` only, default off) | 2,624 B in the worst yard view (81 vertices, 20 strips, 1 header; 15,120 views, tools/wetwall_check.c); cap bound 4,128 B (128 vertices); 0 off. Not in the sums below | MEASURED (host sweep); COMPUTED (cap) |
 | Torch | 9,856 B in the worst screen view (306 vertices, 2 headers, the mesh cap); 0 while off | MEASURED (host sweep) |
 | Relief cells of the muzzle flash | 93,216 B: `GV_NM_CELLS` 80 cells x `GV_NM_VERTS` 6 corners x 6 fans (flat, up to 4 grey passes, picture) x 32 B = 92,160 B, and 33 headers x 32 B = 1,056 B (flat 1, `GN_HEIGHTS` 6 x `GN_MAPS` 4, 8 tiles). Measured worst 28,544 B at 64 cells (host sweep, 146,768 poses) | COMPUTED (the code's caps); the measured figure is not the bound |
 | Mirror target scene (level, sky, barrels standing in the water) | 42,656 B: level 41,600 B, barrel bodies at most 32 vertices and a header 1,056 B (the check holds them to 48) | MEASURED (host sweeps; the level part not re-swept since the flood) |
@@ -60,6 +61,7 @@ A scene's vertex data and polygon headers go into one set's vertex buffer (524,2
 | Planar reflection target 128 x 64 x 2 (`gr_init`, printed as `mirror: target ...`) | 16,384 B | FACT |
 | Sky window tile (SKY.BIN, loaded by `load_sky`) | 8,192 B | FACT |
 | Total | 131,072 B | FACT |
+| Wet wall droplet texture (`GAME_WETWALL=1` only, default off), 128 x 128 ARGB4444, no mip levels; 8,192 B at 64 x 64 | 32,768 B; free after it 5,617,408 B, over the reserve | FACT (format size); COMPUTED (free) |
 
 Free after all of it: 5,650,176 B (5,658,368 B before the small tile's height, +8,192 B), against the 1,024 KB reserve (COMPUTED). Measured on the first boot that prints the line.
 

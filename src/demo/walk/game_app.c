@@ -31,6 +31,9 @@
 #if GAME_BARREL
 #include "game_barrel.h"
 #endif
+#if GAME_WETWALL
+#include "game_wetwall.h"
+#endif
 #ifdef GAME_AUDIO
 #include "al_rooms.h"
 extern void al_audio_start(void);       /* audio thread that consumes al_mbox */
@@ -57,6 +60,11 @@ static gv_frame_t frame;
 static gg_batch_op_t gun_op;            /* the pistol, drawn after the level */
 static gg_batch_tr_t fx_tr;             /* tracer, ricochet, sparks, flash: additive */
 static gmi_layer_t layer;               /* the puddles' reflection layer */
+#if GAME_WETWALL
+static int wet_ns;                      /* the last main build's droplet strips and vertices */
+static int wet_nv;
+static int wet_warned;
+#endif
 #if GAME_TORCH
 static gt_mesh_t torch_mesh;            /* the torch's carve and boost */
 #endif
@@ -313,7 +321,20 @@ int main(void) {
             gr_mirror(&frame, &s, &sky);    /* own scene; this frame's build reuses the buffer */
         }
         tb = timer_us_gettime64();
+#if GAME_WETWALL
+        const float eye[3] = { s.x, s.y, s.z + s.eye };
+        gww_frame(eye, now_ms);
+#endif
         gv_build(&frame, &s, &lamp, &sky);
+#if GAME_WETWALL
+        wet_ns = frame.wns;
+        wet_nv = frame.wnv;
+        if (frame.wet_dropped && !wet_warned) {
+            wet_warned = 1;
+            printf("WET: droplet buffer full, %d polygons dropped (cap %d verts, %d strips)\n",
+                   frame.wet_dropped, GWW_MAX_VERTS, GWW_MAX_STRIPS);
+        }
+#endif
         if (frame.dropped && !warned_drop) {
             warned_drop = 1;
             printf("GAME: view buffer full, %d polygons dropped (cap %d verts, %d strips)\n",
@@ -360,6 +381,10 @@ int main(void) {
                                    + (fx_tr.ns ? 32u : 0u)),
                    frame.dropped, (unsigned long)al_mbox_dropped());
             ms_max = 0.0f;
+#if GAME_WETWALL
+            printf("WET: %d strips %d verts (%d B TA)\n", wet_ns, wet_nv,
+                   wet_nv * 32 + (wet_ns ? 32 : 0));
+#endif
             if (diag) {
                 printf("ECHO: %d verts (%d B TA)\n", gr_echo_verts(), gr_echo_verts() * 32 + 32);
             }

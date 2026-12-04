@@ -43,7 +43,12 @@ HOST_CHECKS = [
                       "-Ithird_party/sh4der-pvr/include"] + SH4ZAM,
      ["tools/barrel_check.c", "src/demo/walk/game_barrel.c", "src/demo/walk/game_mirror.c",
       "src/demo/walk/game_move.c", "src/demo/walk/level_data.c"] + SH4ZAM_SW, ["-lm"]),
-    ("mirror_check", ["-Isrc/demo/walk", "-Isrc/core", "-Ithird_party/sh4der-pvr/include"] + SH4ZAM,
+    ("wetwall_check", ["-DGAME_WETWALL=1", "-Isrc/demo/walk", "-Isrc/core",
+                       "-Ithird_party/sh4der-pvr/include"] + SH4ZAM,
+     ["tools/wetwall_check.c", "src/demo/walk/game_wetwall.c", "src/demo/walk/game_view.c",
+      "src/demo/walk/game_nmap.c", "src/demo/walk/game_ao.c", "src/demo/walk/game_move.c",
+      "src/demo/walk/level_data.c"] + SH4ZAM_SW, ["-lm"]),
+    ("mirror_check",["-Isrc/demo/walk", "-Isrc/core", "-Ithird_party/sh4der-pvr/include"] + SH4ZAM,
      ["tools/mirror_check.c", "src/demo/walk/game_mirror.c", "src/demo/walk/game_move.c",
       "src/demo/walk/level_data.c"] + SH4ZAM_SW, ["-lm"]),
 ]

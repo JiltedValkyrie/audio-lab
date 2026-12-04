@@ -13,6 +13,9 @@
 #include <stdint.h>
 #include "game_move.h"
 #include "game_nmap.h"
+#if GAME_WETWALL
+#include "game_wetwall.h"
+#endif
 
 #define GV_MAX_VERTS  2048     /* cap for strip vertices a frame */
 #define GV_MAX_STRIPS 512
@@ -128,6 +131,13 @@ typedef struct {
     int faces_side;
     int rooms_drawn;
     int dropped;
+#if GAME_WETWALL
+    gv_vert_t wv[GWW_MAX_VERTS];      /* the wet walls' droplet strips, alpha in argb */
+    uint16_t wet_len[GWW_MAX_STRIPS];
+    int wnv;
+    int wns;
+    int wet_dropped;
+#endif
 #if GAME_TORCH
     float lum_sum;           /* torch on: baked luminance (0..1) summed over the level vertices */
     int lum_n;               /* within GT_SAMPLE_M of the eye and in front, and their count */
