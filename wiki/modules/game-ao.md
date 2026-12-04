@@ -18,7 +18,7 @@ The level's vertex colours are made in two halves. The PC bake (`tools/level_bak
 | Term | What it is | Where it is made |
 |---|---|---|
 | A | base tone x gain x ambient (the part the occlusion darkens), 0..255 a channel | PC, `level_ao.c` |
-| Lh | half the lamp light: base x gain x 0.5 x sum of lamps n.l (1 - d / range)^2, shadowed | PC, `level_ao.c`, shadow rays with `sh4der_raytri.h` |
+| Lh | half the lamp and sky light: base x gain x 0.5 x (sum of lamps n.l (1 - d / range)^2, shadowed, + sky x the share of 64 cosine-weighted rays that leave the level) | PC, `level_ao.c`, shadow and sky rays with `sh4der_raytri.h` |
 | a | open share at the vertex, 0 closed .. 1 open: `sh4der_aobake_open(byte, 0)` | SH-4 at start, `sh4der_aobake_bytes` |
 | look | `sh4der_aolook_share`: PLAIN (a), STRONG (a squared), DEEP (a to the fourth) | cfg key `ao_strength` 1, 2 or 4 |
 
@@ -34,7 +34,7 @@ This is the same formula as the earlier one-step PC bake (`amb x ao^s + lamps x 
 | `lv_ao` | on, rays, reach, look | 16 B |
 | `lv_col` | RAM: the colours `gao_bake` writes | 4 B a vertex |
 
-`tools/level_lights.cfg` keys for the occlusion: `ao_rays` (1..64), `ao_reach` (metres), `ao_strength` (1, 2 or 4 only; others are refused), `roof_open ROOM ...` (a room whose roof gives no box). `LEVEL_BOX_STEP` (environment, default 0.05 m) sets the stair step.
+`tools/level_lights.cfg` key `sky R G B` (0 = none): the open sky's light, added to the lamp part by the share of the sky a vertex sees. The level is closed except the yard's open top, so only the yard and the spots that look into it get it: 494 of 4,007 vertices change, Lh up by at most 5 / 7 / 13 (mean 2.4 / 3.1 / 6.1) a channel, none clips; the bake takes about 2 s more on a PC, the game nothing (MEASURED, host bake). Keys for the occlusion: `ao_rays` (1..64), `ao_reach` (metres), `ao_strength` (1, 2 or 4 only; others are refused), `roof_open ROOM ...` (a room whose roof gives no box). `LEVEL_BOX_STEP` (environment, default 0.05 m) sets the stair step.
 
 ## Occluder boxes
 
