@@ -17,7 +17,7 @@ wu^2 excepted). Rules:
   surface, and cuts again (`near`: a spot with source sky close by is a moving outline, not a hole: a character's silhouette);
 - `vgroup`: a vertex collapses only into a vertex of its own group (a skinned part's bone, so every kept vertex keeps its skin weight).
 
-Ported from the Halo DC port's tools/assets/blender_sealed_qem.py (MIT, same project owner). Functions that assume Halo's file formats or import
+Ported from the Halo DC port's tools/assets/blender_sealed_qem.py (MIT, same author). Functions that assume Halo's file formats or import
 rules carry a TODO(SOURCE) comment: they need the source engine static / skeletal mesh reader and the engine's winding rule before use. Names of Halo-side
 callers (blender_cut_*.py, import_3d) are kept only to mark where they were used; those scripts are not in this tree.
 """

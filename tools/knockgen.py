@@ -299,7 +299,7 @@ def run_checks():
 
 # wet:dry per preset, host model (ESTIMATE, not the chip). Reproduce: python tools/knockgen.py --check (needs the staged clips build/disc/KNOCK.PCM and DOOR.PCM, never in git; skipped without them).
 # Dry = the clip at C (0.707 per channel); wet = Lt and Rt tail of the feed voice at the given send step (3 dB per step under 15). Tail = time to -40 dB under its own peak, DC removed.
-# OLD holds the values before the owner's b3 listen (hall RT 2.5 d 0.35, tile d 0.15, metal d 0.05), so the 6 dB send step and the damping change show apart.
+# OLD holds the values before the b3 listening test (hall RT 2.5 d 0.35, tile d 0.15, metal d 0.05), so the 6 dB send step and the damping change show apart.
 OLD = dict(hall=(2.5, 0.35), tile=(1.0, 0.15), metal=(1.0, 0.05))
 
 def _clip(path):
@@ -367,7 +367,7 @@ def wetdry_check(here):
 TL_STEP_DB = 0.375
 TL_OCC = 0x28           # occlusion working value, about -15 dB at 6 dB per 0x10
 FEED_IMXL = 13          # reverb feed send level (3 dB per step under 15), tuned by ear / capture later
-HALL_IMXL = 11          # hall feed 6 dB lower: the owner heard the hall tail on top of her and very long. Host model (run --check, wetdry_check): send 13 -> 11 alone is -6.0 dB, RT 1.8 and d 0.55 alone -1.8 dB and 2.22 -> 1.52 s tail
+HALL_IMXL = 11          # hall feed 6 dB lower: in the b3 listening test the hall tail sat on top of the listener and ran very long. Host model (run --check, wetdry_check): send 13 -> 11 alone is -6.0 dB, RT 1.8 and d 0.55 alone -1.8 dB and 2.22 -> 1.52 s tail
 CUR_IMXL = [FEED_IMXL]  # send level of the room the last preset() selected
 
 def db(g):
@@ -490,7 +490,7 @@ def build_script():
         u1, u2 = rnd.uniform(-1, 1), rnd.uniform(-1, 1)
         tl = max(0, int(round(4 + 4 * u1)))
         knock(14000 + 500 * i, 30 * x, tl=tl, freq=int(round(S * (1 + 0.02 * u2))))
-    # 1c arc C -> L -> S, 8 knocks; 0:25 the screen fades to black over 1 s (KS_FADE, Gouache)
+    # 1c arc C -> L -> S, 8 knocks; 0:25 the screen fades to black over 1 s (KS_FADE)
     CUES.append((25000, 1000, 3, 0, 0, 0))
     for k in range(8):
         knock(21000 + 500 * k, -180.0 * k / 7)
@@ -586,7 +586,7 @@ def build_spike():
         tt = t + d - SPIKE_MARK_MS[0]
         knock(tt, 0); SPIKE_INFO.append((tt, "mark", 3 + SPIKE_MARK_MS.index(d)))
     end(t + 4000)
-    for a in ACTS:                                              # soft cap: every voice of every spike knock SPIKE_SOFT_TL quieter (owner rule: no loud sound);
+    for a in ACTS:                                              # soft cap: every voice of every spike knock SPIKE_SOFT_TL quieter (rule: no loud sound);
         if a["op"] == OPS["KNOCK"]:                             # the analysis is relative (TL vs TL 0x00, R vs L, cutoff vs open, decay slope), so the offset cancels
             for v in a["v"]:
                 if v["on"]:

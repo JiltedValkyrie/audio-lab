@@ -12,7 +12,7 @@ sys.path.insert(0, here)
 import knockgen as k
 
 CLS = {"small": 0, "medium": 1, "large": 2}
-# Ambient bed per room type (src/core/al_bed.h): bed 0 hall, 1 corridor, 2 small room. TL about -30 dB under the demo level, start soft (ESTIMATE, owner judges by ear);
+# Ambient bed per room type (src/core/al_bed.h): bed 0 hall, 1 corridor, 2 small room. TL about -30 dB under the demo level, start soft (ESTIMATE, set by ear);
 # cutoff: open, a closet and an alcove 4 kHz (small, soft: darker). Junction = corridor bed.
 BED = {"hall": (0, 80, "open"), "corridor": (1, 84, "open"), None: (1, 84, "open"), "room": (2, 88, "open"), "alcove": (2, 88, 4000), "closet": (2, 88, 4000)}
 OPEN = 0x1F95   # al_bed.h AL_BED_OPEN = flv(11000)

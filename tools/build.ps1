@@ -1,5 +1,6 @@
-# Build the title-screen image: assets from the owner's disc (tools/build_assets.py), ELF with KOS, disc image with mkdcdisc.
-# Reads config\config.local. Every child hidden, output to build\build.log. Image: $DC_OUT\dc-<PORT_NAME>-test.cdi (numbered images are the lead's job).
+# Build the title-screen image: assets from the user's own disc (tools/build_assets.py), ELF with KOS, disc image with mkdcdisc.
+# Reads config\config.local. Every child hidden, output to build\build.log. Image: $DC_OUT\dc-<PORT_NAME>-test.cdi.
+# Numbered images come from the release process, not tools/build.ps1.
 param([switch]$SkipAssets, [string]$Out = "", [string]$App = "main")   # -App t0_lock builds the T0 lock test (no title assets needed: use -SkipAssets)
 $ErrorActionPreference = "Continue"   # native tools write progress to stderr; failures are caught by exit code
 $root = Split-Path -Parent $PSScriptRoot

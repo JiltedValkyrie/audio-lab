@@ -1,6 +1,6 @@
-/* The Knock screen, see knock_screen.h. All numbers below are Cortana's mock (F-AUD-KNOCK row), ESTIMATE until judged on the TV.
+/* The Knock screen, see knock_screen.h. All numbers below come from the screen mock (wiki/modules/tuning-decisions.md).
  * Soft shapes are a 4x4 vertex grid in the translucent list: outer ring alpha 0, inner ring alpha A, linear (Gouraud) falloff.
- * Maths: SH4ZAM (log2, sincos, smoothstep, powi, lerp, clamp) and KOSMOS Maths ksma_expf for the knock decays (shz_expf is 2 to 5 % off: REPORTED, junior host probe over [-10,0], relative error +2.0 % / -3.9 %, 2026-12-03). The frame is a function of (cue table, script clock, pad flags): it
+ * Maths: SH4ZAM (log2, sincos, smoothstep, powi, lerp, clamp) and KOSMOS Maths ksma_expf for the knock decays (shz_expf is 2 to 5 % off: REPORTED, host probe over [-10,0], relative error +2.0 % / -3.9 %, 2026-12-03). The frame is a function of (cue table, script clock, pad flags): it
  * never reads encoder state except in the unblinded DIAG overlay. */
 #include <kos.h>
 #include <dc/pvr.h>
@@ -29,7 +29,7 @@ static const rgb_t LABEL     = { 150.0f, 160.0f, 180.0f };
 #define S_CX    320.0f
 #define S_Y0    316.0f
 #define S_Y1    328.0f
-#define S_K     0.7381f      /* the 20% S bar peak drop (Gouache), from the mock */
+#define S_K     0.7381f      /* the 20% S bar peak drop, from the mock */
 #define TAU_MS  300.0f       /* knock light decay, exponential time constant */
 #define F_LO    250.0f
 #define F_HI    16000.0f

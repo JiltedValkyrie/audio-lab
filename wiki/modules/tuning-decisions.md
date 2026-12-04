@@ -1,0 +1,52 @@
+---
+title: Tuning decisions behind code constants
+tags: [module, tuning, provenance, walk-demo, knock-demo, tools]
+updated: 2026-12-04
+sources: [src/demo/knock, src/demo/walk, src/apps, tools/ at commit b479bab and its history]
+---
+# Tuning decisions behind code constants
+
+**What you will learn:** where a constant's value came from (a design pick, a look mock, a listening test, a milestone pick, a review, a project rule), with the date, for the constants whose source comments used to say who chose them.
+**For:** anyone changing one of these values who needs to know what set it and what test would justify a change.
+
+Source comments state what a value does, not who chose it. The kind of origin and its date are kept here; the row ID is stable. A value set by a look or listening test is OBSERVED (no figure comes from the test itself); a value from a mock or a model is ESTIMATE. Dates are the date of the decision where the comment gave one, otherwise the date the value first appears in the repository history.
+
+## Claims
+
+| ID | Constant or choice | Value | Origin | Date | Status | Source |
+|---|---|---|---|---|---|---|
+| TD-01 | Knock screen layout, colours, formulas | every number in knock_screen.c / .h | look mock | 2026-12-03 | ESTIMATE | src/demo/knock/knock_screen.c, knock_screen.h |
+| TD-02 | `START_MS` (knock.c): side ticks fade in before script t = 0 | 500 ms | design pick | 2026-12-03 | OBSERVED (not recorded) | src/demo/knock/knock.c |
+| TD-03 | `S_K` (knock_screen.c): S bar peak drop | 0.7381 (the 20 % drop) | design pick, from the look mock | 2026-12-03 | ESTIMATE | src/demo/knock/knock_screen.c |
+| TD-04 | `KS_FADE` at 0:25 (knockgen.py): fade to black | 1 s | design pick | 2026-12-03 | OBSERVED (not recorded) | tools/knockgen.py |
+| TD-05 | `shz_expf` error over [-10, 0], the reason the knock decays use `ksma_expf` | +2.0 % / -3.9 % relative | host probe | 2026-12-03 | REPORTED | src/demo/knock/knock_screen.c |
+| TD-06 | Knock screen state names (KS_WAITING, KS_RUNNING) | knock_screen.h | proposed by the screen side to the engine | 2026-12-03 | FACT | src/demo/knock/knock_screen.h |
+| TD-07 | Cue table type `ks_cue_t` (knock_script.h) | draft; the engine owns the table and the script clock, the screen reads it | proposed by the screen side to the engine; still a draft | 2026-12-03 | FACT | src/demo/knock/knock_script.h, knock_data.h |
+| TD-08 | Pistol pose, scale, colours, light weights; `GAIN` 1.4 (not 2.2); smaller rear sight 0.006 x 0.004 x 0.006 m | as in tools/gun_model.py | look mock v2 | 2026-12-03 | ESTIMATE | tools/gun_model.py, src/demo/walk/gun_data.h |
+| TD-09 | Level light | tools/level_lights.cfg | look mock | 2026-12-03 | ESTIMATE | tools/level_lights.cfg |
+| TD-10 | Light of the source .blend (z 5.9 m, above the 4 m ceiling) | not used | look mock | 2026-12-03 | FACT | tools/level_lights.cfg |
+| TD-11 | Wall panel joint: the line where two cast-concrete wall panels meet, drawn at weight 0.77 (floor tile joint 0.74, room E tile joint 0.76) | thin, quiet up close | design pick | 2026-12-03 | OBSERVED (not recorded) | tools/level_tiles.py |
+| TD-12 | Walk bed and reverb blend by listener position, no time ramp | walk_bed.h | design spec | 2026-12-03 | FACT | src/demo/walk/walk_bed.h |
+| TD-13 | `WALK_BED_BAND_M` | 1.5 m each side of an opening | design spec | 2026-12-03 | FACT | src/demo/walk/walk_bed.h |
+| TD-14 | Bed levels by room type (game_rooms.py BED) | TL 80 / 84 / 88 | tuned value, start soft, set by ear | 2026-12-03 | ESTIMATE | tools/game_rooms.py |
+| TD-15 | Knock pick K3, door pick D4 | knock_picks.cfg | design pick; K3 stays the default until a listening choice between K3 and K6 | 2026-12-03 | OBSERVED (not recorded) | tools/knock_picks.cfg |
+| TD-16 | Game disc clips (steps, hit, ping, shot) | knock_picks.cfg | milestone pick | 2026-12-03 | FACT | tools/knock_picks.cfg |
+| TD-17 | Soft steps fall back to the concrete clips if no file is found | no extra sound RAM | budget ruling | 2026-12-03 | FACT | tools/knock_picks.cfg |
+| TD-18 | Ambient beds staged after review | knock_picks.cfg | review sent back, then staged | 2026-12-03 | FACT | tools/knock_picks.cfg |
+| TD-19 | Hall feed 6 dB lower (`HALL_IMXL` 11), hall RT cap 2.5 s, R03 cap 1.5 s, damping change | knockgen.py, rooms_bake.py DESIGN_CAP | listening test, build b3: the hall tail heard as on top of the listener and very long | 2026-12-03 | OBSERVED | tools/knockgen.py, tools/rooms_bake.py |
+| TD-20 | No tones, sweeps or noise in a test or on the disc; every test sound soft | t0_lock.c, stage_knock.py, knockgen.py | project rule | 2026-12-03 | FACT | src/apps/t0_lock.c, tools/stage_knock.py, tools/knockgen.py |
+| TD-21 | T0 lock test judged by ear, faintest phase first | retired as a listening test, code kept | listening test design | 2026-12-03 | FACT | src/apps/t0_lock.c |
+| TD-22 | Door open area up to the leaf top (`DOOR_OPEN_TO_LEAF`) | True | level author's assumption, to be confirmed | 2026-12-03 | ESTIMATE | tools/rooms_bake.py |
+| TD-23 | Numbered images | come from the release process, not tools/build.ps1 | project rule | 2026-11-29 | FACT | tools/build.ps1 |
+| TD-24 | Scratch output | outside the system drive; working folder kept, deleted by hand only | project rule | 2026-12-03 | FACT | tools/level_bake.py |
+| TD-25 | Surface tag table for AL_EV_STEP / AL_EV_IMPACT; level rooms export | consumed by the engine and the acoustics bake | interface | 2026-12-03 | FACT | tools/level_bake.py, tools/export_level_rooms.py |
+| TD-26 | blender_sealed_qem.py | MIT, ported from an earlier Dreamcast port by the same author | licence | 2026-11-29 | FACT | tools/lod/blender_sealed_qem.py, THIRD_PARTY_NOTICES |
+
+## Open
+
+- The OBSERVED rows marked "not recorded" have no test record. Test: repeat the look or listening test and record date and result here.
+
+## Related
+
+- [Pistol and shot (game_gun)](game-gun.md)
+- [Disc streaming check (main)](main.md)

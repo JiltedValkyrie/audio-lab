@@ -1,8 +1,8 @@
 /* T0 lock null test (F-AUD-T0): do two voices key on in the same sample?
- * The test sound is the knock (owner: no tones, sweeps or noise). Voice P plays the knock S, voice N plays the exact negation SN, same level, both centre.
+ * The test sound is the knock (no tones, sweeps or noise). Voice P plays the knock S, voice N plays the exact negation SN, same level, both centre.
  * Locked: P + N cancel and the output is silent. One output sample apart (22.7 us) leaves the knock's difference signal, 24.7 dB under the knock RMS.
  * Phases, one A press each, the list repeats until START. Each: 1 s quiet, one knock (0.3 s), 1 s quiet. B mutes every voice at once; nothing starts without A.
- * The owner judges by EAR, so the faintest comes first and the volume is set from it:
+ * It is judged by EAR, so the faintest comes first and the volume is set from it:
  *   CAL    P + N1, N1 = SN advanced 1 SOURCE sample (2 output samples, 45.4 us)   the known error: a faint click, 18.7 dB under the knock RMS
  *   NULL1  P + N, ONE KYONEX write           Q64 method (aica_keyon_single)
  *   NULL2  P + N, a KYONEX write per voice   how KOS aica_sync_play keys (aica_keyon_each)
@@ -18,7 +18,7 @@
  * Cost: RAM ~13 KB staging (freed after each load), AICA RAM 39,744 B (3 x 13,248 B), AICA channels 2 of 64, no stream, no PVR. Disc read once at start, never in a phase.
  * KOS path: snd_init, snd_mem_malloc + spu_memload (sample RAM), snd_sfx_chn_alloc, snd_sh4_to_aica with AICA_CMD_CHAN + AICA_CH_START_DELAY (voice set up, not keyed), snd_sfx_stop, fs_open / fs_read.
  * Direct path: aica_keyon_single / aica_keyon_each / aica_voice_tl (src/aica_reg.c). Controller via maple, text via bfont.
- * Status: retired as an owner listening test, code kept (tracker F-AUD-T0, evidence in wiki/). Key-on timing between voices is Q64, OPEN: an emulator's model of it is REPORTED, not evidence about the chip.
+ * Status: retired as a listening test, code kept (tracker F-AUD-T0, evidence in wiki/). Key-on timing between voices is Q64, OPEN: an emulator's model of it is REPORTED, not evidence about the chip.
  * The numbers above are ESTIMATE (host calculation). */
 #include <stdbool.h>
 #include <kos.h>

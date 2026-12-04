@@ -1,4 +1,4 @@
-# Exporter: level rooms for the runtime (Junior) and the acoustics bake (Senior).
+# Exporter: level rooms for the runtime and the acoustics bake.
 #   blender -b <level_stage5_...>.blend --python export_level_rooms.py -- <output.json>
 # READ-ONLY on the .blend (bmesh copies, nothing saved). Deterministic: no timestamps, no absolute paths in the output, sorted keys, 4-decimal rounding.
 # Room cut = plan-box heuristic (room_of), floor/wall/ceiling class by normal, ceilings assigned to a room by ray down to the floor (same as stage 4).

@@ -39,7 +39,7 @@ CLASSES = {
     "large":  dict(comb=[1559, 1873, 2237, 2699], ap=[341, 556], pre=441),
 }
 RT_MAX = 8.0           # s: the host model is checked up to about 6 s; longer is clamped and flagged (the coefficients themselves reach far beyond: 13 bit gain steps of 1/4096)
-# DESIGN CAP, not physical: the owner heard a long rear-heavy tail as "on top of me, very long" (build b3), so these rooms are baked shorter than their Eyring value.
+# DESIGN CAP, not physical: in the b3 listening test a long rear-heavy tail sat "on top of me, very long", so these rooms are baked shorter than their Eyring value.
 # Only RT is capped (the 4 kHz decay keeps its ratio to the 500 Hz one); the delay class (volume based) is unchanged, and the wet send is set from the design RT,
 # so the wet level follows the shorter decay instead of jumping. All other rooms are uncapped.
 DESIGN_CAP = {"R01": 2.5, "R03": 1.5}
@@ -191,7 +191,7 @@ TAG_WALL = dict(concrete="concrete_rough", plaster="plaster", wood="wood_panel",
 
 
 # A door portal's open area: True = width x the door leaf's top (doors[] part 'leaf', bounds_max z), the mesh hole above it is a fixed transom (ASSUMPTION, level author's,
-# owner to confirm); False = the full mesh hole (opening_area_m2). Table value, not a constant of the room.
+# to be confirmed); False = the full mesh hole (opening_area_m2). Table value, not a constant of the room.
 DOOR_OPEN_TO_LEAF = True
 
 

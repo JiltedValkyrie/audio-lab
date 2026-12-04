@@ -24,6 +24,7 @@
 
 - [Pistol and shot](modules/game-gun.md): game_gun, the walk demo's pistol, shot trace, ricochet and effects
 - [Disc streaming check](modules/main.md): main, the default program; disc music through a RAM read-ahead ring into snd_stream
+- [Tuning decisions](modules/tuning-decisions.md): where each hand-set constant came from, by test kind and date
 
 ## Research
 

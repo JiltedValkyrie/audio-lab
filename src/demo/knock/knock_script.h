@@ -1,4 +1,4 @@
-/* The Knock: the cue table type the screen (knock_screen.c) reads. DRAFT, proposed to audio-senior, who owns the table and the script clock.
+/* The Knock: the cue table type the screen (knock_screen.c) reads. The engine owns the table and the script clock.
  * The screen never reads encoder state: it only sees these cues and the clock value it is given each frame.
  *   KS_KNOCK  one knock. a = azimuth in TENTHS of a degree (0 centre, negative left, positive right, +-1800 behind; the 1c arc runs 0 to -1800;
  *             whole degrees give up to 0.038 gain error at a tick, tenths 0.0023),

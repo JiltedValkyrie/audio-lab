@@ -124,7 +124,7 @@ def main(argv):
     pk = picks()
     synth_bytes = {"KNOCK.PCM": lambda: synth(st.gen_knock, -18.0, 1), "DOOR.PCM": lambda: synth(st.gen_door, -18.0, 0)}
     bad = 0
-    for name in GAME_CLIPS:      # owner rule: no tones, sweeps or noise on the disc. No pick or no library file = the clip is OPEN: left off, the event is silent
+    for name in GAME_CLIPS:      # rule: no tones, sweeps or noise on the disc. No pick or no library file = the clip is OPEN: left off, the event is silent
         lib = (bed if name in BED_CLIPS else library)(sfx, pk[name]) if (sfx or name == "SHOT.PCM") and name in pk else None
         path = os.path.join(out, name)
         if not lib:

@@ -41,7 +41,7 @@ static const char *const smp_path[2] = { "/cd/KNOCK.PCM", "/cd/DOOR.PCM" };
 static smp_t smp[2];
 static int chn[NVOICE] = { -1, -1, -1 };
 
-#define START_MS     500u           /* A to script t = 0: the screen fades its ticks in over this time (Gouache) */
+#define START_MS     500u           /* A to script t = 0: the screen fades its ticks in over this time */
 #define QUIT_MS      1000u          /* START to exit: the screen fades to black over this time */
 
 static volatile int running;              /* script clock runs */

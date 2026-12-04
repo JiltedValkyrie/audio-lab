@@ -4,7 +4,7 @@
   python tools/gun_model.py [third_party/katam4ri] [src/demo/walk/gun_data.c]
 
 The shape is KATAM4RI's rs_model_p365 (demo/proto/recoil_scene.h of the pinned clone, third_party/katam4ri): 8 boxes, read from that file as it is.
-Own, from Cortana's look (mock v2): the pose, the scale, the colours and the light weights.
+Own, from the look mock v2: the pose, the scale, the colours and the light weights.
   pose    model origin held at (0.185, 0.40, -0.225) m from the eye (x right, y forward, z up), scale 1.2, turned 5 deg in toward the middle, muzzle up 3 deg;
           the kick lifts it 9 deg more and moves it 3.5 cm back and 1 cm up (pose 1). The runtime blends pose 0 and pose 1 by the kick amount.
   colour  rs_shade's three lights per face (key, ambient 0xaab4c4 x 0.55, rim x 0.12), gain GAIN; steel 0x3c4248, sights 0xff6a2b x 0.55 unlit.
@@ -13,14 +13,14 @@ Deterministic (no randomness, no paths in the output). Plain python, no numpy.
 """
 import math, os, re, sys
 
-GAIN = 1.4                                   # Cortana: 1.4, not the page's 2.2
+GAIN = 1.4                                   # mock v2: 1.4, not the page's 2.2
 SCALE = 1.2
 HOLD = (0.185, 0.40, -0.225)                 # view space, the model's origin
 KICK_BACK, KICK_UP = 0.035, 0.010            # metres at kick 1: toward the eye, up
 YAW_IN, PITCH_UP, KICK_DEG = -5.0, -3.0, -9.0
 STEEL_NEUTRAL = 0x3c4248
 SIGHT_DIM = 0.55
-REAR_SIGHT = (0.006, 0.004, 0.006)           # Cortana's smaller rear sight (the page has 0.010 x 0.005 x 0.008)
+REAR_SIGHT = (0.006, 0.004, 0.006)           # mock v2's smaller rear sight (the page has 0.010 x 0.005 x 0.008)
 
 def vsub(a, b): return [a[i] - b[i] for i in range(3)]
 def dot(a, b): return sum(a[i] * b[i] for i in range(3))

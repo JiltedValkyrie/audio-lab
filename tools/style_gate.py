@@ -11,7 +11,7 @@ Use:
     python tools/style_gate.py                     every .c / .h under src/
     python tools/style_gate.py FILE [FILE ...]     only these files
 Exit 0 = clean, 1 = hits (path:line: rule: text). A line that must stay is listed in
-tools/style_gate_exceptions.txt as  path:line-text | reason.
+tools/style_gate_exceptions.txt (or tools/maths_gate_exceptions.txt) as  path:line-text | reason.
 """
 import os
 import re
@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from maths_gate import COMMENT_WORDS, GENERATED, ROOT, c_comments  # noqa: E402
 
 SRC = os.path.join(ROOT, "src")
-EXC = os.path.join(ROOT, "tools", "style_gate_exceptions.txt")
+EXC = [os.path.join(ROOT, "tools", f) for f in ("style_gate_exceptions.txt", "maths_gate_exceptions.txt")]
 MAX_COLS = 100
 MAX_HEADER_LINES = 20
 PLACEHOLDER_DIRS = ("src", "tools", "config")
@@ -165,8 +165,10 @@ def placeholder_hits(path):
 
 def exceptions():
     ex = []
-    if os.path.exists(EXC):
-        for line in open(EXC, encoding="utf-8"):
+    for exc in EXC:
+        if not os.path.exists(exc):
+            continue
+        for line in open(exc, encoding="utf-8"):
             line = line.rstrip("\n")
             if line.strip() and not line.startswith("#") and "|" in line:
                 where, reason = line.split("|", 1)

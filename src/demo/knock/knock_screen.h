@@ -1,5 +1,5 @@
 /* The Knock screen: PURE (ticks, S bar, door sliver) from the script cue table, DIAG overlay on demand. RGB565, clear colour 8,8,8.
- * Layout, colours and formulas: Cortana's mock (F-AUD-KNOCK row in docs/plans/FEATURE_GAPS.md); every number is ESTIMATE.
+ * Layout, colours and formulas: the screen mock (wiki/modules/tuning-decisions.md).
  * One translucent list, one frame per call. Maths: SH4ZAM, plus KOSMOS Maths ksma_expf for the knock decays. Cost (ESTIMATE, counted from the submit
  * code; decimal KB, 1 KB = 1000 B, each header and each vertex is 32 B): TA commands per frame PURE alone 5.7 KB (5664 B: 6 soft shapes + 3 solid quads =
  * 156 vertices + 21 headers); PURE + door 7.4 KB (7392 B: 8 soft shapes = 204 vertices + 27 headers); DIAG up to 3.7 KB more (3680 B: meters and ENCODER
@@ -34,7 +34,7 @@ typedef struct {
  * Call after pvr_init and vid_set_mode(DM_640x480, PM_RGB565). Loads the font atlas, prints VRAM free once. Returns 0, or -1 on bad arguments or no VRAM. */
 int ks_screen_init(const ks_cue_t *cues, unsigned n);
 
-/* Screen state, set by the engine (names proposed to audio-senior). The screen starts in KS_WAITING: the centre tick alone at idle, nothing else, no text.
+/* Screen state, set by the engine (names proposed to the engine). The screen starts in KS_WAITING: the centre tick alone at idle, nothing else, no text.
  * KS_RUNNING (A pressed): the side ticks and the S bar fade in over 0.5 s on the fade rules of the 0:25 fade, then the script plays.
  * KS_QUITTING (START): everything on screen fades to black over 1 s, L = 1 - t / 1.0. wall_ms = a monotonic clock that also runs while waiting. */
 typedef enum { KS_WAITING, KS_RUNNING, KS_QUITTING } ks_state_t;

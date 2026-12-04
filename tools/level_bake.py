@@ -3,10 +3,19 @@
 
   python tools/level_bake.py LEVEL.json [src/demo/walk/level_data.c] [--flat]
 
-With tools/level_lights.cfg present the vertex colours are lit (tools/level_ao.c, built and run here with the host gcc: AO and shadow rays from the pinned sh4der-pvr; needs numpy: call it as plain python); --flat keeps the export's plain tones.
+With tools/level_lights.cfg present each vertex gets two light parts (tools/level_ao.c, built and run here with the host gcc: lamps and shadow
+rays from the pinned sh4der-pvr; needs numpy: call it as plain python): A, the ambient part, and Lh, half the lamp part. The occlusion is baked by
+the game at start (src/demo/walk/game_ao.c) against the box occluders written here, and mixed as  A x look(ao) + Lh x (1 + ao).
+--flat keeps the export's plain tones (A = the tone, Lh = 0, no occlusion).
 
 Output (const, read-only, in the ELF): room table (index = export order), plan rects for the room id, wall segments for collision (only those that
-start below head height), open-portal edges for visibility, and the mesh (vertices with packed colour, faces with plane for CPU back-face cull).
+start below head height), open-portal edges for visibility, the mesh (vertices, their light parts, faces with plane for CPU back-face cull), the
+occluder boxes and the occlusion settings; one RAM array, lv_col, the colours game_ao.c writes.
+
+Occluder boxes: every face that lines up with an axis is a slab 0.01 m thick behind it; the faces of one plane (axis, coordinate, facing side) are
+covered by rectangles on their own coordinates, refined to a 0.25 m grid where a triangle leaves a slanted edge. A sloped face becomes stair treads
+behind it, no tread more than 0.1 m from the face. Rooms named by the cfg key  roof_open  give no box for their roof (normal z < -0.7, or wholly
+above 3.9 m).
 Deterministic: no timestamps, no paths. The level is our own Blender work (not disc data), so the generated file may be committed.
 """
 import json, os, sys, math
@@ -15,20 +24,20 @@ HEAD = 1.8                      # a wall segment blocks movement only if it star
 # Plan rects for the room id: the exporter's room_of() boxes (tools/export_level_rooms.py), tested in this order, first hit wins.
 RECTS = {"R01": (-10, 19, 10, 30), "R02": (-21, 1, -13, 10), "R03": (13, -1, 21, 10), "R04": (-3, -11, -1, -7), "R05": (1, -17, 3, -13),
          "J06": (-1, -1, 1, 1), "C07": (-1, 1, 1, 19), "C08": (-1, -21, 1, -1), "C09": (-21, -1, -1, 1), "C10": (1, -1, 13, 1)}
-TAGS = ["concrete", "plaster", "wood", "carpet", "tile", "metal"]   # surface tag = index; the table Senior gets for AL_EV_STEP / AL_EV_IMPACT
+TAGS = ["concrete", "plaster", "wood", "carpet", "tile", "metal"]   # surface tag = index; the table the engine gets for AL_EV_STEP / AL_EV_IMPACT
 ORDER = ["R01", "R02", "R03", "R04", "R05", "J06", "C07", "C08", "C09", "C10"]
 
 def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
-    """Host C tool tools/level_ao.c (pinned sh4der-pvr ao_bake_core.h + raytri.h), built here with the host gcc and run on a scratch file."""
+    """Host C tool tools/level_ao.c (pinned sh4der-pvr raytri.h), built here with the host gcc and run on a scratch file: V x 6 bytes (A rgb, Lh rgb)."""
     import subprocess, shutil, cfg as cfgmod
     here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
     pin = os.environ.get("SH4DER") or os.path.join(root, "third_party", "sh4der-pvr")
-    scratch = cfgmod.need(cfgmod.load(), "SCRATCH_DIR")           # a folder on the owner's scratch drive: never the system TEMP (no bake output on C:)
+    scratch = cfgmod.need(cfgmod.load(), "SCRATCH_DIR")           # a folder on the scratch drive: never the system TEMP (no bake output on C:)
     if scratch.startswith("<") or not os.path.isabs(scratch):      # a copied example config must not create a folder inside the repo
         raise SystemExit("SCRATCH_DIR must be an absolute folder (config/config.local), got: " + scratch)
     tmp = os.path.join(scratch, "level_ao"); os.makedirs(tmp, exist_ok=True)
     exe = os.path.join(tmp, "level_ao.exe" if os.name == "nt" else "level_ao")
-    cc = [os.environ.get("HOST_CC", "gcc"), "-std=gnu11", "-O2", "-I" + os.path.join(root, "third_party", "sh4zam", "include"), "-I" + os.path.join(pin, "include"), "-I" + os.path.join(pin, "tools"),
+    cc = [os.environ.get("HOST_CC", "gcc"), "-std=gnu11", "-O2", "-I" + os.path.join(root, "third_party", "sh4zam", "include"), "-I" + os.path.join(pin, "include"),
           os.path.join(here, "level_ao.c"), "-o", exe, "-lm"]
     env = dict(os.environ); g = shutil.which(cc[0])
     env["TMP"] = env["TEMP"] = env["TMPDIR"] = tmp                 # the compiler's own temp files stay here too
@@ -41,8 +50,108 @@ def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
         f.write(np.hstack([pos, nrm, mid, base]).astype(np.float32).tobytes()); f.write(tri.astype(np.float32).tobytes())
     r = subprocess.run([exe, inp, cfg, outp], capture_output=True, text=True, env=env)
     if r.returncode: raise SystemExit("level_ao failed: " + r.stderr)
-    print("light baked (C, pinned core): " + r.stdout.strip())
-    return np.frombuffer(open(outp, "rb").read(), np.uint8).reshape(-1, 3).copy()      # the working folder stays (small, rewritten every run): only the owner deletes
+    print("light parts baked (C): " + r.stdout.strip())
+    return np.frombuffer(open(outp, "rb").read(), np.uint8).reshape(-1, 6).copy()      # the working folder stays (small, rewritten every run): deleted by hand only
+
+SLAB = 0.01          # metres: an occluder box's thickness behind its face (under the 0.02 m the game's rays start off a surface)
+GRID = 0.25          # metres: the refining grid of a plane whose faces have a slanted edge
+TREAD = 0.1          # metres: the most a stair tread lies behind its sloped face
+LOOKS = {1.0: 0, 2.0: 1, 4.0: 2}      # ao_strength -> SH4DER_AOLOOK_PLAIN / STRONG / DEEP (the share, squared, to the fourth)
+
+def read_ao_cfg(path):
+    """The occlusion keys of the light cfg: ao_rays, ao_reach, ao_strength (1, 2 or 4 only), roof_open room ids."""
+    s = {"rays": 64, "reach": 2.5, "look": 0, "roof_open": set()}
+    for ln in open(path, encoding="utf-8"):
+        w = ln.split("#")[0].split()
+        if not w: continue
+        if w[0] == "ao_rays": s["rays"] = int(w[1])
+        elif w[0] == "ao_reach": s["reach"] = float(w[1])
+        elif w[0] == "ao_strength":
+            if float(w[1]) not in LOOKS: raise SystemExit("ao_strength %s: only 1 (plain), 2 (strong) or 4 (deep)" % w[1])
+            s["look"] = LOOKS[float(w[1])]
+        elif w[0] == "roof_open": s["roof_open"] |= set(w[1:])
+    if not (0 < s["rays"] <= 256 and s["reach"] > 0): raise SystemExit("ao_rays / ao_reach out of range")
+    return s
+
+def _inside(P, cx, cy):
+    """Point (cx, cy) inside the convex 2D polygon P (either winding)."""
+    sg = 0
+    for i in range(len(P)):
+        ax, ay = P[i]; bx, by = P[(i + 1) % len(P)]; cr = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        if abs(cr) < 1e-12: continue
+        s = 1 if cr > 0 else -1
+        if sg == 0: sg = s
+        elif s != sg: return False
+    return True
+
+def _area(P):
+    return abs(sum(P[i][0] * P[(i + 1) % len(P)][1] - P[(i + 1) % len(P)][0] * P[i][1] for i in range(len(P)))) / 2
+
+def _cover(P2, xs, ys):
+    """Rectangles (x0, x1, y0, y1) covering the grid cells whose middle lies in one of the polygons, greedy: a run along x, then grown along y."""
+    cells = set()
+    for i in range(len(xs) - 1):
+        for j in range(len(ys) - 1):
+            cx, cy = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
+            if any(_inside(P, cx, cy) for P in P2): cells.add((i, j))
+    out = []
+    while cells:
+        i, j = min(cells); i1 = i
+        while (i1 + 1, j) in cells: i1 += 1
+        j1 = j
+        while all((x, j1 + 1) in cells for x in range(i, i1 + 1)): j1 += 1
+        for x in range(i, i1 + 1):
+            for y in range(j, j1 + 1): cells.discard((x, y))
+        out.append((xs[i], xs[i1 + 1], ys[j], ys[j1 + 1]))
+    return out
+
+def _clip(P, a, lo, hi):
+    """The 3D polygon P cut to lo <= P[a] <= hi (two Sutherland-Hodgman passes)."""
+    for lim, keep in ((lo, lambda q: q[a] >= lo), (hi, lambda q: q[a] <= hi)):
+        out = []
+        for i in range(len(P)):
+            p, q = P[i], P[(i + 1) % len(P)]
+            if keep(p): out.append(p)
+            if keep(p) != keep(q):
+                t = (lim - p[a]) / (q[a] - p[a]); out.append([p[k] + t * (q[k] - p[k]) for k in range(3)])
+        P = out
+        if not P: break
+    return P
+
+def level_boxes(polys):
+    """Occluder boxes (lo xyz, hi xyz) from (points, normal) faces: slabs behind axis faces, stair treads behind sloped ones."""
+    planes, boxes, nstair = {}, [], 0
+    for p, n in polys:
+        k = max(range(3), key=lambda i: abs(n[i]))
+        if abs(n[k]) > 0.999:
+            planes.setdefault((k, round(sum(q[k] for q in p) / len(p), 4), n[k] > 0), []).append(p)
+            continue
+        a = max((i for i in range(3) if i != k), key=lambda i: abs(n[i]))       # the slope runs along a
+        lo_a, hi_a = min(q[a] for q in p), max(q[a] for q in p)
+        steps = max(1, math.ceil((hi_a - lo_a) * abs(n[a] / n[k]) / TREAD))
+        for s in range(steps):
+            piece = _clip([list(q) for q in p], a, lo_a + (hi_a - lo_a) * s / steps, lo_a + (hi_a - lo_a) * (s + 1) / steps)
+            if len(piece) < 3: continue
+            lo = [min(q[i] for q in piece) for i in range(3)]; hi = [max(q[i] for q in piece) for i in range(3)]
+            if n[k] > 0: lo[k], hi[k] = lo[k] - SLAB, lo[k]
+            else: lo[k], hi[k] = hi[k], hi[k] + SLAB
+            boxes.append((lo, hi)); nstair += 1
+    for (k, c, pos), P3 in sorted(planes.items()):
+        o = [i for i in range(3) if i != k]
+        P2 = [[(q[o[0]], q[o[1]]) for q in P] for P in P3]
+        xs = sorted(set(round(q[0], 4) for P in P2 for q in P)); ys = sorted(set(round(q[1], 4) for P in P2 for q in P))
+        rects = _cover(P2, xs, ys)
+        if abs(sum(_area(P) for P in P2) - sum((x1 - x0) * (y1 - y0) for x0, x1, y0, y1 in rects)) > 1e-3:
+            xs = sorted(set(xs) | {round(xs[0] + GRID * i, 4) for i in range(int((xs[-1] - xs[0]) / GRID) + 1)})
+            ys = sorted(set(ys) | {round(ys[0] + GRID * i, 4) for i in range(int((ys[-1] - ys[0]) / GRID) + 1)})
+            rects = _cover(P2, xs, ys)
+        for x0, x1, y0, y1 in rects:
+            lo, hi = [0.0] * 3, [0.0] * 3
+            lo[o[0]], hi[o[0]], lo[o[1]], hi[o[1]] = x0, x1, y0, y1
+            lo[k], hi[k] = (c - SLAB, c) if pos else (c, c + SLAB)
+            boxes.append((lo, hi))
+    print("occluder boxes %d (%d stair treads) from %d faces" % (len(boxes), nstair, len(polys)))
+    return boxes
 
 REPEAT_M = {1: 2.0, 2: 2.0, 3: 0.6}      # metres a texture repeat: wall tile, floor tile, room E's tile (tools/level_tiles.py)
 
@@ -78,7 +187,10 @@ def main(a):
     w('#include "level_data.h"')
     w("const int lv_room_count = %d;" % len(rooms))
     w("const lv_room_t lv_room[%d] = {" % len(rooms))
-    verts, faces, rinfo, uvs = [], [], [], []
+    verts, faces, rinfo, uvs, occl = [], [], [], [], []
+    lights = os.environ.get("LEVEL_LIGHTS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "level_lights.cfg")   # LEVEL_LIGHTS: a trial cfg elsewhere
+    lit_on = os.path.exists(lights) and "--flat" not in a
+    ao = read_ao_cfg(lights) if lit_on else {"rays": 64, "reach": 2.5, "look": 0, "roof_open": set()}
     for r in rooms:
         m = r["mesh"]; v0 = len(verts); f0 = len(faces)
         cx = [(r["bounds_min"][k] + r["bounds_max"][k]) / 2 for k in range(3)]
@@ -106,9 +218,12 @@ def main(a):
                 verts.append((m["vertices"][i], 0xFF000000 | (c[0] << 16) | (c[1] << 8) | c[2]))
                 uvs.append(uv[k])
             faces.append((len(verts) - f["n"] - v0, f["n"], n, dd, tex))
+            if not (r["id"] in ao["roof_open"] and (n[2] < -0.7 or min(q[2] for q in p) > 3.9)):
+                occl.append((p, n))
         rinfo.append((v0, len(verts) - v0, f0, len(faces) - f0))
-    lights = os.environ.get("LEVEL_LIGHTS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "level_lights.cfg")   # LEVEL_LIGHTS: a trial cfg elsewhere
-    if os.path.exists(lights) and "--flat" not in a:      # step 1 of the level look: light and AO baked into the vertex colours (tools/level_ao.c)
+    boxes = level_boxes(occl) if lit_on else []
+    parts = [((v[1] >> 16) & 255, (v[1] >> 8) & 255, v[1] & 255, 0, 0, 0) for v in verts]      # --flat: the tone as A, no lamp part
+    if lit_on:      # the light parts per vertex (tools/level_ao.c); the occlusion is the game's, at start
         import numpy as np
         nrm = np.zeros((len(verts), 3)); mid = np.zeros((len(verts), 3)); tr = []
         for ri, r in enumerate(rooms):
@@ -122,7 +237,7 @@ def main(a):
                     tr.append([pp[0], pp[k], pp[k + 1]])
         pos = np.array([v[0] for v in verts]); base = np.array([[(v[1] >> 16) & 255, (v[1] >> 8) & 255, v[1] & 255] for v in verts], float)
         lit = run_level_ao(np, pos, nrm, mid, base, np.array(tr, np.float32), lights)
-        verts = [(verts[k][0], 0xFF000000 | (int(lit[k][0]) << 16) | (int(lit[k][1]) << 8) | int(lit[k][2])) for k in range(len(verts))]
+        parts = [tuple(int(x) for x in lit[k]) for k in range(len(verts))]
     segs, sfirst = [], []
     for r in rooms:
         sfirst.append(len(segs))
@@ -165,8 +280,21 @@ def main(a):
     w("const int lv_vert_count = %d;" % len(verts))
     w("const lv_vert_t lv_vert[%d] = {" % len(verts))
     for ((x, y, z), c), (u, v) in zip(verts, uvs):
-        w("    { %g, %g, %g, 0x%08xu, %d, %d }," % (x, y, z, c, u, v))
+        w("    { %g, %g, %g, %d, %d }," % (x, y, z, u, v))
     w("};")
+    w("const lv_vlit_t lv_vlit[%d] = {   /* per vertex: A (ambient part, darkened by the occlusion) r g b, Lh (half the lamp part) r g b */" % len(verts))
+    for k in range(0, len(parts), 4):
+        w("    " + " ".join("{ {%d,%d,%d}, {%d,%d,%d} }," % p for p in parts[k:k + 4]))
+    w("};")
+    w("uint32_t lv_col[%d];   /* RAM: the vertex colours, written by game_ao.c at start */" % len(verts))
+    w("const int lv_box_count = %d;" % len(boxes))
+    w("const lv_box_t lv_box[%d] = {   /* occluder boxes for the start-up occlusion bake: low corner, high corner (metres) */" % max(1, len(boxes)))
+    for lo, hi in boxes:
+        w("    { {%g,%g,%g}, {%g,%g,%g} }," % (*[round(x, 4) for x in lo], *[round(x, 4) for x in hi]))
+    if not boxes:
+        w("    { {0,0,0}, {0,0,0} },")
+    w("};")
+    w("const lv_ao_t lv_ao = { %d, %d, %.4ff, %d };   /* occlusion on, rays a point, reach (metres), look (0 plain, 1 strong, 2 deep) */" % (1 if lit_on else 0, ao["rays"], ao["reach"], ao["look"]))
     w("const int lv_face_count = %d;" % len(faces))
     w("const lv_face_t lv_face[%d] = {   /* first vertex (room-relative), count, texture (0 none, 1 wall, 2 floor, 3 tile), plane normal xyz and d (inward) */" % len(faces))
     for v, n, nn, dd, tex in faces:

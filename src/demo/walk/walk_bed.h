@@ -1,4 +1,4 @@
-/* Walk demo: ambient bed levels and the reverb blend from the listener's POSITION (owner spec, Lead 2026-12-03). No time ramp.
+/* Walk demo: ambient bed levels and the reverb blend from the listener's POSITION. No time ramp.
  * Nearest opening (lv_edge) of the listener's room within WALK_BED_BAND_M of its line: t = distance along the opening's normal, from -band (room a side, t = 0)
  * to +band (room b side, t = 1); 0.5 on the line. Equal power: g_a = cos(t pi/2), g_b = sin(t pi/2). Rooms sharing a bed add power (cos^2 + sin^2 = 1: no dip).
  * Standing still holds, walking back reverses it exactly (t is a function of position only). Away from every opening: the room's bed at its TL, t = 0.
@@ -14,7 +14,7 @@
 #include "al_bed.h"
 #include "al_dsp_data.h"
 
-#define WALK_BED_BAND_M 1.5f        /* half width of the blend band each side of an opening (data, Lead: +-1.5 m) */
+#define WALK_BED_BAND_M 1.5f        /* half width of the blend band each side of an opening (data) */
 #define WALK_REV_N      5u          /* the room + at most 4 openings (the junction) */
 
 typedef struct {
