@@ -41,6 +41,10 @@ extern const uint64_t ks_probe_mpro_rel[2];    /* relative test and ring base pr
 extern const uint16_t ks_fade[KS_FADE_N];   /* Q15, rising */
 extern const ka_t ks_acts[];
 extern const uint16_t ks_act_count;
+extern const ka_t ks_spike[];                  /* spike mode run (tools/knockgen.py build_spike): same action type as the script */
+extern const uint16_t ks_spike_count;
+extern const uint32_t ks_spike_block[][2];     /* { t_ms, block }: 1 timing, 2 TL steps, 3 cutoffs, 4 rooms, 5 end */
+extern const uint16_t ks_spike_block_count;
 extern const ks_cue_t ks_cues[];
 extern const uint16_t ks_cue_count;
 

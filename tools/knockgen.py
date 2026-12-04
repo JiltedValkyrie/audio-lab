@@ -540,6 +540,51 @@ def build_script():
     CUES.sort(key=lambda c: c[0])
 
 # ---------------------------------------------------------------- emit
+# Spike mode schedule: the self-timed measurement run the showcase build carries (pad combo, never the default path). Times are ms from the run's t = 0.
+# One capture start covers it all: three marker knocks open and close it, tools/spike_analyze.py finds them and reads every other time from SPIKE_INFO below.
+# Blocks: 1 timing (silent, no knock), 2 TL steps (AICA-052), 3 cutoff codes (AICA-062), 4 reverb per preset (model RT check), 5 end.
+SPIKE_TL = (0x00, 0x10, 0x20, 0x40, 0x80)
+SPIKE_HZ = (250, 600, 2000, 5000)       # 5 kHz, not 16 kHz: the clips are 22,050 Hz mono, nothing above 11 kHz to measure with
+SPIKE_SLOT_MS = (1000, 1500, 3000, 2200, 2200, 2200, 2200)      # per preset: swap, knock 300 ms later, wait for the tail
+SPIKE_MARK_MS = (1000, 1500, 2000)
+SPIKE_INFO = []     # (t_ms, kind, value): kind 'mark', 'tl', 'hz', 'room'; value = marker index, TL code, Hz (0 = open), preset index
+SPIKE_BLOCKS = []   # (t_ms, block id) as the screen announces them
+
+def build_spike():
+    global ACTS, CUES
+    sa, sc = ACTS, CUES
+    ACTS, CUES = [], []
+    SPIKE_INFO.clear(); SPIKE_BLOCKS.clear()
+    CUR_IMXL[0] = FEED_IMXL
+    SPIKE_BLOCKS.append((0, 1))
+    SPIKE_BLOCKS.append((SPIKE_MARK_MS[0], 2))                  # the markers and the TL block
+    for i, t in enumerate(SPIKE_MARK_MS):
+        knock(t, 0); SPIKE_INFO.append((t, "mark", i))
+    t = 4000
+    for tl in SPIKE_TL:
+        knock(t, 0, tl=tl); SPIKE_INFO.append((t, "tl", tl)); t += 1000
+    knock(t, 0, tl=0); SPIKE_INFO.append((t, "tl", 0))          # TL 0 again: drift check
+    t = 11000
+    SPIKE_BLOCKS.append((t - 500, 3))
+    for hz in SPIKE_HZ:
+        knock(t, 0, flv_=flv(hz)); SPIKE_INFO.append((t, "hz", hz)); t += 1000
+    knock(t, 0); SPIKE_INFO.append((t, "hz", 0)); t += 2000     # open filter reference
+    SPIKE_BLOCKS.append((t - 500, 4))
+    for i, slot in enumerate(SPIKE_SLOT_MS):
+        if i:
+            fxfade(t - 80); preset(t, (P_CLOSET, P_CORRIDOR, P_HALL, P_CARPET, P_WOOD, P_TILE, P_METAL)[i]); t += 300
+        knock(t, 0, feed=True); SPIKE_INFO.append((t, "room", i))
+        t += slot - (300 if i else 0)
+    t += 1000
+    SPIKE_BLOCKS.append((t - 500, 5))
+    for d in SPIKE_MARK_MS:
+        tt = t + d - SPIKE_MARK_MS[0]
+        knock(tt, 0); SPIKE_INFO.append((tt, "mark", 3 + SPIKE_MARK_MS.index(d)))
+    end(t + 4000)
+    out = ACTS
+    ACTS, CUES = sa, sc
+    return out
+
 def emit(path):
     prog = program()
     cs, ms = [], []
@@ -573,6 +618,15 @@ def emit(path):
     L.append("};")
     L.append("const uint16_t ks_act_count = %d;" % len(ACTS))
     L.append("")
+    L.append("const ka_t ks_spike[] = {")
+    for a in SPIKE_ACTS:
+        vs = ", ".join("{%d,%d,%d,%d,%d,%d,%d,%d,0x%04X}" % (v["on"], v["disdl"], v["dipan"], v["tl"], v["isel"], v["imxl"], v["adl"], v["adp"], v["flv"]) for v in a["v"])
+        L.append("    { %d, %d, %d, %d, %d, {%d,%d,%d,%d}, { %s } }," % (a["t"], a["op"], a["sample"], a["preset"], a["freq"], *a["m"], vs))
+    L.append("};")
+    L.append("const uint16_t ks_spike_count = %d;" % len(SPIKE_ACTS))
+    L.append("const uint32_t ks_spike_block[][2] = { %s };" % ", ".join("{%d,%d}" % b for b in SPIKE_BLOCKS))
+    L.append("const uint16_t ks_spike_block_count = %d;" % len(SPIKE_BLOCKS))
+    L.append("")
     L.append("const ks_cue_t ks_cues[] = {")
     for t, dur, kind, level, a, b in CUES:
         L.append("    { %d, %d, %d, %d, %d, %d }," % (t, dur, kind, level, a, b))
@@ -586,6 +640,7 @@ if __name__ == "__main__":
     run_checks()
     wetdry_check(here)
     build_script()
+    SPIKE_ACTS = build_spike()
     print("actions %d, cues %d, steps %d of 128" % (len(ACTS), len(CUES), NSTEPS))
     if "--check" not in sys.argv:
         emit(os.path.join(here, "..", "src", "knock_data.c"))

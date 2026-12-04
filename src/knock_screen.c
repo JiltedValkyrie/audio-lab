@@ -228,7 +228,7 @@ static void draw_door(float t, float L) {
 }
 
 /* ---- DIAG: font atlas (5x7 glyphs in 8x8 cells, 64x64 PAL4 = 2 KB, 2048 B) ---- */
-static const char GLYPH_CHARS[] = " -?CDEFLNORtHAIS";
+static const char GLYPH_CHARS[] = " -?CDEFLNORtHAISTMGVU0123456789";
 static const char *const GLYPH_ROWS[][7] = {
     { ".....", ".....", ".....", ".....", ".....", ".....", "....." },   /* space */
     { ".....", ".....", ".....", "#####", ".....", ".....", "....." },   /* - */
@@ -246,6 +246,21 @@ static const char *const GLYPH_ROWS[][7] = {
     { ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" },   /* A */
     { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####" },   /* I */
     { ".####", "#....", "#....", ".###.", "....#", "....#", "####." },   /* S */
+    { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." },   /* T */
+    { "#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#" },   /* M */
+    { ".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###." },   /* G */
+    { "#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.." },   /* V */
+    { "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." },   /* U */
+    { ".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###." },   /* 0 */
+    { "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###." },   /* 1 */
+    { ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####" },   /* 2 */
+    { "####.", "....#", "....#", ".###.", "....#", "....#", "####." },   /* 3 */
+    { "...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#." },   /* 4 */
+    { "#####", "#....", "####.", "....#", "....#", "#...#", ".###." },   /* 5 */
+    { ".###.", "#....", "#....", "####.", "#...#", "#...#", ".###." },   /* 6 */
+    { "#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..." },   /* 7 */
+    { ".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###." },   /* 8 */
+    { ".###.", "#...#", "#...#", ".####", "....#", "....#", ".###." },   /* 9 */
 };
 
 static int build_atlas(void) {
@@ -315,6 +330,35 @@ static void draw_diag(const ks_diag_t *d, uint32_t now_ms) {
     }
 }
 
+/* ---- spike mode: the engine's self-timed blocks. One word, then on END six numbers; quiet, only a fade in. Hides every other screen. ---- */
+static const rgb_t SPIKE_COL = { 170.0f, 180.0f, 200.0f };
+static uint8_t spike_seen;
+static uint32_t spike_t0;
+
+static void draw_spike(const ks_diag_t *d, float f) {
+    static const char *const WORD[6] = { "", "TIMING", "LEVEL", "CUTOFF", "ROOMS", "END" };
+    static const char *const UNIT[3] = { "NS", "US", "MS" };
+    rgb_t c = mix(BG, SPIKE_COL, f);
+    const char *w = WORD[d->spike > 5 ? 0 : d->spike];
+    float wx = (640.0f - 32.0f * (float)strlen(w)) * 0.5f;
+    text(wx, d->spike == 5 ? 50.0f : 224.0f, 4, w, c);
+    if (d->spike != 5) return;
+    for (int i = 0; i < 6; ++i) {
+        char buf[12];
+        int n = 0;
+        int32_t v = d->spike_num[i];
+        uint32_t u = v < 0 ? (uint32_t)(-(int64_t)v) : (uint32_t)v;
+        char tmp[11]; int k = 0;
+        do { tmp[k++] = (char)('0' + u % 10u); u /= 10u; } while (u && k < 10);
+        if (v < 0) buf[n++] = '-';
+        while (k) buf[n++] = tmp[--k];
+        buf[n] = 0;
+        float y = 140.0f + 48.0f * (float)i;
+        text(150.0f, y, 3, buf, c);
+        text(150.0f + 24.0f * 11.0f + 24.0f, y, 3, UNIT[d->spike_unit[i] > 2 ? 0 : d->spike_unit[i]], c);
+    }
+}
+
 /* ---- public ---- */
 int ks_screen_init(const ks_cue_t *table, unsigned n) {
     if (!table || n > KS_MAX_CUES) return -1;
@@ -358,28 +402,34 @@ void ks_screen_frame(uint32_t now_ms, uint32_t wall_ms, const ks_diag_t *diag) {
     pvr_list_finish();
     pvr_list_begin(PVR_LIST_TR_POLY);
 
-    /* WAITING: the centre tick alone at idle. A press: the side ticks and the S bar fade in over 0.5 s, then the script clock runs. START: everything
-     * fades to black over 1 s (L = 1 - t / 1.0). The encoder and the mute never reach this code; only the DIAG overlay reads the encoder state. */
-    if (state == KS_QUITTING) now_ms = last_now; else last_now = now_ms;
-    float fin = !ran ? 0.0f : shz_clampf((float)(wall_ms - t_run) / FADE_IN_MS, 0.0f, 1.0f);
-    float lq = (state == KS_QUITTING) ? shz_clampf(1.0f - (float)(wall_ms - t_quit) / FADE_OUT_MS, 0.0f, 1.0f) : 1.0f;
-    float Lsc = pure_level(now_ms) * lq;
-    float Lt[3] = { Lsc * fin, Lsc, Lsc * fin };
-    draw_pure(now_ms, Lt, Lsc * fin);
+    if (diag && diag->spike) {              /* spike mode hides every other screen; the word fades in over 0.3 s, nothing moves */
+        if (diag->spike != spike_seen) { spike_seen = diag->spike; spike_t0 = wall_ms; }
+        draw_spike(diag, shz_clampf((float)(wall_ms - spike_t0) / 300.0f, 0.0f, 1.0f));
+    } else {
+        spike_seen = 0;
+        /* WAITING: the centre tick alone at idle. A press: the side ticks and the S bar fade in over 0.5 s, then the script clock runs. START: everything
+         * fades to black over 1 s (L = 1 - t / 1.0). The encoder and the mute never reach this code; only the DIAG overlay reads the encoder state. */
+        if (state == KS_QUITTING) now_ms = last_now; else last_now = now_ms;
+        float fin = !ran ? 0.0f : shz_clampf((float)(wall_ms - t_run) / FADE_IN_MS, 0.0f, 1.0f);
+        float lq = (state == KS_QUITTING) ? shz_clampf(1.0f - (float)(wall_ms - t_quit) / FADE_OUT_MS, 0.0f, 1.0f) : 1.0f;
+        float Lsc = pure_level(now_ms) * lq;
+        float Lt[3] = { Lsc * fin, Lsc, Lsc * fin };
+        draw_pure(now_ms, Lt, Lsc * fin);
 
-    float u, dl = 1.0f;
-    int door_on = door_state(now_ms, &u);
-    for (unsigned i = 0; i < ncues && cues[i].t_ms <= now_ms; ++i) {
-        if (cues[i].kind != KS_END) continue;
-        door_state(cues[i].t_ms, &u);                       /* open position frozen at the start of the fade-out */
-        dl = cues[i].dur_ms == 0 ? 0.0f : 1.0f - (float)(now_ms - cues[i].t_ms) / (float)cues[i].dur_ms;
-        dl = shz_clampf(dl, 0.0f, 1.0f);
-        break;
+        float u, dl = 1.0f;
+        int door_on = door_state(now_ms, &u);
+        for (unsigned i = 0; i < ncues && cues[i].t_ms <= now_ms; ++i) {
+            if (cues[i].kind != KS_END) continue;
+            door_state(cues[i].t_ms, &u);                       /* open position frozen at the start of the fade-out */
+            dl = cues[i].dur_ms == 0 ? 0.0f : 1.0f - (float)(now_ms - cues[i].t_ms) / (float)cues[i].dur_ms;
+            dl = shz_clampf(dl, 0.0f, 1.0f);
+            break;
+        }
+        dl *= lq;
+        if (door_on && dl > 0.0f) draw_door(u, dl);
+
+        if (diag && diag->diag) draw_diag(diag, now_ms);
     }
-    dl *= lq;
-    if (door_on && dl > 0.0f) draw_door(u, dl);
-
-    if (diag && diag->diag) draw_diag(diag, now_ms);
 
     pvr_list_finish();
     pvr_scene_finish();

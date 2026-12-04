@@ -4,7 +4,7 @@
  * code; decimal KB, 1 KB = 1000 B, each header and each vertex is 32 B): TA commands per frame PURE alone 5.7 KB (5664 B: 6 soft shapes + 3 solid quads =
  * 156 vertices + 21 headers); PURE + door 7.4 KB (7392 B: 8 soft shapes = 204 vertices + 27 headers); DIAG up to 3.7 KB more (3680 B: meters and ENCODER
  * label, 115 commands), +1.3 KB (1280 B) per toggle label (CHAIN OFF, FADES OFF: 8 headers + 32 vertices), 6.2 KB (6240 B) with both; worst frame 13.6 KB
- * (13632 B). Soft shape = 24 vertices. VRAM: font atlas 2 KB (2048 B). RAM: gains 16 B per cue (allocated for the real cue count), atlas staging 2 KB (2048 B)
+ * (13632 B); spike mode (replaces all screens): a word 0.96 KB (960 B), END with six numbers 11.5 KB (11520 B). Soft shape = 24 vertices. VRAM: font atlas 2 KB (2048 B). RAM: gains 16 B per cue (allocated for the real cue count), atlas staging 2 KB (2048 B)
  * on the stack during init only, cue table 12 B per cue is owned by the caller. */
 #ifndef KNOCK_SCREEN_H
 #define KNOCK_SCREEN_H
@@ -23,6 +23,9 @@ typedef struct {
                             * The screen draws |w|/1000 * exp(-(now - last KS_KNOCK cue t_ms) / 300 ms) on Lt and Rt, and |Lt - Rt| / 2 on L-R. */
     uint8_t chain_off;     /* label "CHAIN OFF" when set; read only when diag && !blind */
     uint8_t fades_off;     /* label "FADES OFF" when set; read only when diag && !blind */
+    uint8_t spike;         /* spike mode block: 0 none, 1 TIMING, 2 LEVEL, 3 CUTOFF, 4 ROOMS, 5 END. Not 0: every other screen is hidden, the word is shown (fade in 0.3 s), also when blind */
+    int32_t spike_num[6];  /* spike 5 only: six results, drawn as plain digits (a minus sign if negative) */
+    uint8_t spike_unit[6]; /* spike 5 only: unit label of each number, 0 NS, 1 US, 2 MS */
 } ks_diag_t;
 
 /* cues: the script table (sorted by t_ms), copied by pointer, must outlive the screen; n <= KS_MAX_CUES.

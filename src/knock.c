@@ -2,7 +2,7 @@
  * Audio thread (thd_sleep(1); main calls thd_set_hz(1000) so a 1 ms sleep wakes within about 1 ms, KOS default is 100 Hz = 10 ms; wake jitter UNVERIFIED): per knock, voices are set up 120 ms early (KOS AICA_CMD_CHAN + AICA_CH_START_DELAY, not keyed), the AICA words are written
  * (aica_reg.c), then ONE KYONEX write keys the knock voice(s) and the reverb feed voice together. The knock's voices are keyed off together (sample length + 30 ms) after key-on: KYONB = 0 on each, one KYONEX (aica_keyoff_single; Q66: a finished
  * voice may keep KYONB = 1, and a KOS stop strobes KYONEX per voice). Draw thread (main): pad, screen frame, meters. No maths at run time: every register value is in ks_acts (tools/knockgen.py).
- * Pad: A = start the script, then A = encoder on / off for the next knocks (blind A/B), B = mute / unmute all audio (script clock and screen go on), X held = DIAG overlay (with X held: L trigger = chain off, R trigger = sample fades off), Y = blind on / off, START = quit (voices TL ramp 30 ms then stop, DSP outputs fade 75 ms, screen fades to black 1 s).
+ * Pad: A = start the script, then A = encoder on / off for the next knocks (blind A/B), B = mute / unmute all audio (script clock and screen go on), X held = DIAG overlay (with X held: L trigger = chain off, R trigger = sample fades off), Y = blind on / off, both triggers + B while idle = spike mode (self-timed measurement run, A closes its results), START = quit (voices TL ramp 30 ms then stop, DSP outputs fade 75 ms, screen fades to black 1 s).
  * A to script t = 0: 500 ms (the screen fades its ticks in).
  * Samples: raw PCM16 mono 22050 Hz on the disc root, staged by the image build, never in git: KNOCK.PCM (the knock) and DOOR.PCM (door thunk).
  * Order in main: MPRO zero FIRST (before any snd_init), then the video, snd_init, the ring probe, samples.
@@ -58,8 +58,11 @@ static volatile int16_t meter_lt, meter_rt;
 static uint32_t wall_ms(void) { return (uint32_t)timer_ms_gettime64(); }
 static void set_state(ks_state_t st) { ks_screen_state(st, wall_ms()); }
 
+static volatile int spiking;              /* a spike run is on: the screen clock stays 0, the audio side keeps its own */
+static uint32_t eng_ms(void) { return wall_ms() - t_start; }      /* script clock of the audio thread */
+
 uint32_t ks_now_ms(void) {
-    return running ? wall_ms() - t_start : 0;
+    return (running && !spiking) ? wall_ms() - t_start : 0;       /* the screen's script clock */
 }
 
 /* ---- samples */
@@ -200,7 +203,7 @@ static bool prepare(const ka_t *a) {
 
 static void fire(void) {
     if (nkey) aica_keyon_single(chs, nkey);
-    uint32_t now = ks_now_ms();
+    uint32_t now = eng_ms();
     for (int v = 0; v < NVOICE; ++v)
         if (keyed[v]) { stop_at[v] = now + pend_stop_ms; keyed[v] = 0; }
     meter_lt = pend_lt;
@@ -250,23 +253,35 @@ static void mute_toggle(void) {
 }
 
 /* ---- script runner */
-static void run_script(void) {
+static void spike_timing(void);
+static volatile uint8_t spike_block;      /* 0 none, 1 timing, 2 TL steps, 3 cutoffs, 4 rooms, 5 end (stays until A): the screen announces it */
+
+/* One run of an action table: the script (ks_acts) or the spike mode (ks_spike). The spike has no start fade, a silent timing block first, and the screen clock stays 0. */
+static void run_acts(const ka_t *acts, unsigned count, int spike) {
     busy = 1;
     muted = 0;
     ks_dsp_start(KS_P_CLOSET);
     gate_state = 1;
+    if (spike) {
+        spiking = 1;
+        spike_block = 1;
+        spike_timing();
+        start_wall = wall_ms();
+    }
     while (!req_quit && (int32_t)(wall_ms() - (start_wall + START_MS)) < 0) thd_sleep(1);   /* script t = 0 is A + START_MS */
     t_start = wall_ms();
     running = 1;
-    printf("KS: script start, encoder %s, DSP %s\n", enc_on ? "ON" : "OFF", ks_dsp_ok() ? "ON" : "OFF");
-    unsigned i = 0;
+    printf("KS: %s start, encoder %s, DSP %s\n", spike ? "spike" : "script", enc_on ? "ON" : "OFF", ks_dsp_ok() ? "ON" : "OFF");
+    unsigned i = 0, bi = 0;
     bool prepared = false, landed = false;
-    while (running && !req_quit && i < ks_act_count) {
-        uint32_t now = ks_now_ms();
+    while (running && !req_quit && i < count) {
+        uint32_t now = eng_ms();
+        if (spike)
+            while (bi < ks_spike_block_count && now >= ks_spike_block[bi][0]) spike_block = (uint8_t)ks_spike_block[bi++][1];
         if (req_mute) { req_mute = 0; mute_toggle(); }
         gate_apply();
         stop_due(now);
-        const ka_t *a = &ks_acts[i];
+        const ka_t *a = &acts[i];
         switch (a->op) {
         case KA_KNOCK:
             if (!prepared && now + PREP_MS >= a->t_ms) { landed = prepare(a); prepared = true; }
@@ -283,7 +298,7 @@ static void run_script(void) {
             if (now >= a->t_ms) { ks_dsp_preset(a->preset); ++i; }
             break;
         default:
-            if (now >= a->t_ms) i = ks_act_count;
+            if (now >= a->t_ms) i = count;
             break;
         }
         thd_sleep(1);
@@ -294,7 +309,72 @@ static void run_script(void) {
     running = 0;
     script_done = 1;                         /* before busy = 0, so the pad thread sees the end before it can see an idle engine */
     busy = 0;
-    printf("KS: script %s\n", (i >= ks_act_count) ? "end" : "stopped");
+    spiking = 0;
+    printf("KS: %s %s\n", spike ? "spike" : "script", (i >= count) ? "end" : "stopped");
+}
+
+static void run_script(void) { run_acts(ks_acts, ks_act_count, 0); }
+
+/* Spike mode: self-timed, on a pad combo (both triggers + B while idle), never part of the default path. Blocks: timing (silent), TL steps, cutoffs, rooms (tools/knockgen.py build_spike,
+ * tools/spike_analyze.py reads the capture). The toggles are cleared for the run and restored. The END screen stays until A. */
+static volatile int req_spike;
+static volatile int32_t spike_res[6];
+static const uint8_t spike_unit[6] = { 0, 0, 1, 1, 2, 1 };       /* NS, NS, US, US, MS, US */
+
+static void spike_run(void) {
+    uint8_t sc = chain_off, sf = fades_off;
+    chain_off = 0;
+    fades_off = 0;
+    run_acts(ks_spike, ks_spike_count, 1);
+    chain_off = sc;
+    fades_off = sf;
+    spike_block = 5;
+    printf("KS: spike results: G2 write %ld ns, G2 read %ld ns, SQ 1 KB slice max %ld us, sleep(1) max %ld us, preset swap %ld ms, key-off call %ld us\n",
+           (long)spike_res[0], (long)spike_res[1], (long)spike_res[2], (long)spike_res[3], (long)spike_res[4], (long)spike_res[5]);
+}
+
+/* Spike block 1, silent: what each hardware call costs. Voice 63 is unused by this app (KOS gives out low channels), only its direct word is written, back to the value it had.
+ * Results go to spike_res (the END screen) and one serial line at the end; ESTIMATEs become MEASURED when the screen shows them. */
+static void spike_timing(void) {
+    const uint32_t ch = 63, off = AICA_VOICE_OFF(ch, AICA_V_DIRECT);
+    uint32_t keep = aica_rd(off);
+    uint64_t t0 = timer_ns_gettime64();
+    for (int i = 0; i < 2000; ++i) aica_wr(off, keep);
+    spike_res[0] = (int32_t)((timer_ns_gettime64() - t0) / 2000u);
+    t0 = timer_ns_gettime64();
+    uint32_t sink = 0;
+    for (int i = 0; i < 500; ++i) sink += aica_rd(off);
+    spike_res[1] = (int32_t)((timer_ns_gettime64() - t0) / 500u + (sink == 0xFFFFFFFFu));
+    uint32_t blk = snd_mem_malloc(1024);
+    uint64_t worst = 0;
+    if (blk) {
+        for (int i = 0; i < 64; ++i) {
+            t0 = timer_ns_gettime64();
+            spu_memset_sq(blk, 0, 1024);
+            uint64_t d = timer_ns_gettime64() - t0;
+            if (d > worst) worst = d;
+        }
+        snd_mem_free(blk);
+    }
+    spike_res[2] = (int32_t)(worst / 1000u);
+    uint64_t sw = 0, tot = 0;
+    for (int i = 0; i < 200; ++i) {
+        t0 = timer_ns_gettime64();
+        thd_sleep(1);
+        uint64_t d = timer_ns_gettime64() - t0;
+        tot += d;
+        if (d > sw) sw = d;
+    }
+    spike_res[3] = (int32_t)(sw / 1000u);
+    t0 = timer_ns_gettime64();
+    ks_dsp_preset(KS_P_CLOSET);
+    spike_res[4] = (int32_t)((timer_ns_gettime64() - t0) / 1000000u);
+    uint8_t c63 = (uint8_t)ch;
+    t0 = timer_ns_gettime64();
+    for (int i = 0; i < 20; ++i) aica_keyoff_single(&c63, 1);
+    spike_res[5] = (int32_t)((timer_ns_gettime64() - t0) / 20000u);
+    aica_wr(off, keep);
+    printf("KS: spike timing: sleep(1) avg %lu us max %lu us over 200\n", (unsigned long)(tot / 200000u), (unsigned long)(sw / 1000u));
 }
 
 static volatile int req_start;
@@ -303,6 +383,7 @@ static void *audio_main(void *unused) {
     (void)unused;
     while (!req_quit) {
         if (req_start) { req_start = 0; run_script(); }
+        else if (req_spike) { req_spike = 0; spike_run(); }
         else thd_sleep(5);
     }
     return NULL;
@@ -339,7 +420,8 @@ int main(void) {
             if (down & CONT_START) { quit_wall = wall_ms(); set_state(KS_QUITTING); req_quit = 1; }
             if ((down & CONT_B) && busy) req_mute = 1;
             if (down & CONT_A) {
-                if (busy || req_start) { enc_on = enc_on ? 0 : 1; printf("KS: encoder %s\n", enc_on ? "ON" : "OFF"); }
+                if (spike_block && !busy && !req_spike) spike_block = 0;           /* A closes the spike results screen */
+                else if (busy || req_start || req_spike) { enc_on = enc_on ? 0 : 1; printf("KS: encoder %s\n", enc_on ? "ON" : "OFF"); }
                 else { script_done = 0; start_wall = wall_ms(); set_state(KS_RUNNING); req_start = 1; }   /* a run that ended this very iteration: drop its WAITING, RUNNING wins (script_done is set before busy clears, so it is already set here) */
             }
         }
@@ -353,8 +435,11 @@ int main(void) {
         }
         prev_lt = lt;
         prev_rt = rt;
+        if (lt && rt && (down & CONT_B) && !diag.diag && !busy && !req_start && !req_spike && !spike_block && !req_quit) { req_spike = 1; printf("KS: spike requested\n"); }
         diag.chain_off = chain_off;
         diag.fades_off = fades_off;
+        diag.spike = spike_block;
+        for (int k = 0; k < 6; ++k) { diag.spike_num[k] = spike_res[k]; diag.spike_unit[k] = spike_unit[k]; }
         diag.encoder_id = enc_on ? 0 : 1;
         diag.lt_w = meter_lt;
         diag.rt_w = meter_rt;
