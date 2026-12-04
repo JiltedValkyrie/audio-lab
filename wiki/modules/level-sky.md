@@ -27,7 +27,7 @@ Run `python tools/level_sky.py <out dir>`. Both files are build output.
 - `tex N`, then N lines of 4 x (`x y z u v`): quads with the window texture, texture times white, opaque. `u v` count tile repeats and pass 1.0, so the texture must repeat.
 - `tri N`, then N lines of 3 x (`x y z`) and one `R G B`: the stars, flat colour, opaque.
 
-The tool also writes `sky_puddles.txt`, the yard's three puddles for the planar reflection: a `wet` line (the wet floor's tone: floor colour x 0.62, then 45 % of the way to (25,32,58)), a `layer` line (gain 8.0 on the Fresnel share, grey tint 140 of 255, largest alpha 0.60, the mirrored picture stretched 2.5 times down the puddle, ripple strips 0.20 m deep with every other strip looked up 3 texels aside) and one `puddle NAME N x y ...` line an outline (corners on the floor, anticlockwise seen from above, convex). Two puddles have open yard behind them, so the skyline lands in them; the third sits by the walls and shows only wall. A puddle near a wall can only ever mirror that wall: the mirrored ray must clear the wall behind the puddle.
+The tool also writes `sky_puddles.txt` for the planar reflection. It holds two puddles (entry and east) as non-convex shapes; a third, by the corner, was dropped. The baked level's wet floor and the water tag for the step sound read the generator's earlier `PUDDLES` tuple instead: three convex outlines, the corner one included. The two differ until the bake reads `puddle_rings()`. The file has: a `wet` line (the wet floor's tone: floor colour x 0.62, then 45 % of the way to (25,32,58)), a `layer` line (gain 8.0 on the Fresnel share, grey tint 140 of 255, largest alpha 0.60, the mirrored picture stretched 2.5 times down the puddle, ripple strips 0.20 m deep with every other strip looked up 1 texel aside) a `rim` line (the wet tone is full inside 0.72 of the way from the centre to a corner; at the corner it is 50 % of the way back to the dry floor's colour) and one `puddle NAME N CX CY D x y ...` line a puddle: N outer corners on the floor, anticlockwise seen from above, the centre, and a depth D that scales the wet darkening (1.00 for the entry puddle, 0.88 for the east one). An outline is irregular (12 or 14 corners at uneven distances round the centre) and not convex, but every straight line from the centre leaves it once, so a fan of triangles from the centre fills it. The wet tone multiplies the floor's own picture, so the tile joints stay visible inside a puddle. Both puddles have open yard behind them, so the skyline lands in them. A puddle near a wall can only ever mirror that wall: the mirrored ray must clear the wall behind the puddle.
 
 A quad's vertices are in strip order (bottom left, bottom right, top left, top right, seen from the yard). The first 64 flat quads are the four sky rings, 16 quads each, in ring order, so a renderer may join each ring into one strip.
 
@@ -50,14 +50,16 @@ The output is the same bytes on every run: all choices come from a fixed integer
 | Video memory | 8,192 B | FACT |
 | CPU | 132 quads and 40 stars through the view matrix a frame while the yard is in view | FACT (code); time OPEN until a boot |
 
+**Sky light:** the yard's floor and walls take a faint cool light from the open sky, baked into the level's vertex light (`sky` in `tools/level_lights.cfg`, 0.07 0.09 0.18, the horizon band's hue; see [occlusion](game-ao.md)). Strongest in the middle of the floor, less into the corners and under the walls; rooms without a view of the sky do not change. Cost at run time: 0.
+
 ## The parts
 
 | Part | Built as | Numbers |
 |---|---|---|
-| Sky | 3 flat bands, lighter toward the horizon, with a 3 degree blended border between bands | (16,20,41) up to 12.5 degrees, (8,16,33) from 15.5 to 30.5 degrees, (8,12,25) above 33.5 degrees; rings at 110 m |
+| Sky | 3 flat bands, lighter toward the horizon, with a 3 degree blended border between bands | (16,20,41) up to 12.5 degrees, (8,16,33) from 15.5 to 30.5 degrees, (8,12,24) above 33.5 degrees; rings at 110 m |
 | Stars | 40 small triangles in the top of the dome only (above 38 degrees), five loose groups and a few strays | side 0.27 m at 100 m, about 1 pixel; 5 at 40 % brightness, the rest 16-28 % |
 | Near towers | upright rectangles facing the yard, with gaps; some carry a step, a water tank or an antenna | 42, 50 or 58 m away; tops 16 to 46 degrees above the eye; tone (8,8,8) |
-| Windows | the 64 x 64 texture on the near towers, point sampled | colour (230,170,100) at 35, 50 and 65 %; lit texels 307 dim, 182 mid, 7 bright of 4,096 |
+| Windows | the 64 x 64 texture on the near towers, point sampled | tungsten lamp colour (255,200,140) at 22, 30 and 58 %, each snapped to RGB565: (57,44,33), (74,60,41), (148,117,82); lit texels 165 dim, 109 mid, 12 bright of 4,096 |
 | Far ring | a closed ring of plain rectangles behind the towers, no windows | 90 m away, tone (8,12,16) |
 | Own building | 3 dark quads where the level's tall rooms would be seen over the yard wall | z 4 to 8 m, tone (8,8,8) |
 
@@ -72,14 +74,14 @@ The output is the same bytes on every run: all choices come from a fixed integer
 | Sound memory | 0 | FACT |
 | Level geometry given back | the yard's former ceiling: 181 triangles, 523 face-corner vertices (export v4 to v5) | MEASURED (the two exports) |
 
-Lit windows on screen in host renders of the generator's output: about 77 in the view from the yard's south end, about 107 from the opening, 17 from the corridor 7 m before the opening. Brightest window (150,110,65): no channel clips.
+Lit windows on screen in host renders of the generator's output: about 77 in the view from the yard's south end, about 107 from the opening, 17 from the corridor 7 m before the opening. Those counts are from the earlier, denser tile (496 lit texels; the tile now has 286). Brightest window (148,117,82): no channel clips.
 
 ## Why it is built this way
 
 - **Flat bands on the RGB565 grid.** Each band colour is exactly representable in RGB565, so a band is one flat colour and the frame buffer's dither has nothing to do there. A smooth dark gradient would show as a few wide steps with a dither pattern crawling over the whole sky. Only the 3 degree borders blend, so the dither is confined to two thin strips.
 - **The top band is the background colour.** The level is closed everywhere else, so the background is only ever seen above the yard. That removes the dome's cap: no vertices for the largest part of the sky.
 - **Windows as point-sampled texels.** A texel is a whole window bay and is always drawn many pixels wide (about 10 to 14 at these distances). Point sampling turns each lit texel into a crisp rectangle; two lit texels side by side read as a strip window. The texture is never minified, so it needs no mip levels and does not shimmer when the view turns. Odd rows are always dark: they are the floor slabs, so windows never touch vertically.
-- **One texture, many towers.** The texture has three column zones: nearly dark, normal, well lit. Each tower takes a zone and an offset. One tower in four uses the dark zone, towers with a top at 34 degrees or more use the well-lit zone. No two towers show the same face.
+- **One texture, many towers.** The texture has three column zones: nearly dark, normal, well lit. Each tower takes a zone and an offset. Towers with a top at 34 degrees or more use the well-lit zone, so a tall tower seen as a sliver over a wall top still shows windows and reads as a building, not as a black block in the sky. One in four of the rest uses the dark zone. No two towers show the same face.
 - **Tower sizes are whole bays and whole floors.** Widths are multiples of 1.2 m and tops are multiples of 2.8 m, so no window is cut by a tower's edge.
 - **Towers are tall.** The yard's walls are up to 4 m high. From the far end of the yard a wall top sits 12 to 14 degrees above the eye, so anything lower is hidden. Tower tops start at 16 degrees.
 - **Two rings at different distances.** Walking across the yard shifts the near towers against the far ring: depth from parallax, with no work at run time.
