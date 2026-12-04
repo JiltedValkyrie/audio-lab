@@ -24,6 +24,9 @@
 #include "al_dsp.h"
 #include "level_data.h"
 #include "walk_sounds.h"
+#ifdef GAME_GUST
+#include "walk_gust.h"
+#endif
 
 #define FS_CLIP       22050u
 #define FS_BED        11025u
@@ -66,6 +69,7 @@
 #define DIR_MIN_M     0.01f         /* under this the thunder comes from straight ahead */
 #define MS_PER_S      1000.0f
 #define KIB           1024u
+#define GUST_AHEAD_MS 8u            /* half a listener update: the level lands on the gust's time */
 
 static al_clip_t step_h[STEP_N];
 static al_clip_t step_s[STEP_N];
@@ -136,6 +140,24 @@ static void reverb_pos(const walk_bed_t *o) {
     }
 }
 
+#ifdef GAME_GUST
+static const unsigned gust_span[AL_OUT_SRC] = { 16u, 8u };    /* TL units, wind then rain */
+static uint32_t gust_t0;                 /* audio-thread ms at the gust clock's zero */
+
+/* Moves the outdoor beds' levels in tl with the gust due GUST_AHEAD_MS after now (ms). */
+static void gust_apply(uint8_t tl[AL_BEDS], uint32_t now) {
+    if (al_out_room < 0) {
+        return;
+    }
+    float g = al_sched_at(&walk_gust, now - gust_t0, GUST_AHEAD_MS, NULL);
+    for (unsigned q = 0; q < AL_OUT_SRC; ++q) {
+        const al_out_src_t *S = &al_out_src[q];
+        tl[S->in_bed] = walk_gust_tl(tl[S->in_bed], g, gust_span[q]);
+        tl[S->out_bed] = walk_gust_tl(tl[S->out_bed], g, gust_span[q]);
+    }
+}
+#endif
+
 static al_listener_t lis_now;             /* the last listener, and its outdoor exposure */
 static walk_bed_t out_now;
 static int have_lis;
@@ -154,7 +176,14 @@ static void listener_pos(const al_listener_t *l) {
     int room = l->room == AL_ROOM_NONE ? -1 : (int)l->room;
     walk_bed_eval(l->x, l->y, room, &o);
     walk_out_eval(l->x, l->y, l->yaw, room, &o);
+#ifdef GAME_GUST
+    uint8_t tl[AL_BEDS];
+    memcpy(tl, o.tl, sizeof(tl));
+    gust_apply(tl, ms());
+    al_bed_target(tl, o.flv);
+#else
     al_bed_target(o.tl, o.flv);
+#endif
     for (unsigned i = 0; i < AL_BEDS; ++i) {
         al_bed_place(i, o.pan[i], al_dsp_ok());
     }
@@ -408,6 +437,9 @@ void al_audio_start(void) {
     printf("AL: sound RAM largest free block %lu KiB after the clips\n",
            (unsigned long)(snd_mem_available() / KIB));
     quit = 0;
+#ifdef GAME_GUST
+    gust_t0 = ms();
+#endif
     th = thd_create(0, audio_main, NULL);
 }
 

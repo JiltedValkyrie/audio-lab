@@ -49,6 +49,7 @@
 - [Walk demo audio thread](modules/walk-audio.md): walk_audio events, clips, levels, reverb and beds, thread loop, cost
 - [Room beds and reverb by position](modules/walk-bed.md): walk_bed band blend, reverb weights, class swap, COEF and send mix, cost
 - [Outdoor beds of the yard](modules/walk-outdoor.md): walk_out_eval and al_bed_share, wind and rain through the openings; law, tables, cost
+- [Wind gust schedule](modules/walk-gust.md): al_sched_at and walk_gust, the baked gust table shared by sound and picture; interface, limits, cost
 - [Tuning decisions](modules/tuning-decisions.md): where each hand-set constant came from, by test kind and date
 
 ## Research

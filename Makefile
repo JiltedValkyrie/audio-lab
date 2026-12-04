@@ -73,9 +73,15 @@ CFLAGS_ALL += -DGAME_TORCH=1
 OBJS += build/game_torch.o build/lib/sh4der/sh4der_torch.o
 endif
 GAME_AUDIO ?= 1
+# GAME_GUST=1 (default): the outdoor beds follow the baked gust schedule (walk_gust.c, gust_data.c).
+GAME_GUST ?= 1
 ifeq ($(GAME_AUDIO),1)
 CFLAGS_ALL += -DGAME_AUDIO
 OBJS += build/aica_reg.o build/al_shadow.o build/al_pool.o build/al_bed.o build/walk_bed.o build/walk_audio.o build/al_rooms_data.o build/knock_lib.o build/al_dsp.o build/al_dsp_data.o build/knock_data.o build/knock_screen.o
+ifeq ($(GAME_GUST),1)
+CFLAGS_ALL += -DGAME_GUST
+OBJS += build/walk_gust.o build/gust_data.o
+endif
 endif
 endif
 all: $(TARGET)

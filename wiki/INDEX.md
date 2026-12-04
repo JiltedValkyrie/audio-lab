@@ -69,6 +69,7 @@ Format: `path | title | tags | updated | summary`. `llms.txt` is the short guide
 - [modules/walk-audio.md](modules/walk-audio.md) | Walk demo audio thread (walk_audio) | module, walk-demo, aica, dsp, sh4 | 2026-12-04 | what each event plays, the clips and their fallbacks, levels, reverb and beds by position, the thread loop, cost.
 - [modules/walk-bed.md](modules/walk-bed.md) | Room beds and reverb by position (walk_bed) | module, walk-demo, aica, dsp, sh4 | 2026-12-04 | equal-power bed blend across an opening's band, reverb weights of every opening in reach, class swap margin, COEF and send mix, cost.
 - [modules/walk-outdoor.md](modules/walk-outdoor.md) | Outdoor beds of the yard (walk_out_eval, al_bed_share) | module, walk-demo, aica, sh4, tool | 2026-12-04 | wind and rain of the open-top yard inside it and through its openings: area-source law, tables, numbers, cost.
+- [modules/walk-gust.md](modules/walk-gust.md) | Wind gust schedule (al_sched, walk_gust) | module, walk-demo, aica, sh4, tool | 2026-12-04 | one baked gust table for the yard's wind and rain sound and the weather picture: interface, layout, loop, reads ahead, limits, cost.
 - [modules/tuning-decisions.md](modules/tuning-decisions.md) | Tuning decisions behind code constants | module, tuning, provenance | 2026-12-04 | where each hand-set value came from (look test, listening test, mock, review), with dates.
 
 ## research

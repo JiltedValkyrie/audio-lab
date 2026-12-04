@@ -1,7 +1,8 @@
 """checks.py: the check step that runs before every image build.
 
-Runs the maths gate, the style gate and the host checks (al_pool_check, al_bed_check,
-al_host_check, built with the host gcc in SCRATCH_DIR/checks). Any red check stops the build:
+Runs the maths gate, the style gate, the gust table check (tools/gust_bake.py --check) and the
+host checks (al_pool_check, al_bed_check, al_host_check, gust_check, built with the host gcc in
+SCRATCH_DIR/checks). Any red check stops the build:
 the failing file:line lines are printed, and the exit code is 1.
 
 The style gate is enforced only for the rules in STYLE_ENFORCED (none yet: report mode); its other
@@ -34,6 +35,9 @@ HOST_CHECKS = [
       "src/demo/walk/level_data.c", "src/demo/walk/al_rooms_data.c"] + SH4ZAM_SW, ["-lm"]),
     ("al_host_check", ["-Isrc/core", "-Itools"],
      ["tools/al_host_check.c", "src/core/al_shadow.c", "src/core/al_mbox.c"], ["-lpthread"]),
+    ("gust_check", ["-Isrc/core", "-Isrc/demo/walk"] + SH4ZAM,
+     ["tools/gust_check.c", "src/demo/walk/walk_gust.c", "src/demo/walk/gust_data.c"] + SH4ZAM_SW,
+     ["-lm"]),
 ]
 
 
@@ -111,6 +115,11 @@ def main():
     red += enforced
     for h in hits[:20]:
         print("  style: " + h)
+
+    rc, out = run([sys.executable, "-I", os.path.join("tools", "gust_bake.py"), "--check"])
+    print(out.strip() or "gust_bake: no output")
+    if rc:
+        red += ["gust_data.c differs from a fresh bake: run python tools/gust_bake.py"]
 
     red += host_checks(cfg)
 

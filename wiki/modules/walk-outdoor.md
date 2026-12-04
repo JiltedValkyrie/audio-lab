@@ -120,6 +120,7 @@ It is played 1 m from the listener, so the voice pool adds no distance loss: the
 
 ## Related
 
+- [Wind gust schedule](walk-gust.md)
 - [Tuning decisions](tuning-decisions.md)
 - [Host test first](../methods/host-test-first.md)
 - [The maths rule](../methods/maths-rule.md)
