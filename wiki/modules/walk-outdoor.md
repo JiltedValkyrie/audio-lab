@@ -56,7 +56,7 @@ Paths in the current level (export v5c):
 | Wind TL in the corridor 3 m from the yard opening: 84 (law 84) | MEASURED | host check al_bed_check, 2026-12-04 |
 | Wind TL 5 m into R01 from its doorway: 120 (law 121); R02: 120 | MEASURED | host check, 2026-12-04 |
 | In the hall the wind is about 15 dB under the hall bed | ESTIMATE | TL difference of the host check figures at 0.375 dB a unit |
-| Inside + outside power across the yard opening within 0.5 dB of 1 | MEASURED | host check sweep, 0.1 m steps |
+| Inside + outside power across the yard opening within 0.5 dB of 1: worst -0.26 dB with the check's maths on SH4ZAM (shz_powf, shz_log10f; -0.36 dB with the C library before, 2026-12-04); every other line of the check's output unchanged by that switch. The 0.5 dB limit stays and the check keeps SH4ZAM as its oracle; known bias of SH4ZAM's host software path: shz_powf reads about 2.9 % low, about 0.13 dB of bias in the power sum, resolution about 0.15 dB; shz_log2f is offset +0.057 at 1.0 | MEASURED | host check sweep, 0.1 m steps, 2026-12-04 |
 | Largest TL step a 0.1 m move, within 15 dB of the source: at most 6 (2.25 dB), before the slew | MEASURED | host check sweep |
 | Deep in the yard: inside TL = source TL, outside silent | MEASURED | host check |
 | On the junction's midline where the wind's opening switches, 40 steps of +-0.05 m: 0 direction changes (39 with the memory off) | MEASURED | host check, 2026-12-04 |

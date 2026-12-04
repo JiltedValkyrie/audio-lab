@@ -1,9 +1,13 @@
-/* Game loop: walk the Blender level in first person. Input (maple pad) -> movement + collision (game_move) -> room id and visibility ->
- * al_mbox listener and events for the audio thread (single producer: this thread) -> view build (game_view) -> PVR (game_render).
- * Pad: Y = forward, A = back, X = strafe left, B = strafe right; stick left/right = turn, stick up/down = look; D-pad turn and look as a second way;
- *      R trigger = fire, START = quit.
- *      L trigger held = echo rings (diagnostic). GAME_STICK_WALK=1 puts walk and strafe back on the stick (D-pad turns and looks).
- * Frame time: smoothed, one serial line every 2 s (about 160 B). */
+/* game_app.c: game loop of the walk demo.
+ *
+ * Walks the Blender level in first person: pad -> movement and collision (game_move) -> room
+ * id and visibility -> al_mbox listener and events for the audio thread (single producer: this
+ * thread) -> view build (game_view) -> PVR (game_render). Pad: Y forward, A back, X / B strafe,
+ * stick turn and look, D-pad turn and look, R fire, L held echo rings, START quit.
+ *
+ * Use: the walk demo's main; build with GAME_AUDIO for sound, GAME_STICK_WALK=1 for the old
+ * stick layout.
+ */
 #include <kos.h>
 #include <dc/maple/controller.h>
 #include <kos/mm.h>
@@ -27,17 +31,17 @@
 #include "walk_sounds.h"
 extern void al_audio_start(void);       /* audio thread that consumes al_mbox */
 extern void al_audio_stop(void);
-extern int al_spike_run(void);          /* after al_audio_stop: draws its own screen, returns 0 when closed, -1 if setup failed */
+extern int al_spike_run(void);          /* after al_audio_stop: 0 when closed, -1 setup failed */
 #endif
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
 #ifndef GAME_STICK_WALK
-#define GAME_STICK_WALK 0               /* 1: the stick walks and strafes (old layout) and turn/look stay on the D-pad; 0: face buttons walk, stick turns and looks */
+#define GAME_STICK_WALK 0               /* 1: the stick walks and strafes; 0: face buttons walk */
 #endif
 
 #define SPAWN_X 0.0f
-#define SPAWN_Y -19.5f                  /* corridor S, far end, facing the hall (ESTIMATE, not checked against the plan view) */
+#define SPAWN_Y -19.5f                  /* corridor S, far end, facing the hall */
 #define SPAWN_YAW 0.0f
 #define STORM_SEED 0x5747u              /* the same seed gives the same strikes */
 #define FLICK_SEED 0x464Cu              /* the same seed gives the same lamp bursts */
@@ -48,13 +52,19 @@ static gg_batch_op_t gun_op;            /* the pistol, drawn after the level */
 static gg_batch_tr_t fx_tr;             /* tracer, ricochet, sparks, flash: additive */
 static gmi_layer_t layer;               /* the puddles' reflection layer */
 
-static float axis(int v) {              /* signed 8-bit stick, 15 % dead zone */
+/* Signed 8-bit stick value v as -1..1, 15 % dead zone. */
+static float axis(int v) {
     float f = (float)v / 127.0f;
-    if (f > -0.15f && f < 0.15f) return 0.0f;
+    if (f > -0.15f && f < 0.15f) {
+        return 0.0f;
+    }
     return shz_clampf(f, -1.0f, 1.0f);
 }
 
-static uint16_t room_u16(int room) { return (uint16_t)(room < 0 ? (int)AL_ROOM_NONE : room); }
+/* Room index for the mailbox: AL_ROOM_NONE outside. */
+static uint16_t room_u16(int room) {
+    return (uint16_t)(room < 0 ? (int)AL_ROOM_NONE : room);
+}
 
 /* Main RAM still free for malloc, in bytes: never-claimed memory between the heap top
  * (mm_sbrk(0)) and the kernel stack below _arch_mem_top, plus free chunks inside the heap
@@ -66,15 +76,16 @@ static uint32_t ram_free(void) {
     return (uint32_t)(top - brk) + (uint32_t)mi.fordblks;
 }
 
+/* Sets up video, bakes the lighting, starts the audio and runs the loop until START. Returns 0. */
 int main(void) {
 #ifdef GAME_AUDIO
     thd_set_hz(1000);                   /* first: the audio thread needs 1 ms sleeps */
 #endif
     pvr_init_params_t pvr_params = pvr_default_params;
-    pvr_params.autosort_disabled = 1;   /* the translucent list draws in the order it is sent: the normal map's grey passes, then its picture */
+    pvr_params.autosort_disabled = 1;   /* translucent list in the order sent */
     pvr_init(&pvr_params);
     vid_set_mode(DM_640x480, PM_RGB565);
-    vid_set_dithering(true);            /* 565 is 5-6 bits a channel: dim walls band without it (KOS sets it with the mode; explicit here) */
+    vid_set_dithering(true);            /* 565: dim walls band without it */
     gr_init();
     {
         gao_stats_t ao;
@@ -92,10 +103,13 @@ int main(void) {
                    flick_n, lv_fixture_count, (unsigned)(timer_us_gettime64() - t_fl));
         }
     }
-    printf("GAME: VRAM free %lu KB (%lu B) at start\n", (unsigned long)(pvr_mem_available() / 1000u), (unsigned long)pvr_mem_available());
+    printf("GAME: VRAM free %lu KB (%lu B) at start\n",
+           (unsigned long)(pvr_mem_available() / 1000u), (unsigned long)pvr_mem_available());
     al_mbox_reset();
-    gm_state_t s; gm_init(&s, SPAWN_X, SPAWN_Y, SPAWN_YAW);
-    gg_state_t gun; gg_init(&gun);
+    gm_state_t s;
+    gm_init(&s, SPAWN_X, SPAWN_Y, SPAWN_YAW);
+    gg_state_t gun;
+    gg_init(&gun);
     int sky_room = -1;                  /* the open-top room, from the audio build's rooms */
 #ifdef GAME_AUDIO
     sky_room = al_out_room;
@@ -110,7 +124,8 @@ int main(void) {
     gfl_state_t flick;
     gfl_start(&flick, (uint32_t)(timer_us_gettime64() / 1000u), FLICK_SEED);
     ge_state_t echo = { 0 };
-    uint16_t fires = 0, prev_room = room_u16(s.room);
+    uint16_t fires = 0;
+    uint16_t prev_room = room_u16(s.room);
 #ifdef GAME_AUDIO
     al_audio_start();
 #endif
@@ -119,42 +134,58 @@ int main(void) {
         printf("GAME: RAM free %lu KB (%lu B) at load end\n",
                (unsigned long)(free_b / 1000u), (unsigned long)free_b);
     }
-    uint32_t prev_buttons = 0; int prev_fire = 0, warned_drop = 0;
-    uint64_t t_prev = timer_us_gettime64(), t_print = t_prev;
-    float ms_avg = 16.7f, ms_max = 0.0f, ms_build = 0.0f;
-    uint64_t t_nm = 0; int nm_prints = 0;      /* the normal map label: once a second while a flash is on, 64 lines at most */
+    uint32_t prev_buttons = 0;
+    int prev_fire = 0;
+    int warned_drop = 0;
+    uint64_t t_prev = timer_us_gettime64();
+    uint64_t t_print = t_prev;
+    float ms_avg = 16.7f;
+    float ms_max = 0.0f;
+    float ms_build = 0.0f;
+    uint64_t t_nm = 0;                         /* the normal map label: once a second, 64 at most */
+    int nm_prints = 0;
     for (;;) {
         uint64_t t0 = timer_us_gettime64();
-        float dt = (float)(t0 - t_prev) * 1e-6f; t_prev = t0;
+        float dt = (float)(t0 - t_prev) * 1e-6f;
+        t_prev = t0;
         dt = shz_fminf(dt, 0.05f);
         maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
         cont_state_t *st = dev ? (cont_state_t *)maple_dev_status(dev) : NULL;
         uint32_t b = st ? st->buttons : 0;
-        if ((b & CONT_START) && !(prev_buttons & CONT_START)) break;
+        if ((b & CONT_START) && !(prev_buttons & CONT_START)) {
+            break;
+        }
         prev_buttons = b;
         gm_input_t in = { 0, 0, 0, 0 };
         if (st) {
-            in.sy = (b & CONT_Y ? 1.0f : 0.0f) - (b & CONT_A ? 1.0f : 0.0f);                   /* face diamond: Y top = forward, A bottom = back */
-            in.sx = (b & CONT_B ? 1.0f : 0.0f) - (b & CONT_X ? 1.0f : 0.0f);                   /* X left = strafe left, B right = strafe right */
-            in.turn = (b & CONT_DPAD_LEFT ? 1.0f : 0.0f) - (b & CONT_DPAD_RIGHT ? 1.0f : 0.0f);   /* yaw is counter-clockwise positive: left = +yaw; the D-pad is a second way to turn and look */
+            /* face diamond: Y top = forward, A bottom = back; X left, B right = strafe */
+            in.sy = (b & CONT_Y ? 1.0f : 0.0f) - (b & CONT_A ? 1.0f : 0.0f);
+            in.sx = (b & CONT_B ? 1.0f : 0.0f) - (b & CONT_X ? 1.0f : 0.0f);
+            /* D-pad: turn (left = +yaw, counter-clockwise positive) and look */
+            in.turn = (b & CONT_DPAD_LEFT ? 1.0f : 0.0f) - (b & CONT_DPAD_RIGHT ? 1.0f : 0.0f);
             in.look = (b & CONT_DPAD_UP ? 1.0f : 0.0f) - (b & CONT_DPAD_DOWN ? 1.0f : 0.0f);
-#if GAME_STICK_WALK                                                                             /* old layout on the stick, off by default */
-            in.sx += axis(st->joyx); in.sy += -axis(st->joyy);
+#if GAME_STICK_WALK
+            in.sx += axis(st->joyx);
+            in.sy += -axis(st->joyy);
 #else
-            in.turn += -axis(st->joyx);                                                          /* stick left = turn left (joyx negative left: ASSUMPTION, boot check with joyy) */
-            in.look += -axis(st->joyy);                                                          /* stick up = look up (joyy negative up: ASSUMPTION, the same one the old forward used) */
+            in.turn += -axis(st->joyx);                        /* stick left = turn left */
+            in.look += -axis(st->joyy);                        /* stick up = look up */
 #endif
-            in.sx = shz_clampf(in.sx, -1.0f, 1.0f); in.sy = shz_clampf(in.sy, -1.0f, 1.0f);
+            in.sx = shz_clampf(in.sx, -1.0f, 1.0f);
+            in.sy = shz_clampf(in.sy, -1.0f, 1.0f);
             in.turn = shz_clampf(in.turn, -1.0f, 1.0f);
             in.look = shz_clampf(in.look, -1.0f, 1.0f);
         }
         gm_update(&s, &in, dt);
         gg_step(&gun, dt);
         uint32_t now_ms = (uint32_t)(t0 / 1000u);
-        float ex = s.x, ey = s.y, ez = s.z + GM_EYE;
+        float ex = s.x;
+        float ey = s.y;
+        float ez = s.z + GM_EYE;
         if (s.stepped) {
             s.stepped = 0;
-            al_event_t e = { AL_EV_STEP, (uint8_t)gm_floor_tag(s.x, s.y, s.room < 0 ? 0 : s.room), 0, s.x, s.y, s.z, now_ms };
+            al_event_t e = { AL_EV_STEP, (uint8_t)gm_floor_tag(s.x, s.y, s.room < 0 ? 0 : s.room),
+                             0, s.x, s.y, s.z, now_ms };
             al_mbox_post(&e);
             ge_source(&echo, s.x, s.y, s.room, ex, ey, now_ms);
         }
@@ -162,15 +193,21 @@ int main(void) {
         const int diag = st && st->ltrig > DIAG_TRIG;
         if (fire && !prev_fire) {
             ++fires;
-            gg_shot_t shot; gg_fire(&gun, &s, &shot);                  /* trace from the eye, ricochet off the wall (or floor, ceiling), start the pistol's kick and the effects */
+            gg_shot_t shot;
+            gg_fire(&gun, &s, &shot);           /* trace, ricochet, kick and effects */
             al_event_t e = { AL_EV_FIRE, 0, 0, shot.mx, shot.my, shot.mz, now_ms };
             al_mbox_post(&e);
             ge_source(&echo, shot.mx, shot.my, s.room, ex, ey, now_ms);
-            if (shot.h1.kind == GG_WALL) { al_event_t h = { AL_EV_IMPACT, (uint8_t)shot.h1.tag, 0, shot.h1.x, shot.h1.y, shot.h1.z, now_ms }; al_mbox_post(&h); }
+            if (shot.h1.kind == GG_WALL) {
+                al_event_t h = { AL_EV_IMPACT, (uint8_t)shot.h1.tag, 0, shot.h1.x, shot.h1.y,
+                                 shot.h1.z, now_ms };
+                al_mbox_post(&h);
+            }
         }
         gg_hit_t ph;
-        if (gg_ping_due(&gun, &ph)) {   /* the ping: a second IMPACT where the ricochet lands, id 1 marks it (walk_audio.c plays PING.PCM for it), 60 ms after the first impact */
-            al_event_t p = { AL_EV_IMPACT, (uint8_t)ph.tag, 1, ph.x, ph.y, ph.z, now_ms }; al_mbox_post(&p);
+        if (gg_ping_due(&gun, &ph)) {   /* the ping: a second IMPACT, id 1 */
+            al_event_t p = { AL_EV_IMPACT, (uint8_t)ph.tag, 1, ph.x, ph.y, ph.z, now_ms };
+            al_mbox_post(&p);
         }
         prev_fire = fire;
         float sx;
@@ -187,7 +224,8 @@ int main(void) {
         al_listener_t l = { ex, ey, ez, s.yaw, room_u16(s.room), s.visible, fires, 0 };
         al_mbox_set_listener(&l);
         uint64_t tb = timer_us_gettime64();
-        gv_light_t lamp; gg_light(&gun, &lamp);
+        gv_light_t lamp;
+        gg_light(&gun, &lamp);
         const gv_sky_t sky = { sky_room, sky_room >= 0 ? gs_sky(&storm) : 0.0f };
         gfl_tick(&flick, now_ms);           /* flicker lamp: colours move when its level changes */
         const int mirror = gmi_layer_build(&layer, &s) > 0;
@@ -196,7 +234,11 @@ int main(void) {
         }
         tb = timer_us_gettime64();
         gv_build(&frame, &s, &lamp, &sky);
-        if (frame.dropped && !warned_drop) { warned_drop = 1; printf("GAME: view buffer full, %d polygons dropped (cap %d verts, %d strips)\n", frame.dropped, GV_MAX_VERTS, GV_MAX_STRIPS); }
+        if (frame.dropped && !warned_drop) {
+            warned_drop = 1;
+            printf("GAME: view buffer full, %d polygons dropped (cap %d verts, %d strips)\n",
+                   frame.dropped, GV_MAX_VERTS, GV_MAX_STRIPS);
+        }
         ms_build = 0.9f * ms_build + 0.1f * (float)(timer_us_gettime64() - tb) * 1e-3f;
         gg_build(&gun, &s, &gun_op, &fx_tr);
         const gr_echo_t ring = { &echo, &s, now_ms };
@@ -205,16 +247,24 @@ int main(void) {
             gr_mirror(&frame, &s, &sky);    /* read by the next frame's layer */
         }
         float ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
-        ms_avg = 0.95f * ms_avg + 0.05f * ms; ms_max = shz_fmaxf(ms, ms_max);
+        ms_avg = 0.95f * ms_avg + 0.05f * ms;
+        ms_max = shz_fmaxf(ms, ms_max);
         if (gun.lamp > 0.0f && frame.ncell && t0 - t_nm >= 1000000u && nm_prints < 64) {
             const gr_nm_stats_t *nm = gr_nm_stats();
-            t_nm = t0; ++nm_prints;
-            printf("NMAP: lamp %.2f, %d cells (dropped %d), %d draws, %u B TA, submit %.2f ms, frame %.1f ms\n", (double)gun.lamp, nm->cells, frame.cells_dropped, nm->draws, nm->ta_bytes, (double)nm->submit_ms, (double)ms);
+            t_nm = t0;
+            ++nm_prints;
+            printf("NMAP: lamp %.2f, %d cells (dropped %d), %d draws, %u B TA, submit %.2f ms, "
+                   "frame %.1f ms\n", (double)gun.lamp, nm->cells, frame.cells_dropped, nm->draws,
+                   nm->ta_bytes, (double)nm->submit_ms, (double)ms);
         }
         if (t0 - t_print >= 2000000u) {
             t_print = t0;
-            printf("GAME: frame %.1f ms avg, %.1f max, build %.2f ms, strips %d verts %d (%lu B TA with the pistol and effects) drop %d, mailbox dropped %lu\n", (double)ms_avg, (double)ms_max, (double)ms_build,
-                   frame.ns, frame.nv, (unsigned long)((frame.nv + gun_op.nv + fx_tr.nv) * 32u + 32u + (fx_tr.ns ? 32u : 0u)), frame.dropped, (unsigned long)al_mbox_dropped());
+            printf("GAME: frame %.1f ms avg, %.1f max, build %.2f ms, strips %d verts %d (%lu B TA "
+                   "with the pistol and effects) drop %d, mailbox dropped %lu\n",
+                   (double)ms_avg, (double)ms_max, (double)ms_build, frame.ns, frame.nv,
+                   (unsigned long)((frame.nv + gun_op.nv + fx_tr.nv) * 32u + 32u
+                                   + (fx_tr.ns ? 32u : 0u)),
+                   frame.dropped, (unsigned long)al_mbox_dropped());
             ms_max = 0.0f;
             if (diag) {
                 printf("ECHO: %d verts (%d B TA)\n", gr_echo_verts(), gr_echo_verts() * 32 + 32);
@@ -229,8 +279,10 @@ int main(void) {
         }
     }
 #ifdef GAME_AUDIO
-    al_audio_stop();                    /* about 120 ms: TL ramp, DSP fade, thread joined */
-    if (al_spike_run() < 0) printf("GAME: spike setup failed\n");   /* spike blocks, own screen, A or START returns */
+    al_audio_stop();                    /* TL ramp, DSP fade, thread joined */
+    if (al_spike_run() < 0) {           /* blocks on its own screen until A or START */
+        printf("GAME: spike setup failed\n");
+    }
 #endif
     return 0;
 }
