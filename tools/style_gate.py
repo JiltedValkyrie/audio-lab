@@ -132,6 +132,11 @@ def text_hits(lines):
         stripped = code.strip()
         if not stripped or stripped.startswith("#"):
             continue
+        if stripped.endswith("\\"):                       # macro body line: judge it without the backslash
+            stripped = stripped[:-1].rstrip()
+            code = code.rstrip()[:-1].rstrip()
+        if stripped == "} while (0)":                      # end of a do-while(0) macro body
+            continue
         is_for = re.match(r"^\s*for\b", code) is not None
         if top_level(code, ";") > (0 if is_for else 1):
             hits.append((n, "one statement a line", stripped[:60]))
@@ -223,6 +228,20 @@ SELF_TESTS = [
         "    float x, y;",
         "}",
     ], "one declaration a line", 1),
+    ("do-while(0) macro body passes", [
+        "#define CHECK(c) \\",
+        "    do { \\",
+        "        if (!(c)) { \\",
+        "            ++fails; \\",
+        "        } \\",
+        "    } while (0)",
+    ], "braces", 0),
+    ("one-line if in a macro body still fails", [
+        "#define BAD(c) \\",
+        "    do { \\",
+        "        if (!(c)) ++fails; \\",
+        "    } while (0)",
+    ], "braces", 1),
 ]
 
 
