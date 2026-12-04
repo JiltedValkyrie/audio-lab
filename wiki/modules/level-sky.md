@@ -1,0 +1,86 @@
+---
+title: Night sky and skyline of the yard (level_sky)
+tags: [module, walk-demo, graphics, pvr, tool]
+updated: 2026-12-04
+sources: [tools/level_sky.py; level export v5 (room R03 without a ceiling); host mock renders of the generator's own output]
+---
+# Night sky and skyline of the yard (level_sky)
+
+**What you will learn:** what the yard's night backdrop is made of, the file format the generator writes, what it costs on the PVR, and why each part is built the way it is.
+**For:** anyone drawing the backdrop in the walk demo, changing its look, or checking its memory cost.
+
+Room R03 of the walk level has no ceiling: it is a yard, open to a night sky with a city skyline round it. `tools/level_sky.py` makes the whole backdrop from numbers: sky bands, stars, two rings of buildings and one small window texture. Nothing in it moves and nothing is computed per frame. No picture or model file is involved, so nothing of it is stored in git except the generator.
+
+## What the generator writes
+
+Run `python tools/level_sky.py <out dir>`. Both files are build output.
+
+| File | Content |
+|---|---|
+| `sky_windows.ppm` | 64 x 64 RGB (P6). Row 0 is v = 0 (bottom). One texel is one window bay, 1.2 m wide and 1.4 m tall. |
+| `sky_mesh.txt` | The geometry as text, metres, level axes (x east, y north, z up), colours 0..255. |
+
+`sky_mesh.txt` has four sections:
+
+- `bg R G B`: the top band of the sky. It is the frame's background colour and has no vertices.
+- `flat N`, then N lines of 4 x (`x y z R G B`): untextured quads with a colour a vertex (Gouraud), opaque.
+- `tex N`, then N lines of 4 x (`x y z u v`): quads with the window texture, texture times white, opaque. `u v` count tile repeats and pass 1.0, so the texture must repeat.
+- `tri N`, then N lines of 3 x (`x y z`) and one `R G B`: the stars, flat colour, opaque.
+
+A quad's vertices are in strip order (bottom left, bottom right, top left, top right, seen from the yard). The first 64 flat quads are the four sky rings, 16 quads each, in ring order, so a renderer may join each ring into one strip.
+
+The output is the same bytes on every run: all choices come from a fixed integer hash.
+
+## The parts
+
+| Part | Built as | Numbers |
+|---|---|---|
+| Sky | 3 flat bands, lighter toward the horizon, with a 3 degree blended border between bands | (16,20,41) up to 12.5 degrees, (8,16,33) from 15.5 to 30.5 degrees, (8,12,25) above 33.5 degrees; rings at 110 m |
+| Stars | 40 small triangles in the top of the dome only (above 38 degrees), five loose groups and a few strays | side 0.27 m at 100 m, about 1 pixel; 5 at 40 % brightness, the rest 16-28 % |
+| Near towers | upright rectangles facing the yard, with gaps; some carry a step, a water tank or an antenna | 42, 50 or 58 m away; tops 16 to 46 degrees above the eye; tone (8,8,8) |
+| Windows | the 64 x 64 texture on the near towers, point sampled | colour (230,170,100) at 35, 50 and 65 %; lit texels 307 dim, 182 mid, 7 bright of 4,096 |
+| Far ring | a closed ring of plain rectangles behind the towers, no windows | 90 m away, tone (8,12,16) |
+| Own building | 3 dark quads where the level's tall rooms would be seen over the yard wall | z 4 to 8 m, tone (8,8,8) |
+
+## Cost
+
+| Item | Value | Status |
+|---|---|---|
+| Texture memory | 8,192 B (one 64 x 64 RGB565 texture, no mip levels) | FACT (format size) |
+| TA vertex data, yard in view | 648 vertices x 32 B = 20,736 B as loose quads and triangles, plus 2 polygon headers (64 B); about 3.8 KB less if the sky rings are sent as strips | MEASURED (count of the generator's output) |
+| Fill | every polygon is opaque | FACT |
+| Work per frame | none beyond drawing it; no animation | FACT |
+| Sound memory | 0 | FACT |
+| Level geometry given back | the yard's former ceiling: 181 triangles, 523 face-corner vertices (export v4 to v5) | MEASURED (the two exports) |
+
+Lit windows on screen in host renders of the generator's output: about 77 in the view from the yard's south end, about 107 from the opening, 17 from the corridor 7 m before the opening. Brightest window (150,110,65): no channel clips.
+
+## Why it is built this way
+
+- **Flat bands on the RGB565 grid.** Each band colour is exactly representable in RGB565, so a band is one flat colour and the frame buffer's dither has nothing to do there. A smooth dark gradient would show as a few wide steps with a dither pattern crawling over the whole sky. Only the 3 degree borders blend, so the dither is confined to two thin strips.
+- **The top band is the background colour.** The level is closed everywhere else, so the background is only ever seen above the yard. That removes the dome's cap: no vertices for the largest part of the sky.
+- **Windows as point-sampled texels.** A texel is a whole window bay and is always drawn many pixels wide (about 10 to 14 at these distances). Point sampling turns each lit texel into a crisp rectangle; two lit texels side by side read as a strip window. The texture is never minified, so it needs no mip levels and does not shimmer when the view turns. Odd rows are always dark: they are the floor slabs, so windows never touch vertically.
+- **One texture, many towers.** The texture has three column zones: nearly dark, normal, well lit. Each tower takes a zone and an offset. One tower in four uses the dark zone, towers with a top at 34 degrees or more use the well-lit zone. No two towers show the same face.
+- **Tower sizes are whole bays and whole floors.** Widths are multiples of 1.2 m and tops are multiples of 2.8 m, so no window is cut by a tower's edge.
+- **Towers are tall.** The yard's walls are up to 4 m high. From the far end of the yard a wall top sits 12 to 14 degrees above the eye, so anything lower is hidden. Tower tops start at 16 degrees.
+- **Two rings at different distances.** Walking across the yard shifts the near towers against the far ring: depth from parallax, with no work at run time.
+- **No fog.** Distance is carried by tone alone: the far ring is one step lighter than the towers. The PVR fog table is not used, so no indoor polygon changes.
+- **Everything opaque.** The PVR resolves visibility per tile before it textures a pixel, so the sky behind the yard's walls costs no texture work, and nothing here needs the translucent list.
+- **Quads for the level's own tall rooms.** The level mesh has inner faces only. From the yard's south end the hall (8 m high) would rise above the 4 m wall; without a cover the sky would show through where the building stands.
+
+## Limits
+
+- Stars are about one pixel. A triangle that small can miss a pixel centre for a frame while the view turns.
+- The band borders follow rings centred on the yard, so seen from below they curve like a horizon line.
+- The backdrop is placed for an eye inside the yard or in the corridor that leads to it. It has no back faces and is not meant to be seen from anywhere else.
+- The farthest vertex is 110 m from the yard's middle. The view's far limit must reach it.
+
+## Claims
+
+| Claim | Status | Evidence | Source |
+|---|---|---|---|
+| Two runs of the generator give the same bytes | MEASURED | md5 equal for both files over two host runs | tools/level_sky.py |
+| 648 vertices, 110 flat quads, 22 textured quads, 40 triangles | MEASURED | the generator's own count line | tools/level_sky.py |
+| Point-sampled windows stay crisp and do not shimmer when the view turns | OPEN | settles with a capture of the yard while turning | - |
+| The band colours show no dither pattern | ESTIMATE | colours chosen on the RGB565 grid; settles with a capture of the sky | - |
+| One-pixel stars hold steady while the view turns | OPEN | settles with the same capture | - |
