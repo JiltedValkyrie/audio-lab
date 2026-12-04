@@ -28,17 +28,19 @@ typedef struct { float x, y, z; uint32_t argb; float u, v; } gv_vert_t;    /* x,
 typedef struct { float x, y, z, k; int room; } gv_light_t;
 #define GV_LIGHT_PEAK 1.6f                 /* k at the shot (game_gun.h GG_LAMP_PEAK is this) */
 
-/* Normal map cells (game_nmap.h): the tile_wall faces of the muzzle's room within GV_LIGHT_R of the muzzle, while the light is on and the maps are in video memory.
- * A cell is NOT also in the strips: game_render.c draws it as a flat level (opaque), the grey passes, then the wall tile. Vertices are the face's, in order round the edge
+/* Normal map cells (game_nmap.h): the faces of the muzzle's room whose tile has a height (lv_tex_height), within GV_LIGHT_R of the muzzle, while the light is on and the
+ * maps are in video memory. A cell is NOT also in the strips: game_render.c draws it as a flat level (opaque), the grey passes, then its tile. Vertices are the face's, in order round the edge
  * (24 B each, the layout of sh4der_normalmap_vert_t: x, y, z = 1/depth, u, v, argb = the lit picture colour). */
-#define GV_NM_CELLS  45                    /* cap for lit cells a frame */
+#define GV_NM_CELLS  50                   /* cap for lit cells a frame */
 #define GV_NM_VERTS  6
 typedef struct { float x, y, z, u, v; uint32_t argb; } gv_cvert_t;
-/* n corners; np grey passes: map[p] the GN_* map, g[p][k] its vertex grey at corner k;
- * flat[k] the flat level's grey at corner k */
+/* n corners; tex its LV_TEX_* tile, hgt that tile's height in HEIGHT.BIN; np grey passes:
+ * map[p] the GN_* map, g[p][k] its vertex grey at corner k; flat[k] the flat level's grey */
 typedef struct {
     gv_cvert_t v[GV_NM_VERTS];
     uint8_t n;
+    uint8_t tex;
+    uint8_t hgt;
     uint8_t np;
     uint8_t map[GN_MAPS];
     uint8_t flat[GV_NM_VERTS];

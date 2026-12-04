@@ -22,13 +22,17 @@ behind it, no tread more than one step from the face. Rooms named by the cfg key
 above 3.9 m).
 Deterministic: no timestamps, no paths. The level is our own Blender work (not disc data), so the generated file may be committed.
 """
-import json, os, sys, math
+import json, os, sys, math, re
 
-HEAD = 1.8                      # a wall segment blocks movement only if it starts below this (lintels above doors do not)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from level_tex import TILES, HEIGHTS, TILE_HEIGHT, tile_id      # texture ids and heights: the packer's lists
+from level_tiles import panel_tile                              # which wall tile a panel takes
+
+HEAD = 1.8                     # a wall segment blocks movement only if it starts below this (lintels above doors do not)
 # Plan rects for the room id: the exporter's room_of() boxes (tools/export_level_rooms.py), tested in this order, first hit wins.
 RECTS = {"R01": (-10, 19, 10, 30), "R02": (-21, 1, -13, 10), "R03": (13, -1, 21, 10), "R04": (-3, -11, -1, -7), "R05": (1, -17, 3, -13),
          "J06": (-1, -1, 1, 1), "C07": (-1, 1, 1, 19), "C08": (-1, -21, 1, -1), "C09": (-21, -1, -1, 1), "C10": (1, -1, 13, 1)}
-TAGS = ["concrete", "plaster", "wood", "carpet", "tile", "metal"]   # surface tag = index; the table the engine gets for AL_EV_STEP / AL_EV_IMPACT
+TAGS = ["concrete", "plaster", "wood", "carpet", "tile", "metal", "water"]   # surface tag = index; the table the engine gets for AL_EV_STEP / AL_EV_IMPACT
 ORDER = ["R01", "R02", "R03", "R04", "R05", "J06", "C07", "C08", "C09", "C10"]
 
 def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
@@ -180,24 +184,122 @@ def level_boxes(polys):
         print("  plane %s = %g (%s): slanted edge stepped, wedge left uncovered %.4f m2, covered too much %.4f m2" % (ax, c, sd, under, over))
     return boxes
 
-REPEAT_M = {1: 2.0, 2: 2.0, 3: 0.6}      # metres a texture repeat: wall tile, floor tile, room E's tile (tools/level_tiles.py)
+REPEAT_M = {"tile": 0.6}      # metres a texture repeat (tools/level_tiles.py); every other tile 2 m
+LANE_ROOMS = {"C07": False, "C08": False, "C09": True, "C10": True}     # corridor floors with the worn lane; True: u runs along y (lane across x)
+STAIN = ("R01", 1, 30.0, (-2.0, 2.0), (6.0, 8.0), 0.93)    # hall stain: room, axis, plane, x range, z range of the panels, top-corner colour scale
 
-def face_tex(matname, n, p):
-    """Texture id and the vertices' texture coordinates (int, 8.8 fixed, one tile = 256). Rules of tile set B: material 'tile' takes the 0.6 m tile on every
-    surface of its room but the ceiling; otherwise a floor (normal z > 0.7) the floor tile, a wall the wall tile, a ceiling none. Box projection in world metres: the face's dominant
-    normal axis picks the plane (z: x,y; x: y,z; y: x,z), uv = metres / repeat; row 0 of the tile is v = 0. A whole number of tiles is taken off each face so the numbers stay small."""
-    if n[2] < -0.7 or min(q[2] for q in p) > 3.9: tex = 0     # a ceiling, or any face wholly above 3.9 m (the sloped roof of room E): flat, one rule for the level
-    elif matname == "tile": tex = 3
-    elif n[2] > 0.7: tex = 2
-    else: tex = 1
-    if tex == 0:
-        return 0, [(0, 0)] * len(p)
+def face_tex(matname, n, p, room):
+    """Tile name (None = untextured) and the vertices' texture coordinates (int, 8.8 fixed, one tile = 256). Material 'tile' takes the 0.6 m
+    tile on every surface of its room but the ceiling; a floor (normal z > 0.7) the floor tile, the worn lane in the corridors; a concrete or
+    plaster wall the tile level_tiles.panel_tile picks for its 2 m panel, any other wall the plain wall tile; a ceiling none. Box projection in
+    world metres: the face's dominant normal axis picks the plane (z: x,y, swapped in the lane rooms that run along x; x: y,z; y: x,z),
+    uv = metres / repeat; row 0 of the tile is v = 0. A whole number of tiles is taken off each face so the numbers stay small."""
+    if n[2] < -0.7 or min(q[2] for q in p) > 3.9:
+        return None, [(0, 0)] * len(p)      # a ceiling, or any face wholly above 3.9 m (the sloped roof of room E): flat, one rule for the level
     ax = max(range(3), key=lambda k: abs(n[k]))
     a, b = {2: (0, 1), 0: (1, 2), 1: (0, 2)}[ax]
-    r = REPEAT_M[tex]
+    if matname == "tile":
+        name = "tile"
+    elif n[2] > 0.7:
+        name = "floor"
+        if room in LANE_ROOMS:
+            name = "floor_lane"
+            if LANE_ROOMS[room]:
+                a, b = b, a
+    else:
+        name = "wall"
+    r = REPEAT_M.get(name, 2.0)
     us = [q[a] / r for q in p]; vs = [q[b] / r for q in p]
+    if name == "wall" and ("concrete" in matname or "plaster" in matname):
+        plane = int(round(sum(q[ax] for q in p) / len(p)))
+        cu = int(math.floor(sum(us) / len(us))); cv = int(math.floor(sum(vs) / len(vs)))
+        name = panel_tile(ax, plane, cu, cv)
+        s_room, s_ax, s_plane, s_x, s_z = STAIN[:5]
+        c = [sum(q[k] for q in p) / len(p) for k in range(3)]
+        if room == s_room and ax == s_ax and abs(c[ax] - s_plane) < 1e-3 and s_x[0] < c[0] < s_x[1] and s_z[0] < c[2] < s_z[1]:
+            name = "wall_streak"
     ou, ov = math.floor(min(us)), math.floor(min(vs))
-    return tex, [(int(round((u - ou) * 256)), int(round((v - ov) * 256))) for u, v in zip(us, vs)]
+    return name, [(int(round((u - ou) * 256)), int(round((v - ov) * 256))) for u, v in zip(us, vs)]
+
+def stain_scale(room, n, p):
+    """Colour scale of each vertex for the hall stain: STAIN's scale on the top corners of its panels, 1 elsewhere."""
+    s_room, s_ax, s_plane, s_x, s_z, k = STAIN
+    c = [sum(q[j] for q in p) / len(p) for j in range(3)]
+    ax = max(range(3), key=lambda j: abs(n[j]))
+    if not (room == s_room and ax == s_ax and abs(c[ax] - s_plane) < 1e-3 and s_x[0] < c[0] < s_x[1] and s_z[0] < c[2] < s_z[1]):
+        return [1.0] * len(p)
+    top = max(q[2] for q in p)
+    return [k if abs(q[2] - top) < 1e-3 else 1.0 for q in p]
+
+JAMB_W, JAMB_OFF, JAMB_SCALE = 0.10, 0.01, 0.92     # door jamb strip: width and distance off the wall (metres), colour scale of the wall
+JAMBS = [("C08", "R05"), ("C10", "R03")]            # the 4 m openings that take jambs, both rooms, both ends
+THRESHOLDS = [("C07", "R01"), ("C08", "R05"), ("C10", "R03")]   # openings that take a threshold, drawn by the first room
+
+def opening(d, rooms, idx, pair):
+    """The opening between two rooms: axis ('x' when the opening lies in a plane x = c), plane c, span (lo, hi) and height (as the edge table)."""
+    e = next(e for e in d["adjacency"] if set(e["rooms"]) == set(pair))
+    fe = e["floor_edges"]
+    xs = [q[0] for s in fe for q in s]; ys = [q[1] for s in fe for q in s]
+    h = min(rooms[idx[pair[0]]]["bounds_max"][2], rooms[idx[pair[1]]]["bounds_max"][2])
+    if e["portal_id"] is not None:
+        h = [q["height"] for q in d["portals"] if q["id"] == e["portal_id"]][0]
+    if min(xs) == max(xs):
+        return "x", xs[0], (min(ys), max(ys)), h
+    return "y", ys[0], (min(xs), max(xs)), h
+
+def nearest_colour(r, want_floor, at):
+    """The export colour of the room's floor (or wall) vertex nearest to the point at."""
+    best, col = 1e30, (128, 128, 128)
+    cx = [(r["bounds_min"][k] + r["bounds_max"][k]) / 2 for k in range(3)]
+    for f in r["mesh"]["faces"]:
+        p, n = face_normal(r, f, cx)
+        if (n[2] > 0.7) != want_floor or n[2] < -0.7:
+            continue
+        for k, q in enumerate(p):
+            dd = sum((q[j] - at[j]) ** 2 for j in range(3))
+            if dd < best:
+                best, col = dd, r["mesh"]["colors"][f["v"] + k]
+    return col
+
+def door_detail(d, rooms, idx):
+    """The jamb and threshold quads: {room id: [(points, normal, colours)]}, untextured, light parts baked like any face, no occluder."""
+    out = {}
+    def add(room, pts, n, base, scale):
+        col = [int(round(c * scale)) for c in base]
+        out.setdefault(room, []).append((pts, n, [col] * len(pts)))
+    for pair in JAMBS:
+        ax, c, (lo, hi), h = opening(d, rooms, idx, pair)
+        for room in pair:
+            rm = rooms[idx[room]]
+            side = -1.0 if (rm["bounds_min"][0 if ax == "x" else 1] + rm["bounds_max"][0 if ax == "x" else 1]) / 2 < c else 1.0
+            off = c + side * JAMB_OFF
+            for s0, s1 in ((lo - JAMB_W, lo), (hi, hi + JAMB_W)):
+                if ax == "x":
+                    pts = [(off, s0, 0.0), (off, s1, 0.0), (off, s1, h), (off, s0, h)]
+                    n = [side, 0.0, 0.0]
+                else:
+                    pts = [(s0, off, 0.0), (s1, off, 0.0), (s1, off, h), (s0, off, h)]
+                    n = [0.0, side, 0.0]
+                mid = [sum(q[j] for q in pts) / 4 for j in range(3)]
+                add(room, pts, n, nearest_colour(rm, False, mid), JAMB_SCALE)
+    for pair in THRESHOLDS:
+        ax, c, (lo, hi), h = opening(d, rooms, idx, pair)
+        room = pair[0]; z = JAMB_OFF
+        if ax == "x":
+            pts = [(c - JAMB_W / 2, lo, z), (c + JAMB_W / 2, lo, z), (c + JAMB_W / 2, hi, z), (c - JAMB_W / 2, hi, z)]
+        else:
+            pts = [(lo, c - JAMB_W / 2, z), (hi, c - JAMB_W / 2, z), (hi, c + JAMB_W / 2, z), (lo, c + JAMB_W / 2, z)]
+        mid = [sum(q[j] for q in pts) / 4 for j in range(3)]
+        add(room, pts, [0.0, 0.0, 1.0], nearest_colour(rooms[idx[room]], True, mid), JAMB_SCALE)
+    return out
+
+def check_enums(path):
+    """Fail the bake when level_data.h's LV_TEX_* or LV_TAG_* enum does not follow level_tex.py TILES or TAGS."""
+    src = open(path, encoding="utf-8").read()
+    tex = re.findall(r"LV_TEX_(\w+)", src[src.index("LV_TEX_NONE"):src.index("LV_TEX_COUNT") + 12])
+    assert tex == ["NONE"] + [t.upper() for t in TILES] + ["COUNT"], "level_data.h LV_TEX_* does not follow level_tex.py TILES: %s" % tex
+    tag = re.findall(r"LV_TAG_(\w+)", src[src.index("LV_TAG_CONCRETE"):src.index("};", src.index("LV_TAG_CONCRETE"))])
+    assert tag == [t.upper() for t in TAGS], "level_data.h LV_TAG_* does not follow TAGS: %s" % tag
 
 def face_normal(r, f, cx):
     """The face's points and its unit Newell normal, turned inward: floors up, ceilings down, walls toward the room middle cx."""
@@ -256,8 +358,12 @@ def main(a):
     lights = os.environ.get("LEVEL_LIGHTS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "level_lights.cfg")   # LEVEL_LIGHTS: a trial cfg elsewhere
     lit_on = os.path.exists(lights) and "--flat" not in a
     ao = read_ao_cfg(lights) if lit_on else {"rays": 64, "reach": 2.5, "look": 0, "roof_open": set()}
+    check_enums(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "demo", "walk", "level_data.h"))
     sealed = seal_walls(rooms)
     print("walls sealed from behind: %d faces (%s)" % (sum(len(v) for v in sealed.values()), ", ".join("%s %d" % (k, len(v)) for k, v in sorted(sealed.items())) or "none"))
+    detail = door_detail(d, rooms, idx)
+    print("door jambs and thresholds: %d quads (%s)" % (sum(len(v) for v in detail.values()), ", ".join("%s %d" % (k, len(v)) for k, v in sorted(detail.items()))))
+    used = {}
     for r in rooms:
         m = r["mesh"]; v0 = len(verts); f0 = len(faces)
         cx = [(r["bounds_min"][k] + r["bounds_max"][k]) / 2 for k in range(3)]
@@ -267,14 +373,24 @@ def main(a):
             own.append((p, n, [m["colors"][i] for i in range(f["v"], f["v"] + f["n"])], f["mat"]))
         for p, n, cols, mat in own + sealed.get(r["id"], []):      # its own faces, then the mirrored walls it sees from behind
             dd = -sum(n[k] * p[0][k] for k in range(3))
-            tex, uv = face_tex(d["materials"][mat]["name"], n, p)
-            for k, c in enumerate(cols):
+            name, uv = face_tex(d["materials"][mat]["name"], n, p, r["id"])
+            tex = tile_id(name) if name else 0
+            used[name] = used.get(name, 0) + 1
+            for k, (c, s) in enumerate(zip(cols, stain_scale(r["id"], n, p))):
+                c = [int(round(x * s)) for x in c]
                 verts.append((p[k], 0xFF000000 | (c[0] << 16) | (c[1] << 8) | c[2]))
                 uvs.append(uv[k])
             faces.append((len(verts) - len(p) - v0, len(p), n, dd, tex))
             if not (r["id"] in ao["roof_open"] and (n[2] < -0.7 or min(q[2] for q in p) > 3.9)):
                 occl.append((p, n))
+        for p, n, cols in detail.get(r["id"], []):                  # jambs and thresholds: untextured, not occluders
+            dd = -sum(n[k] * p[0][k] for k in range(3))
+            for k, c in enumerate(cols):
+                verts.append((p[k], 0xFF000000 | (c[0] << 16) | (c[1] << 8) | c[2]))
+                uvs.append((0, 0))
+            faces.append((len(verts) - len(p) - v0, len(p), n, dd, 0))
         rinfo.append((v0, len(verts) - v0, f0, len(faces) - f0))
+    print("faces by tile: %s" %", ".join("%s %d" % (k or "none", v) for k, v in sorted(used.items(), key=lambda kv: str(kv[0]))))
     boxes = level_boxes(occl) if lit_on else []
     parts = [((v[1] >> 16) & 255, (v[1] >> 8) & 255, v[1] & 255, 0, 0, 0) for v in verts]      # --flat: the tone as A, no lamp part
     if lit_on:      # the light parts per vertex (tools/level_ao.c); the occlusion is the game's, at start
@@ -350,10 +466,13 @@ def main(a):
     w("};")
     w("const lv_ao_t lv_ao = { %d, %d, %.4ff, %d };   /* occlusion on, rays a point, reach (metres), look (0 plain, 1 strong, 2 deep) */" % (1 if lit_on else 0, ao["rays"], ao["reach"], ao["look"]))
     w("const int lv_face_count = %d;" % len(faces))
-    w("const lv_face_t lv_face[%d] = {   /* first vertex (room-relative), count, texture (0 none, 1 wall, 2 floor, 3 tile), plane normal xyz and d (inward) */" % len(faces))
+    w("const lv_face_t lv_face[%d] = {   /* first vertex (room-relative), count, texture (LV_TEX_*, 0 none), plane normal xyz and d (inward) */" % len(faces))
     for v, n, nn, dd, tex in faces:
         w("    { %d, %d, %d, %.5f, %.5f, %.5f, %.4f }," % (v, n, tex, *nn, dd))
     w("};")
+    w("const int lv_height_count = %d;   /* heights in HEIGHT.BIN: %s */" % (len(HEIGHTS), ", ".join(HEIGHTS)))
+    th = [HEIGHTS.index(TILE_HEIGHT[t]) if t in TILE_HEIGHT else -1 for t in TILES]
+    w("const int8_t lv_tex_height[%d] = { -1, %s };   /* texture id -> height in HEIGHT.BIN, -1 = no relief */" % (len(TILES) + 1, ", ".join(str(x) for x in th)))
     open(out, "w", encoding="utf-8", newline="\n").write("\n".join(L) + "\n")
     print("rooms %d segs %d (of %d) edges %d verts %d faces %d" % (len(rooms), len(segs), len(d["walls_2d"]), len(adj), len(verts), len(faces)))
 

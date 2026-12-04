@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
-"""Pack the level tiles for the PVR: TILES.BIN, the disc file game_render.c loads. Host only, plain python, no numpy.
+"""Pack the level tiles for the PVR: TILES.BIN and HEIGHT.BIN, the disc files game_render.c loads. Host only, plain python, no numpy.
 
-    python tools/level_tex.py <dir with tile_wall.pgm tile_floor.pgm tile_tile.pgm height_wall.pgm> <out TILES.BIN> [out HEIGHT.BIN]
+    python tools/level_tex.py <dir with the tile_*.pgm and height_*.pgm of tools/level_tiles.py> <out TILES.BIN> [out HEIGHT.BIN]
 
-Three tiles in LV_TEX order (wall, floor, tile), each a 64 x 64 grey RGB565 twiddled texture, NO mip levels
-(single-pass trilinear over a mip chain bands on the PVR; the level draws them bilinear): 64 x 64 x 2 = 8,192 bytes a tile, 24,576 bytes the file
-(build output, never committed). Twiddle: texel (x, y) is texel number spread(y) | spread(x) << 1, spread() puts bit k of its argument
-at bit 2k (KOS TWIDOUT). Grey 8 bit packed r5 g6 b5 with rounding.
+TILES.BIN: the tiles of TILES in that order (tile id = index + 1, LV_TEX_* in src/demo/walk/level_data.h; tools/level_bake.py checks the
+enum against this list), each a 64 x 64 grey RGB565 twiddled texture, NO mip levels (single-pass trilinear over a mip chain bands on the PVR;
+the level draws them bilinear): 64 x 64 x 2 = 8,192 bytes a tile. Twiddle: texel (x, y) is texel number spread(y) | spread(x) << 1,
+spread() puts bit k of its argument at bit 2k (KOS TWIDOUT). Grey 8 bit packed r5 g6 b5 with rounding.
+HEIGHT.BIN: the heights of HEIGHTS in that order, 64 x 64 bytes each, row 0 = v 0 (the bottom of the panel, the same rows as the picture), for
+the normal map (src/demo/walk/game_nmap.c). Which tile takes which height: TILE_HEIGHT. Both files are build output, never committed.
 """
 import sys
 
 N = 64
 TILE = N * N * 2
+
+TILES = ["wall", "floor", "tile", "wall_base", "wall_streak", "wall_repair", "wall_repair_b", "floor_lane"]
+HEIGHTS = ["wall", "wall_base", "wall_repair", "wall_repair_b", "floor_lane"]
+TILE_HEIGHT = {"wall": "wall", "wall_streak": "wall", "wall_base": "wall_base", "wall_repair": "wall_repair",
+               "wall_repair_b": "wall_repair_b", "floor_lane": "floor_lane"}     # a tile not named here has no relief
+
+def tile_id(name):
+    """The texture id of a tile name (LV_TEX_*): its place in TILES plus one; 0 is untextured."""
+    return TILES.index(name) + 1
 
 def read_pgm(path):
     with open(path, "rb") as f:
@@ -43,13 +54,12 @@ if __name__ == "__main__":
     if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
     src, dst = sys.argv[1], sys.argv[2]
-    if len(sys.argv) == 4:      # HEIGHT.BIN: height_wall.pgm's 64 x 64 bytes, row 0 = v 0, the bottom of the panel, same rows as the picture, for the normal map (src/demo/walk/game_nmap.c)
-        rows = read_pgm("%s/height_wall.pgm" % src)
+    if len(sys.argv) == 4:
+        data = b"".join(bytes(v for row in read_pgm("%s/height_%s.pgm" % (src, name)) for v in row) for name in HEIGHTS)
         with open(sys.argv[3], "wb") as f:
-            f.write(bytes(v for row in rows for v in row))
-        print("HEIGHT.BIN %d bytes" % (N * N))
-    data = b"".join(tile(read_pgm("%s/tile_%s.pgm" % (src, name))) for name in ("wall", "floor", "tile"))
-    assert len(data) == 3 * TILE
+            f.write(data)
+        print("HEIGHT.BIN %d heights, %d bytes" % (len(HEIGHTS), len(data)))
+    data = b"".join(tile(read_pgm("%s/tile_%s.pgm" % (src, name))) for name in TILES)
     with open(dst, "wb") as f:
         f.write(data)
-    print("TILES.BIN %d bytes" % len(data))
+    print("TILES.BIN %d tiles, %d bytes" % (len(TILES), len(data)))

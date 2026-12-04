@@ -60,15 +60,44 @@ static void emit(gv_frame_t *f, const cv_t *p, int n, int tex) {
     f->strip_len[f->ns++] = (uint16_t)n;
 }
 
-/* The face_tex argmax of a face normal: 0 x, 1 y, 2 z, the first of x, y, z on a tie. */
-static int face_axis_(const lv_face_t *F) {
-    const float x = F->nx * F->nx;
-    const float y = F->ny * F->ny;
-    const float z = F->nz * F->nz;
-    if (x >= y && x >= z) {
+/* The unit world axis, with its sign, nearest to direction d: writes out. */
+static void snap_axis_(const float d[3], float out[3]) {
+    int a = 0;
+    for (int k = 1; k < 3; ++k) {
+        if (shz_fabsf(d[k]) > shz_fabsf(d[a])) {
+            a = k;
+        }
+    }
+    out[0] = 0.0f;
+    out[1] = 0.0f;
+    out[2] = 0.0f;
+    out[a] = d[a] < 0.0f ? -1.0f : 1.0f;
+}
+
+/* The world directions of a face's +u (t) and +v (b), from the texture coordinates of its first
+ * three vertices V and snapped to the box projection's axes (tools/level_bake.py face_tex, the
+ * lane floors with u and v swapped included). Returns 0 when those vertices give no frame. */
+static int face_frame_(const lv_vert_t *V, float t[3], float b[3]) {
+    const float e1[3] = { V[1].x - V[0].x, V[1].y - V[0].y, V[1].z - V[0].z };
+    const float e2[3] = { V[2].x - V[0].x, V[2].y - V[0].y, V[2].z - V[0].z };
+    const float du1 = (float)(V[1].u - V[0].u);
+    const float dv1 = (float)(V[1].v - V[0].v);
+    const float du2 = (float)(V[2].u - V[0].u);
+    const float dv2 = (float)(V[2].v - V[0].v);
+    const float det = du1 * dv2 - du2 * dv1;
+    if (det == 0.0f) {
         return 0;
     }
-    return y >= z ? 1 : 2;
+    const float s = det < 0.0f ? -1.0f : 1.0f;
+    float gu[3];
+    float gv[3];
+    for (int k = 0; k < 3; ++k) {
+        gu[k] = s * (e1[k] * dv2 - e2[k] * dv1);
+        gv[k] = s * (e2[k] * du1 - e1[k] * du2);
+    }
+    snap_axis_(gu, t);
+    snap_axis_(gv, b);
+    return 1;
 }
 
 /* The muzzle strength 0..1 at a corner: strength x (1 - d / GV_LIGHT_R)^2, d its distance to the
@@ -85,26 +114,31 @@ static float corner_strength_(const cv_t *c, const float lc[3], float strength) 
     return strength * fall * fall;
 }
 
-/* A wall face of the muzzle's room becomes a normal map cell (game_nmap.h) instead of a strip.
- * p, n: its polygon, corners in order round the edge (camera space, baked + muzzle colour, world
- * position); lc: the muzzle, camera space; strength: the light 0..1; lw, ew: muzzle and eye, world.
+/* A face of the muzzle's room whose tile has a height becomes a normal map cell (game_nmap.h)
+ * instead of a strip. p, n: its polygon, corners in order round the edge (camera space, baked +
+ * muzzle colour, world position); F, V: the face and its first vertex; lc: the muzzle, camera
+ * space; strength: the light 0..1; lw, ew: muzzle and eye, world.
  * Each corner takes its own strength and map weights, the sum held to GN_CAP at that corner.
- * Returns 1 when the cell was added; 0 (nothing would change a byte, or the cell list is full)
- * leaves the face to the caller as a strip. */
-static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, const float lc[3],
-                    float strength, const float lw[3], const float ew[3]) {
-    if (n > GV_NM_VERTS) {
+ * Returns 1 when the cell was added; 0 (no height, nothing would change a byte, or the cell list
+ * is full) leaves the face to the caller as a strip. */
+static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, const lv_vert_t *V,
+                    const float lc[3], float strength, const float lw[3], const float ew[3]) {
+    const int hgt = lv_tex_height[F->tex];
+    float t[3];
+    float b[3];
+    if (n > GV_NM_VERTS || hgt < 0 || hgt >= GN_HEIGHTS || !face_frame_(V, t, b)) {
         return 0;
     }
     const float nrm[3] = { F->nx, F->ny, F->nz };
-    const int ax = face_axis_(F);
+    const gn_scale_t *sc = gn_scale(hgt);
+    const float gain = gn_dial[hgt].gain;
     uint8_t g[GN_MAPS][GV_NM_VERTS];
     unsigned used = 0;
     for (int k = 0; k < n; ++k) {
         const float sv = corner_strength_(&p[k], lc, strength);
         const float pt[3] = { p[k].wx, p[k].wy, p[k].wz };
         float w[GN_MAPS];
-        gn_point_weights(gn_scale(), pt, ew, lw, ax, nrm, w);
+        gn_point_weights(sc, gain, pt, ew, lw, t, b, nrm, w);
         const float sum = sv * (w[GN_XZP] + w[GN_XZN] + w[GN_YZP] + w[GN_YZN]);
         /* the brightest texel at this corner: 2 x level = 1 + sum, held to 1 + GN_CAP */
         const float hold = sum > GN_CAP ? shz_divf(GN_CAP, sum) : 1.0f;
@@ -122,6 +156,8 @@ static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, con
     }
     gv_cell_t *cl = &f->cell[f->ncell++];
     cl->n = (uint8_t)n;
+    cl->tex = F->tex;
+    cl->hgt = (uint8_t)hgt;
     cl->np = 0;
     for (int m = 0; m < GN_MAPS; ++m) {
         if (!(used & (1u << m))) {
@@ -226,7 +262,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
         ++f->rooms_drawn;
         const float lk = !light || light->k <= 0.0f ? 0.0f : light->room == ri ? light->k : (nbr & (1u << ri)) ? light->k * GV_LIGHT_NEAR : 0.0f;   /* its own room whole, the rooms through open edges less, no ray */
         const int lit = lk > 0.0f;
-        const int nm = lit && light->room == ri && gn_ready();             /* wall cells for the normal map: the muzzle's own room */
+        const int nm = lit && light->room == ri && gn_ready();             /* normal map cells: the muzzle's own room */
         float lc[3] = { 0.0f, 0.0f, 0.0f }, lw[3] = { 0.0f, 0.0f, 0.0f }, ew[3] = { ex, ey, ez };
         if (nm) { xm_tf(light->x, light->y, light->z, lc); lw[0] = light->x; lw[1] = light->y; lw[2] = light->z; }
         for (int fi = R->f0; fi < R->f0 + R->fn; ++fi) {
@@ -271,7 +307,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
                     y1 = shz_fmaxf(py, y1);
                 }
                 if (x1 < rr[ri][0] || x0 > rr[ri][2] || y1 < rr[ri][1] || y0 > rr[ri][3]) { ++f->faces_side; continue; }
-                if (!(nm && F->tex == LV_TEX_WALL && add_cell(f, p, F->n, F, lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, p, F->n, F->tex);
+                if (!(nm && add_cell(f, p, F->n, F, &lv_vert[R->v0 + F->v], lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, p, F->n, F->tex);
                 continue;
             }
             cv_t q[8]; int nq = 0; ++f->faces_clip;             /* clip against z = GV_NEAR */
@@ -281,7 +317,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
                 if (ia) q[nq++] = *a;
                 if (ia != ib) q[nq++] = lerp_cv(a, b, (GV_NEAR - a->z) / (b->z - a->z));
             }
-            if (nq >= 3 && !(nm && F->tex == LV_TEX_WALL && add_cell(f, q, nq, F, lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, q, nq, F->tex);
+            if (nq >= 3 && !(nm && add_cell(f, q, nq, F, &lv_vert[R->v0 + F->v], lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, q, nq, F->tex);
         }
     }
 }

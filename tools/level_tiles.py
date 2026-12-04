@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Detail tiles of the level look: nine grey 64 x 64 tiles, made here, no asset in git. Host only, plain python, no numpy.
+"""Detail tiles of the level look: nine grey 64 x 64 colour tiles and five height tiles, made here, no asset in git. Host only, plain python, no numpy.
 
-    python tools/level_tiles.py <out dir>
+    python tools/level_tiles.py <out dir> [loud]
+
+"loud" (or RELIEF_LOUD = True) writes the four detail height tiles with their stronger depths; everything else is the same bytes.
 
 Writes binary PGM (P5, 8 bit, 64 x 64 = 4,096 bytes of pixels each), build output, never committed:
   tile_wall.pgm    cast concrete panel, 2 m a repeat: soft mottle, one joint along the tile's edges, four tie holes
@@ -13,6 +15,8 @@ Writes binary PGM (P5, 8 bit, 64 x 64 = 4,096 bytes of pixels each), build outpu
                    row's wear band, run marks on an upper panel, a plaster repair on a floor panel (two shapes). panel_tile() says which panel
                    takes which.
   tile_floor_lane.pgm   the floor tile with a worn lane on its u edge, for corridor floors (u across the corridor).
+  height_wall_base.pgm, height_wall_repair.pgm, height_wall_repair_b.pgm, height_floor_lane.pgm   the HEIGHT of those four tiles, same rows and
+                   repeat as their colour tile. The H_ constants are the depth of each mark.
 Grey only: a tile multiplies the baked vertex colour (PVR modulate), so the tones and the light stay the bake's. The wall tile's
 joint has its lower lip a little lighter: light from above, baked, no bump pass. Mean of a tile is about 0.95 (measured 0.948 to 0.952): the bake's gain
 takes it back (1.4 -> 1.49).
@@ -26,7 +30,8 @@ import sys
 
 N = 64
 REPEAT_M = {"tile_wall": 2.0, "tile_floor": 2.0, "tile_tile": 0.6, "height_wall": 2.0,
-            "tile_wall_base": 2.0, "tile_wall_streak": 2.0, "tile_wall_repair": 2.0, "tile_floor_lane": 2.0, "tile_wall_repair_b": 2.0}
+            "tile_wall_base": 2.0, "tile_wall_streak": 2.0, "tile_wall_repair": 2.0, "tile_floor_lane": 2.0, "tile_wall_repair_b": 2.0,
+            "height_wall_base": 2.0, "height_wall_repair": 2.0, "height_wall_repair_b": 2.0, "height_floor_lane": 2.0}
 
 def _hash(x, y, seed):
     h = (x * 374761393 + y * 668265263 + seed * 2246822519) & 0xFFFFFFFF
@@ -144,6 +149,78 @@ def tile_floor_lane():
             t[y][x] *= 1.0 - LANE_DEPTH * max(0.0, min(1.0, (LANE_HALF - d) / 4.0))
     return t
 
+# Relief of the detail tiles (255 = the plain face, lower = deeper), one height tile for each colour tile that has relief of its own. The depths are
+# shares of the full joint depth: raise one to make that mark stand out more in the flash.
+RELIEF_LOUD = True                                  # True (or a third argument "loud"): the four depths below take their second, stronger values
+H_WEAR_DEPTH = 0.21                                 # the base band: how far the worn foot of the wall sits back (loud: 0.30)
+H_WEAR_PIT = 0.14                                   # the band's pits, on top of the wear (loud: 0.20)
+H_WEAR_FADE = 8                                     # rows over which the worn foot rises back to the face: no line along its top
+H_PATCH_PROUD = 0.10                                # a repair stands this far out of the wall: the face around it is written this much lower (loud: 0.25)
+H_PATCH_BEVEL = 3                                   # texels of slope round a repair: a rounded plaster edge
+H_RIM, H_RIM_FALL = 4, 6                            # a repair panel keeps the wall's own height this many texels in from every edge, then sinks over this many
+H_LANE_DEPTH = 0.08                                 # the floor lane's hollow at its middle: worn, not a groove (loud: 0.30)
+H_FLOOR_CHAMFER = 3                                 # texels of slope either side of a sawn floor joint
+LOUD = {"H_WEAR_DEPTH": 0.30, "H_WEAR_PIT": 0.20, "H_PATCH_PROUD": 0.25, "H_LANE_DEPTH": 0.30}
+
+def set_relief(loud):
+    """Pick the relief depths: the default set, or the stronger one. Call before the height tiles are made."""
+    if loud:
+        globals().update(LOUD)
+
+def _smooth(k):
+    k = max(0.0, min(1.0, k))
+    return k * k * (3.0 - 2.0 * k)
+
+def height_wall_base():
+    """Height of the floor-row wall panel: the wall's joint and tie holes, and a worn, pitted foot under the wear band's line."""
+    t = height_wall()
+    lo, hi = _noise(8, 61), _noise(16, 62)                    # the pits: two sizes of soft noise, no blocks, no row of equal marks
+    for y in range(BAND_ROWS):
+        k = _smooth((BAND_ROWS - y) / float(H_WEAR_FADE))
+        for x in range(N):
+            pit = 0.5 + 0.3 * lo[y][x] + 0.2 * hi[y][x]
+            t[y][x] = min(t[y][x], 1.0 - k * (H_WEAR_DEPTH + H_WEAR_PIT * pit))
+    return t
+
+def _height_repair(patch, side):
+    """Height of a repair panel: the base panel, its face written lower by H_PATCH_PROUD inside the joint's rim, and the patch back at full height
+    with a sloped edge. The H_RIM texels along every edge are the base panel's own, so a repair panel meets any other wall panel without a step."""
+    x0, y0, x1, y1 = patch
+    def inside(x, y):
+        if not (x0 <= x < x1 and y0 <= y < y1):
+            return False
+        far = (x >= x1 - PATCH_NOTCH) if side < 0 else (x < x0 + PATCH_NOTCH)
+        return not (far and y >= y1 - PATCH_NOTCH)
+    t = height_wall_base()
+    for y in range(N):
+        for x in range(N):
+            ring = min(x, N - x, y, N - y)
+            t[y][x] *= 1.0 - H_PATCH_PROUD * _smooth((ring - H_RIM) / float(H_RIM_FALL))
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            if not inside(x, y):
+                continue
+            rim = min(d for d in range(1, H_PATCH_BEVEL + 2)
+                      if d > H_PATCH_BEVEL or not (inside(x - d, y) and inside(x + d, y) and inside(x, y - d) and inside(x, y + d)))
+            t[y][x] = (1.0 - H_PATCH_PROUD) + H_PATCH_PROUD * _smooth(rim / float(H_PATCH_BEVEL + 1))
+    return t
+
+def height_wall_repair():
+    return _height_repair(PATCH, -1)
+
+def height_wall_repair_b():
+    return _height_repair(PATCH_B, 1)
+
+def height_floor_lane():
+    """Height of the corridor floor slab: sawn joints on the tile's edges and the lane as a shallow hollow along the u edge."""
+    ch = [_smooth(min(i, N - i) / float(H_FLOOR_CHAMFER)) for i in range(N)]
+    t = [[min(ch[x], ch[y]) for x in range(N)] for y in range(N)]
+    for y in range(N):
+        for x in range(N):
+            d = min(x, N - x)
+            t[y][x] = min(t[y][x], 1.0 - H_LANE_DEPTH * _smooth((LANE_HALF - d) / float(LANE_HALF)))
+    return t
+
 def panel_tile(axis, plane, cu, cv):
     """Which wall tile a 2 m wall panel takes. axis: 0 the wall faces x, 1 it faces y; plane: the wall's coordinate on that axis, rounded to a whole
     metre; cu, cv: floor(u), floor(v) of the panel in tile repeats (v = 0 is the floor row). Returns "wall_base", "wall_repair", "wall_repair_b",
@@ -163,12 +240,15 @@ def write_pgm(path, t):
     return sum(px) / len(px) / 255.0
 
 def main(a):
-    if len(a) != 2:
-        raise SystemExit("usage: level_tiles.py <out dir>")
+    if len(a) not in (2, 3) or (len(a) == 3 and a[2] != "loud"):
+        raise SystemExit("usage: level_tiles.py <out dir> [loud]")
+    set_relief(RELIEF_LOUD or len(a) == 3)
     os.makedirs(a[1], exist_ok=True)
     for name, fn in (("tile_wall", tile_wall), ("tile_floor", tile_floor), ("tile_tile", tile_tile), ("height_wall", height_wall),
                      ("tile_wall_base", tile_wall_base), ("tile_wall_streak", tile_wall_streak), ("tile_wall_repair", tile_wall_repair),
-                     ("tile_floor_lane", tile_floor_lane), ("tile_wall_repair_b", tile_wall_repair_b)):
+                     ("tile_floor_lane", tile_floor_lane), ("tile_wall_repair_b", tile_wall_repair_b),
+                     ("height_wall_base", height_wall_base), ("height_wall_repair", height_wall_repair), ("height_wall_repair_b", height_wall_repair_b),
+                     ("height_floor_lane", height_floor_lane)):
         mean = write_pgm(os.path.join(a[1], name + ".pgm"), fn())
         print("%s.pgm  %d x %d  repeat %.1f m  mean %.3f" % (name, N, N, REPEAT_M[name], mean))
 

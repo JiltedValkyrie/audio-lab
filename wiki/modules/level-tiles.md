@@ -9,7 +9,7 @@ sources: [tools/level_tiles.py; tools/level_bake.py (UV rule); host mock renders
 **What you will learn:** which tiles the walk level uses, how wear, run marks and repairs are placed without a visible repeat, what it costs, and the numbers behind each mark.
 **For:** anyone baking the level, packing its textures, or changing how worn the walls look.
 
-`tools/level_tiles.py` makes every level texture from numbers: nine grey 64 x 64 tiles. A tile multiplies the baked vertex colour, so tone and light stay the bake's and a tile only adds surface. Run `python tools/level_tiles.py <out dir>`; the output is build output and is the same bytes on every run.
+`tools/level_tiles.py` makes every level texture from numbers: nine grey 64 x 64 colour tiles and five height tiles. A tile multiplies the baked vertex colour, so tone and light stay the bake's and a tile only adds surface. Run `python tools/level_tiles.py <out dir>`; the output is build output and is the same bytes on every run.
 
 ## The tiles
 
@@ -42,7 +42,23 @@ The wall tile repeats every 2 m along the wall and up it. A wear band drawn into
 
 `panel_tile(axis, plane, cu, cv)` in the tool is the rule: it hashes the panel's place and returns the tile name, so the bake and any preview agree. Measured over 5,616 panel places (2,808 on the floor row) the rule gives 12.1 % repairs on the floor row (129 of the first shape, 210 of the second) and 33 % streak panels above.
 
-The detail carries no relief: `height_wall.pgm` is the same for every wall panel, so a repair or a band stays flat in the muzzle flash.
+## Relief of the detail tiles
+
+Four detail tiles have a height tile of their own, so their marks stand out in the muzzle flash. `tile_wall_streak` has none: a run mark is a stain and takes `height_wall.pgm`.
+
+| File | What the relief is | Dial in the tool | Value |
+|---|---|---|---|
+| `height_wall_base.pgm` | the wall's joint and tie holes, and a worn, pitted foot that rises back to the face over 8 rows | `H_WEAR_DEPTH`, `H_WEAR_PIT`, `H_WEAR_FADE` | 0.21 and 0.14 of the joint's depth, 8 rows |
+| `height_wall_repair.pgm`, `height_wall_repair_b.pgm` | the patch standing out of the wall with a rounded edge 3 texels wide | `H_PATCH_PROUD`, `H_PATCH_BEVEL` | 0.10, 3 |
+| `height_floor_lane.pgm` | sawn joints on the tile's edges (3 texels of slope) and the lane as a very shallow hollow | `H_LANE_DEPTH`, `H_FLOOR_CHAMFER` | 0.08, 3 |
+
+A height of 255 is the plain face. A repair cannot rise above 255, so in the two repair tiles the face is written lower by `H_PATCH_PROUD` and the patch returns to 255. The 4 texels along every edge of a repair tile (`H_RIM`) are left exactly as in `height_wall_base.pgm`, and the face sinks over the next 6 (`H_RIM_FALL`): every wall height tile has the same rim, so two panels with different tiles meet without a step in the relief. A panel lowered right up to its edge has a shallower joint slope than its neighbour and shows a step along the shared edge.
+
+The tool holds two sets of the four depths. `RELIEF_LOUD = True` is the set in use: wear 0.30, pits 0.20, patch 0.25 (the repair face is then 191), lane 0.30. The values in the table are the quieter set, kept one line away (`RELIEF_LOUD = False`). The shapes (soft pits, rounded patch edge, joint slopes) are the same in both.
+
+Why the quieter depths were drawn first: joints are the wall's structure and wear is quieter than structure, so every wear mark is a fraction of the joint's depth. A patch that stands 0.25 out with a hard edge reads as a metal plate in the flash; at 0.10 with a rounded edge it reads as plaster. The worn foot's pits come from two sizes of soft noise: blocks of equal depth read as a dashed line along its top. The floor lane is worn, not cut: at 0.30 it read as a groove. Relief comes from slopes, not from the level, and every tile's edge is a joint at depth 0, so a lowered panel meets its neighbours without a step.
+
+Raising a dial makes that mark stronger in the flash; it does not change the lit look, which comes from the colour tiles alone.
 
 ## Cost
 
@@ -52,6 +68,7 @@ The detail carries no relief: `height_wall.pgm` is the same for every wall panel
 | TA vertex data for the tiles | 0 B: the same faces, another texture | FACT |
 | Polygon headers | one more 32 B header for each added texture in view, at most 160 B | ESTIMATE |
 | Jamb and threshold quads | 128 B each; about 11 in the level, at most 5 in one view (640 B) | ESTIMATE, settles when the bake emits them |
+| Height tiles, 4 added | 4 x 4,096 B of source bytes; the texture memory of the relief maps made from them is the relief module's figure (16,384 B for one height tile today) | FACT for the source bytes; the maps' total settles when the loader takes them |
 | Work per frame | none | FACT |
 | Sound memory | 0 | FACT |
 
@@ -72,3 +89,5 @@ The detail carries no relief: `height_wall.pgm` is the same for every wall panel
 | The four older tiles are unchanged by the added ones | MEASURED | md5 equal before and after | tools/level_tiles.py |
 | Run marks and repairs are visible at 11 % | OBSERVED | host renders with the tool's tiles, three views | - |
 | The marks read on a television | OPEN | settles with a capture of the corridor and the hall | - |
+| The sink inside a repair panel's rim reads as part of the joint's lip, not as a second line beside the joint | OPEN | judged quiet enough on a host still; settles with a capture of a repair panel's joint at the flash | - |
+| A repair in the flash reads as plaster, not as a metal plate (hard bright rim with a dark far side) | OPEN | settles with a capture of a repair at the flash; if it reads as a plate, `H_PATCH_PROUD` goes back to 0.10 and nothing else changes | - |

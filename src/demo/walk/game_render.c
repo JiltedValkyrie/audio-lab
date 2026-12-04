@@ -11,26 +11,45 @@
 #include "level_data.h"
 #include "sh4der_normalmap.h"
 
-#define TILE_BYTES 8192u                            /* one 64 x 64 16-bit twiddled tile, no mip levels (single-pass trilinear mips band) */
-#define TILE_FILE  "/cd/TILES.BIN"                   /* wall, floor, tile in LV_TEX order, written by tools/level_tex.py at disc build */
-#define HEIGHT_FILE "/cd/HEIGHT.BIN"                 /* the wall tile's height, 64 x 64 bytes, row 0 = v 0 (the bottom of the panel), the same rows as the picture (tools/level_tex.py) */
+/* one 64 x 64 16-bit twiddled tile, no mip levels (single-pass trilinear mips band) */
+#define TILE_BYTES 8192u
+/* the tiles in LV_TEX order, written by tools/level_tex.py at disc build */
+#define TILE_FILE  "/cd/TILES.BIN"
+/* GN_HEIGHTS heights, 64 x 64 bytes each, row 0 = v 0 (the bottom of the panel), the same rows
+ * as the picture (tools/level_tex.py) */
+#define HEIGHT_FILE "/cd/HEIGHT.BIN"
 #define GREY_BYTES (GN_SIDE * GN_SIDE)
+#define TILE_COUNT (LV_TEX_COUNT - 1)
 
-static pvr_poly_hdr_t hdr, hdr_tr, hdr_tex[LV_TEX_TILE + 1];   /* [0] unused: tex 0 is the untextured header */
-static pvr_poly_hdr_t hdr_grey[GN_MAPS], hdr_apply;            /* the normal map: the four grey adds and the wall tile's DESTCOLOR pass (translucent list) */
-static pvr_ptr_t tile_mem[LV_TEX_TILE + 1], grey_mem[GN_MAPS];
+static pvr_poly_hdr_t hdr;
+static pvr_poly_hdr_t hdr_tr;
+static pvr_poly_hdr_t hdr_tex[LV_TEX_COUNT];   /* [0] unused: tex 0 is the untextured header */
+/* the normal map (translucent list): a grey add a height and map, a DESTCOLOR pass a tile */
+static pvr_poly_hdr_t hdr_grey[GN_HEIGHTS][GN_MAPS];
+static pvr_poly_hdr_t hdr_apply[LV_TEX_COUNT];
+static pvr_ptr_t tile_mem[LV_TEX_COUNT];
+static pvr_ptr_t grey_mem[GN_HEIGHTS][GN_TEXS];
 static int have_tex;
 static gr_nm_stats_t nm_stats;
 
+/* Loads TILES.BIN into video memory, a tile and an opaque header each texture id.
+ * Returns 1 when every tile is in; 0 (file missing, short or no memory) draws untextured. */
 static int load_tiles(void) {
     file_t fd = fs_open(TILE_FILE, O_RDONLY);
-    if (fd < 0) return 0;
-    uint8_t *buf = (uint8_t *)memalign(32, 3 * TILE_BYTES);
-    int ok = buf && fs_read(fd, buf, 3 * TILE_BYTES) == (ssize_t)(3 * TILE_BYTES);
+    if (fd < 0) {
+        return 0;
+    }
+    uint8_t *buf = (uint8_t *)memalign(32, TILE_COUNT * TILE_BYTES);
+    const ssize_t got = buf ? fs_read(fd, buf, TILE_COUNT * TILE_BYTES) : -1;
+    int ok = got == (ssize_t)(TILE_COUNT * TILE_BYTES);
     fs_close(fd);
+    if (!ok) {
+        printf("tex: %s read %d B, need %u B (%d tiles): an older disc file?\n", TILE_FILE,
+               (int)got, TILE_COUNT * TILE_BYTES, TILE_COUNT);
+    }
     if (ok) {
         printf("tex: VRAM free %u B before\n", (unsigned)pvr_mem_available());
-        for (int t = LV_TEX_WALL; t <= LV_TEX_TILE && ok; ++t) {
+        for (int t = LV_TEX_WALL; t < LV_TEX_COUNT && ok; ++t) {
             pvr_ptr_t p = pvr_mem_malloc(TILE_BYTES);
             if (!p) { ok = 0; break; }
             tile_mem[t] = p;
@@ -46,57 +65,109 @@ static int load_tiles(void) {
     return ok;
 }
 
-/* The normal map of the walls (game_nmap.h): HEIGHT.BIN -> four grey maps in video memory, their headers, the wall tile's apply header (the settings of SH4DER-PVR's torch walk demo,
- * demo/torchwalk_ab.c ab_header / ab_header_apply2). Anything missing: no normal map, the walls stay as the textures draw them. */
-static int load_nmap(void) {
-    if (!have_tex) return 0;
-    file_t fd = fs_open(HEIGHT_FILE, O_RDONLY);
-    if (fd < 0) { printf("nmap: %s missing, no normal map\n", HEIGHT_FILE); return 0; }
-    uint8_t *height = (uint8_t *)malloc(GREY_BYTES);
-    uint8_t *grey = (uint8_t *)memalign(32, GN_MAPS * GREY_BYTES);
-    gn_scale_t sc;
-    int ok = height && grey && fs_read(fd, height, GREY_BYTES) == (ssize_t)GREY_BYTES && gn_make_maps(height, (uint8_t(*)[GREY_BYTES])grey, &sc);
-    fs_close(fd);
-    free(height);
-    int n = 0;
-    if (ok) {
-        const unsigned before = (unsigned)pvr_mem_available();
-        sh4der_normalmap_grey_palette(0);
-        for (; n < GN_MAPS; ++n) {
-            grey_mem[n] = pvr_mem_malloc(GREY_BYTES);
-            if (!grey_mem[n]) break;
-            pvr_txr_load(grey + n * GREY_BYTES, grey_mem[n], GREY_BYTES);
-            pvr_poly_cxt_t c;
-            pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_PAL8BPP | PVR_TXRFMT_8BPP_PAL(0) | PVR_TXRFMT_TWIDDLED, GN_SIDE, GN_SIDE, grey_mem[n], PVR_FILTER_BILINEAR);
-            c.gen.culling = PVR_CULLING_NONE;
-            c.gen.fog_type = PVR_FOG_DISABLE;
-            c.depth.write = PVR_DEPTHWRITE_DISABLE;
-            c.depth.comparison = PVR_DEPTHCMP_GEQUAL;
-            c.txr.env = PVR_TXRENV_MODULATE;
-            c.blend.src = PVR_BLEND_ONE;
-            c.blend.dst = PVR_BLEND_ONE;
-            pvr_poly_compile(&hdr_grey[n], &c);
+/* Fills the four grey palette banks (game_nmap.h GN_BANK_*): RGB565, the format of
+ * sh4der_normalmap_grey_palette, which sets bank 0. Palette RAM only, no video memory. */
+static void load_palettes(void) {
+    uint8_t g[256];
+    sh4der_normalmap_grey_palette(GN_BANK_PLUS);
+    for (int bank = GN_BANK_MINUS; bank < GN_BANKS; ++bank) {
+        gn_palette_grey(bank, g);
+        for (int i = 0; i < 256; ++i) {
+            const uint32_t v = g[i];
+            pvr_set_pal_entry(bank * 256 + i, ((v >> 3) << 11) | ((v >> 2) << 5) | (v >> 3));
         }
-        ok = n == GN_MAPS;
-        printf("nmap: grey maps %d x %u B, VRAM free %u B before, %u B after (m_xz %d, m_yz %d x1000)\n", n, GREY_BYTES, before, (unsigned)pvr_mem_available(), (int)(sc.m_xz * 1000.0f), (int)(sc.m_yz * 1000.0f));
     }
-    free(grey);
-    if (!ok) {
-        for (int i = 0; i < n; ++i) pvr_mem_free(grey_mem[i]);
-        printf("nmap: no normal map (assets or video memory short)\n");
-        return 0;
-    }
+}
+
+/* Compiles the translucent header of one normal map pass over texture mem (format fmt): the
+ * grey adds (ONE x ONE) or the tile's DESTCOLOR pass, the settings of SH4DER-PVR's torch walk
+ * demo (demo/torchwalk_ab.c ab_header / ab_header_apply2). */
+static void nm_header(pvr_poly_hdr_t *h, int fmt, pvr_ptr_t mem, int src, int dst) {
     pvr_poly_cxt_t c;
-    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED, 64, 64, tile_mem[LV_TEX_WALL], PVR_FILTER_BILINEAR);   /* the wall header's filter: no mipmap */
+    pvr_poly_cxt_txr(&c, PVR_LIST_TR_POLY, fmt | PVR_TXRFMT_TWIDDLED, GN_SIDE, GN_SIDE, mem,
+                     PVR_FILTER_BILINEAR);
     c.gen.culling = PVR_CULLING_NONE;
     c.gen.fog_type = PVR_FOG_DISABLE;
     c.depth.write = PVR_DEPTHWRITE_DISABLE;
     c.depth.comparison = PVR_DEPTHCMP_GEQUAL;
     c.txr.env = PVR_TXRENV_MODULATE;
-    c.blend.src = PVR_BLEND_DESTCOLOR;
-    c.blend.dst = PVR_BLEND_DESTCOLOR;           /* the hardware's "other colour": as a destination factor it is the SOURCE colour: picture x level + level x picture */
-    pvr_poly_compile(&hdr_apply, &c);
-    gn_set_ready(1, &sc);
+    c.blend.src = src;
+    c.blend.dst = dst;
+    pvr_poly_compile(h, &c);
+}
+
+/* The normal map (game_nmap.h): each height of HEIGHT.BIN -> its two grey maps in video memory
+ * and a header a map (the - copies through the inverted banks); a DESTCOLOR header a tile with a
+ * height. Reads one height at a time. Anything missing: no normal map, the level stays as the
+ * textures draw it. Returns 1 when the maps are in video memory. */
+static int load_nmap(void) {
+    if (!have_tex) {
+        return 0;
+    }
+    if (lv_height_count != GN_HEIGHTS) {
+        printf("nmap: level has %d heights, the code %d: no normal map\n", lv_height_count,
+               GN_HEIGHTS);
+        return 0;
+    }
+    file_t fd = fs_open(HEIGHT_FILE, O_RDONLY);
+    if (fd < 0) {
+        printf("nmap: %s missing, no normal map\n", HEIGHT_FILE);
+        return 0;
+    }
+    uint8_t *height = (uint8_t *)malloc(GREY_BYTES);
+    uint8_t *grey = (uint8_t *)memalign(32, GN_TEXS * GREY_BYTES);
+    gn_scale_t sc[GN_HEIGHTS];
+    const unsigned before = (unsigned)pvr_mem_available();
+    int ok = height && grey;
+    int n = 0;
+    for (int h = 0; h < GN_HEIGHTS && ok; ++h) {
+        ok = fs_read(fd, height, GREY_BYTES) == (ssize_t)GREY_BYTES
+             && gn_make_maps(height, gn_dial[h].relief, (uint8_t(*)[GREY_BYTES])grey, &sc[h]);
+        for (int m = 0; m < GN_TEXS && ok; ++m) {
+            pvr_ptr_t p = pvr_mem_malloc(GREY_BYTES);
+            if (!p) {
+                ok = 0;
+                break;
+            }
+            grey_mem[h][m] = p;
+            ++n;
+            pvr_txr_load(grey + m * GREY_BYTES, p, GREY_BYTES);
+        }
+    }
+    fs_close(fd);
+    free(height);
+    free(grey);
+    printf("nmap: grey maps %d x %u B, VRAM free %u B before, %u B after\n", n, GREY_BYTES,
+           before, (unsigned)pvr_mem_available());
+    for (int h = 0; h < GN_HEIGHTS && ok; ++h) {
+        printf("nmap: height %d m_xz %d m_yz %d (x1000), gain %d soft %d (x100)\n", h,
+               (int)(sc[h].m_xz * 1000.0f), (int)(sc[h].m_yz * 1000.0f),
+               (int)(gn_dial[h].gain * 100.0f), gn_dial[h].soft);
+    }
+    if (!ok) {
+        for (int i = 0; i < n; ++i) {
+            pvr_mem_free(grey_mem[i / GN_TEXS][i % GN_TEXS]);
+        }
+        printf("nmap: no normal map (assets or video memory short)\n");
+        return 0;
+    }
+    load_palettes();
+    for (int h = 0; h < GN_HEIGHTS; ++h) {
+        for (int m = 0; m < GN_MAPS; ++m) {
+            const int bank = gn_dial[h].soft * 2 + (m & 1);
+            nm_header(&hdr_grey[h][m], PVR_TXRFMT_PAL8BPP | PVR_TXRFMT_8BPP_PAL(bank),
+                      grey_mem[h][m / 2], PVR_BLEND_ONE, PVR_BLEND_ONE);
+        }
+    }
+    /* the hardware's "other colour": as a destination factor it is the SOURCE colour:
+     * picture x level + level x picture */
+    for (int t = LV_TEX_WALL; t < LV_TEX_COUNT; ++t) {
+        if (lv_tex_height[t] >= 0) {
+            nm_header(&hdr_apply[t], PVR_TXRFMT_RGB565, tile_mem[t], PVR_BLEND_DESTCOLOR,
+                      PVR_BLEND_DESTCOLOR);
+        }
+    }
+    gn_set_ready(1, sc);
     return 1;
 }
 
@@ -169,6 +240,53 @@ static unsigned send_cell(const gv_cell_t *c, int which) {
     return sh4der_normalmap_send_fan(t, c->n);
 }
 
+/* The grey pass of map m over the cells of height h: one header, sent only when a cell uses it.
+ * Adds to the normal map stats. */
+static void grey_pass(const gv_frame_t *f, int h, int m) {
+    int sent = 0;
+    for (int i = 0; i < f->ncell; ++i) {
+        const gv_cell_t *c = &f->cell[i];
+        if (c->hgt != h) {
+            continue;
+        }
+        for (int p = 0; p < c->np; ++p) {
+            if (c->map[p] != m) {
+                continue;
+            }
+            if (!sent) {
+                if (!sh4der_normalmap_send_header(&hdr_grey[h][m])) {
+                    return;
+                }
+                sent = 1;
+                nm_stats.ta_bytes += 32;
+            }
+            nm_stats.ta_bytes += 32 * send_cell(c, p);
+            ++nm_stats.draws;
+        }
+    }
+}
+
+/* The last pass of the cells of tile t: the tile, DESTCOLOR x its colour, one header when a cell
+ * uses it. Adds to the normal map stats. */
+static void apply_pass(const gv_frame_t *f, int t) {
+    int sent = 0;
+    for (int i = 0; i < f->ncell; ++i) {
+        const gv_cell_t *c = &f->cell[i];
+        if (c->tex != t) {
+            continue;
+        }
+        if (!sent) {
+            if (!sh4der_normalmap_send_header(&hdr_apply[t])) {
+                return;
+            }
+            sent = 1;
+            nm_stats.ta_bytes += 32;
+        }
+        nm_stats.ta_bytes += 32 * send_cell(c, c->np);
+        ++nm_stats.draws;
+    }
+}
+
 const gr_nm_stats_t *gr_nm_stats(void) { return &nm_stats; }
 
 void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx) {
@@ -177,7 +295,7 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
     nm_stats.cells = f->ncell; nm_stats.draws = 0; nm_stats.ta_bytes = 0;
     pvr_scene_begin();
     pvr_list_begin(PVR_LIST_OP_POLY);
-    for (int t = LV_TEX_NONE; t <= LV_TEX_TILE; ++t) level_pass(f, t);
+    for (int t = LV_TEX_NONE; t < LV_TEX_COUNT; ++t) level_pass(f, t);
     if (f->ncell && sh4der_normalmap_send_header(&hdr)) {            /* the normal map cells' flat level: grey, kept at half */
         nm_stats.ta_bytes += 32;
         for (int i = 0; i < f->ncell; ++i) { nm_stats.ta_bytes += 32 * send_cell(&f->cell[i], -1); ++nm_stats.draws; }
@@ -187,24 +305,11 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
     pvr_list_finish();
     if (f->ncell || fx->ns) {
         pvr_list_begin(PVR_LIST_TR_POLY);
-        for (int m = 0; m < GN_MAPS && f->ncell; ++m) {              /* the grey passes, map by map: one header a map */
-            int sent_hdr = 0, bad = 0;
-            for (int i = 0; i < f->ncell && !bad; ++i) {
-                const gv_cell_t *c = &f->cell[i];
-                for (int p = 0; p < c->np; ++p) {
-                    if (c->map[p] != m) continue;
-                    if (!sent_hdr) { if (!sh4der_normalmap_send_header(&hdr_grey[m])) { bad = 1; break; } sent_hdr = 1; nm_stats.ta_bytes += 32; }
-                    nm_stats.ta_bytes += 32 * send_cell(c, p); ++nm_stats.draws;
-                }
-            }
+        for (int k = 0; k < GN_HEIGHTS * GN_MAPS && f->ncell; ++k) {
+            grey_pass(f, k / GN_MAPS, k % GN_MAPS);
         }
-        if (f->ncell && sh4der_normalmap_send_header(&hdr_apply)) {   /* last: the wall tile, DESTCOLOR x its colour */
-            nm_stats.ta_bytes += 32;
-            for (int i = 0; i < f->ncell; ++i) {
-                const gv_cell_t *c = &f->cell[i];
-                nm_stats.ta_bytes += 32 * send_cell(c, c->np);
-                ++nm_stats.draws;
-            }
+        for (int t = LV_TEX_WALL; t < LV_TEX_COUNT && f->ncell; ++t) {
+            apply_pass(f, t);
         }
         if (fx->ns) {
             pvr_prim(&hdr_tr, sizeof(hdr_tr));

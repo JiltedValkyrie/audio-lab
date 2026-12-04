@@ -35,10 +35,14 @@ The worst yard frame (about 80 KB of vertex data, plus about 16.5 KB for a mirro
 
 | Item | Bytes | Status |
 |---|---|---|
-| Level colour tiles, 8 x 64 x 64 RGB565, 8,192 B each, no mip levels | 65,536 B (3 tiles = 24,576 B today) | FACT (format size) |
-| Relief grey maps, 5 heights x 2 maps x 4,096 B (8-bit, the minus copy drawn through an inverted palette bank) | 40,960 B (16,384 B today: 1 height x 4 maps) | FACT |
+| Level colour tiles, 8 x 64 x 64 RGB565, 8,192 B each, no mip levels | 65,536 B (before the wall detail: 3 tiles, 24,576 B) | FACT (format size) |
+| Relief grey maps, 5 heights x 2 maps x 4,096 B (8-bit, the minus copy drawn through an inverted palette bank) | 40,960 B (before the palette banks: 1 height x 4 maps, 16,384 B) | FACT |
 | Planar reflection target 128 x 64 x 2 | 16,384 B | FACT, planned |
 | Sky | 8,192 B | FACT (tracker F-GAME-SKY) |
 | Planned total | 131,072 B | FACT |
 
 Free after all of it: 5,658,368 B, against the 1,024 KB reserve (COMPUTED). Measured on the first boot that prints the line.
+
+Palette RAM: all four 8-bit banks (4 x 256 entries) hold the relief greys (wiki/modules/game-nmap.md); no bank is free.
+
+Main RAM of the relief cells at `GV_NM_CELLS` 50: 9,200 B. Demo ELF bss 94,188 B against 91,948 B for a clean build of 68dc415: +2,240 B (MEASURED, sh-elf-size, both KOS builds 2026-12-04).

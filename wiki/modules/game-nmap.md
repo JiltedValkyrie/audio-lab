@@ -1,23 +1,47 @@
 ---
-title: Muzzle-flash relief on the walls (game_nmap)
+title: Muzzle-flash relief on walls and floors (game_nmap)
 tags: [module, walk-demo, sh4, pvr, graphics, lighting]
 updated: 2026-12-04
 sources: [src/demo/walk/game_nmap.c/.h; src/demo/walk/game_view.c add_cell; src/demo/walk/game_render.c; third_party/sh4der-pvr/include/sh4der_normalmap.h; host stills and sweeps]
 ---
-# Muzzle-flash relief on the walls (game_nmap)
+# Muzzle-flash relief on walls and floors (game_nmap)
 
-**What you will learn:** how the wall panels get relief when the pistol fires, which way the maps' axes run, why the half vector is taken at every corner, how the highlight cap works, and what it costs.
-**For:** anyone changing the wall height tile, the relief look values, or the cell drawing.
+**What you will learn:** how the wall panels and the corridor floors get relief when the pistol fires, how five heights share the palette, which way the maps' axes run, why the half vector is taken at every corner, how the highlight cap works, and what it costs.
+**For:** anyone changing a height tile, the relief look values, or the cell drawing.
 
 ## Method
 
-SH4DER-PVR's highlight-power-2 method with two grey terms, N.x N.z and N.y N.z. Each term has a + and a - copy (four 8-bit grey maps, half grey = 0). A lit wall face becomes a cell: a flat level (opaque, grey), the grey maps added (translucent, ONE x ONE), then the wall tile with DESTCOLOR. A flat texel stays the picture; a slope facing the half vector H of the eye and the muzzle goes up to twice it.
+SH4DER-PVR's highlight-power-2 method with two grey terms, N.x N.z and N.y N.z. Each term has a + and a - copy (four weighted maps, half grey = 0). A lit face whose tile has a height becomes a cell: a flat level (opaque, grey), the grey maps added (translucent, ONE x ONE), then its own tile with DESTCOLOR. A flat texel stays the picture; a slope facing the half vector H of the eye and the muzzle goes up to twice it.
 
 ## Axes
 
-- u runs along the face's texture u, v along its texture v, as `tools/level_bake.py face_tex` lays them (wall: v = z, row 0 of a tile = v 0, the bottom of a panel).
+- u runs along the face's texture u, v along its texture v, as `tools/level_bake.py face_tex` lays them (wall: v = z, row 0 of a tile = v 0, the bottom of a panel; floor: u = x, v = y, swapped in the lane rooms C09 and C10).
+- `game_view.c face_frame_` takes the world directions of +u and +v from the texture coordinates of the face's first three vertices and snaps them to the nearest axis, so the swapped lane floors get the right frame without a table.
 - `sh4der_normalmap_from_height` gives Nx = -dh/du but Ny = +dh/dv (image rows). The surface normal's v part is therefore -Ny on every face. `gn_point_weights` takes the minus sign once, as a constant.
 - No per-face handedness flip. The weights are dot products of H with world axes, so a mirrored frame needs no flip. The earlier per-face `frame_flip` sign lit the +x and -x walls from opposite sides.
+
+## Heights and palette banks
+
+- **Five heights** in HEIGHT.BIN, `tools/level_tex.py HEIGHTS` order: wall, wall_base, wall_repair, wall_repair_b, floor_lane. `TILE_HEIGHT` maps a tile to its height (wall_streak uses wall); the bake writes `lv_tex_height[]`, -1 for a tile without relief (floor, tile). `game_render.c` refuses the maps when `lv_height_count` is not `GN_HEIGHTS`.
+- **Two stored maps a height**, N.x N.z and N.y N.z as `0.5 + 0.5 x`. The - copy is the same texture read through an inverted palette bank (index i reads grey 255 - i). Against a stored - map, `round(a) + round(255 - a)` is 255 except on an exact half, so the - copy differs by at most 1 LSB (COMPUTED).
+- **Four palette banks** (8-bit, 256 entries each, RGB565 like `sh4der_normalmap_grey_palette`): + , -, soft +, soft -. The soft banks keep `GN_SOFT_DARK` (0.5) of the darkening below the flat grey and leave the bright half as it is. Palette RAM, no video memory.
+- **All four banks are used** (4 x 256 entries, the whole 8-bit palette RAM): no bank is left for a HUD font or any other paletted texture; one needs a bank freed first.
+- **One header a height and map** (20) and **one apply header a tile with a height** (6); a frame sends only the ones its cells use.
+- **Maps are built one height at a time** at load: height 4,096 + two grey maps 8,192 + the 16-bit normal map 8,192 + the decoded normals 12,288 = 32,768 B temporary, freed after the upload.
+
+## Dials a height
+
+`game_nmap.c gn_dial[]`: relief depth (texels), gain on `GN_GAIN`, soft (dark side through the soft banks).
+
+| Height | relief | gain | soft |
+|---|---|---|---|
+| wall, wall_base, wall_repair, wall_repair_b | 3.0 | 1.0 | 0 |
+| floor_lane | 3.0 | 0.6 | 1 |
+
+- The floor lane at 0.6: the sawn joints flash as a bar across the corridor at the wall's strength (look review).
+- Soft on the floor: the dark side of a joint stays mid-dark. Worst case the level is `0.5 - 0.5 x 0.5 x 0.85` = 0.29, a texel at 0.58 of the picture; without it 0.075, a texel at 0.15 (COMPUTED, at the cap).
+- `GN_FLOOR_FULL 1` (game_nmap.h) gives every height the wall's dial: one line to switch.
+- Each map is normalised by its own largest slope, which is the tile-edge joint in all five heights, so the same gain gives the same joint strength across them.
 
 ## H at every corner
 
@@ -47,11 +71,30 @@ The sweep covers the whole level: muzzle poses every 0.25 m, 16 yaws, flash 0.02
 | Most draws a frame | 144 | 132 | 150 |
 | Coplanar shared corners, step over 1 LSB | worst highlight step 0.226 | 0 of 2,753,831 | 0 of 2,934,089 |
 
-- **Cell size:** 184 -> 180 B (bytes per corner replace floats), 45 cells = 8,100 B.
+### Five heights, floor cells (host, MEASURED, 2026-12-04)
+
+Same sweep, 8 tiles, the five heights of `tools/level_tiles.py` (loud set), dials as above.
+
+| | walls only, gain 4.5 | five heights + floor_lane |
+|---|---|---|
+| Lit frames | 103,125 | 103,534 |
+| Cells | 880,904 (max 36) | 933,754 (max 40, dropped 0) |
+| Grey passes a cell | 2.48 | 2.49 |
+| Relief TA a lit frame, mean | 4,655 B | 5,123 B |
+| Relief TA a lit frame, max | 16,448 B | 19,200 B (x 12.50, y 0.00, yaw 1.5708, C10) |
+| Most draws a frame | 150 | 168 |
+| Most headers a frame | 6 | 21 |
+
+- **Edge step at shared corners of coplanar cells** (level = flat + grey x map at the corner's uv, height tiles of level_tiles.py with the rim fix, in this commit): same height 1,820,979 corners, none over 1 grey. Across heights 1,177,954 corners: wall_repair against wall / wall_base 0 over 1 grey (was 22,301; rim fix in level_tiles.py, in this commit); wall_repair_b 5,929 over 1 grey, 3,177 over 4, worst 33.0. Cause: the bake, not the tile: 228 wall faces cross a 2 m panel line and take their tile from the face centre, so one panel shows two tiles. Fix (split the faces at the panel lines in tools/level_bake.py) has its own review. Open.
+- **Cells by tile:** wall 472,765, wall_base 231,156, wall_streak 132,811, wall_repair 24,702, wall_repair_b 19,538, floor_lane 52,782.
+- **Map scale (largest slope):** wall 0.496 / 0.496, wall_base 0.502 / 0.496, wall_repair 0.484 / 0.484, wall_repair_b 0.484 / 0.484, floor_lane 0.495 / 0.502.
+- **Floor, ON / OFF:** corridor views at pitch -0.35 and -0.9 (C07-C10), the darkest floor pixel 0.78 of the picture with the soft banks, 0.71 at the wall's dial; no pixel under 0.5 in either.
+- **Cell size:** 184 B (corner bytes, tex and height), 50 cells = 9,200 B.
 - **CPU:** one half vector per corner instead of per face (ESTIMATE).
-- **VRAM:** 4 grey maps x 4,096 B = 16,384 B (8-bit twiddled, one grey palette bank; the palette is palette RAM, not VRAM).
-- **RAM at load:** temporary peak 40,960 B, freed after the upload: height 4,096 + four grey maps 16,384 + the 16-bit normal map 8,192 + the decoded normals 12,288. Resident 0.
-- **Cell cap:** `GV_NM_CELLS` 45 = the worst lit cells of a frame, 36 (host sweep at 8 m, 4,416 muzzle poses; 36 again on the 146,768-pose sweep), x 1.25.
+- **VRAM:** five heights x 2 grey maps x 4,096 B = 40,960 B (8-bit twiddled; the four palette banks are palette RAM, not VRAM). Walls only it was 4 maps, 16,384 B.
+- **RAM at load:** temporary peak of the maps 32,768 B, one height at a time (walls only: 40,960 B). The tile load before it holds TILES.BIN, 65,536 B, and frees it first. Resident 0.
+- **Cell cap:** `GV_NM_CELLS` 50 = the worst lit cells of a frame, 40 (five heights and floor_lane, 146,768-pose sweep), x 1.25.
+- **bss of the demo ELF at cap 50:** 94,188 B, +2,240 B against a clean build of 68dc415 (MEASURED, sh-elf-size, KOS builds 2026-12-04).
 - **Draws:** a cell costs the flat level, one grey pass a map it uses (two, three or four), and the picture.
 - **Joint, ON minus OFF:** measured 0-125 mm either side of the 2 m joint, 1 m from the wall, gain 1.5. Above the joint +3.9 / +3.8 grey and below it -3.7 / -4.0, on the +x / -x wall. The same side is lit on both walls: the muzzle is below the joint, so the chamfer facing down lights.
 - **Strength:** corner H gives about a third of the b8 relief at gain 1.5, because the face-centre H overstated it. Gain 4.5 gives the same overall strength as b8: mean |ON - OFF| 5.3 / 4.2 against 5.0 / 3.9. At gain 4.5 the joint bands are +11.5 / -12.4 and +11.2 / -12.6 grey.
@@ -60,7 +103,7 @@ The sweep covers the whole level: muzzle poses every 0.25 m, 16 yaws, flash 0.02
 
 The strips and the cells live in one `gv_frame_t`, built once a frame by `gv_build`.
 
-- **RAM:** strip vertices 1,536 x 24 B = 36,864 B + strip lengths 1,024 B + strip textures 512 B = 38,400 B; cells 45 x 180 B = 8,100 B (COMPUTED from the types).
+- **RAM:** strip vertices 1,536 x 24 B = 36,864 B + strip lengths 1,024 B + strip textures 512 B = 38,400 B; cells 50 x 184 B = 9,200 B (COMPUTED from the types).
 - **Vertex cap:** `GV_MAX_VERTS` 1,536 = the worst view of the whole level, 1,206 vertices (host sweep, 136,224 poses), x 1.25, rounded up to 256 (MEASURED on host).
 - **ELF code:** about 1.5 KB (ESTIMATE).
 - **CPU:** about 0.4 ms a frame with the hall in view, one FTRV a vertex (ESTIMATE).
