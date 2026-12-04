@@ -7,7 +7,7 @@ Writes binary PGM (P5, 8 bit, 64 x 64 = 4,096 bytes of pixels each), build outpu
   tile_wall.pgm    cast concrete panel, 2 m a repeat: soft mottle, one joint along the tile's edges, four tie holes
   tile_floor.pgm   floor slab, 2 m a repeat: mottle, sawn joints along the edges
   tile_tile.pgm    room E: 0.3 m tiles, 2 x 2 a repeat of 0.6 m, grout lines
-  height_wall.pgm  the wall panel's HEIGHT (255 = the face, lower = deeper): the joint and the tie holes, no mottle. Feeds
+  height_wall.pgm  the wall panel's HEIGHT (255 = the face, lower = deeper): the chamfered joint and the dished tie holes, no mottle. Feeds
                    sh4der_normalmap_from_height for the muzzle flash relief (a later step); the static look does not need it.
 Grey only: a tile multiplies the baked vertex colour (PVR modulate), so the tones and the light stay the bake's. The wall tile's
 joint has its lower lip a little lighter: light from above, baked, no bump pass. Mean of a tile is about 0.95 (measured 0.948 to 0.952): the bake's gain
@@ -47,7 +47,7 @@ def tile_wall():
     for i in range(N):
         t[N - 1][i] = min(t[N - 1][i] + 0.05, 1.0)   # the lip under the joint (the top row of the panel below) catches the light
     for i in range(N):
-        t[0][i] = 0.77; t[i][0] = 0.77               # the joint (designer: thin, quiet up close)
+        t[0][i] = 0.77; t[i][0] = 0.77               # the joint (thin, quiet up close)
     for x, y in TIE:
         t[y][x] = 0.85                               # one texel (3 cm): bilinear makes it a soft dot (no mip levels)
     return t
@@ -66,15 +66,16 @@ def tile_tile():
     return t
 
 def height_wall():
-    t = [[1.0] * N for _ in range(N)]
-    for i in range(N):
-        t[0][i] = 0.0; t[i][0] = 0.0                 # the joint: full depth
-        if t[1][i]: t[1][i] = 0.5                    # one texel of slope either side, so the normal map has a bevel, not a step
-        if t[N - 1][i]: t[N - 1][i] = 0.5
-        if t[i][1]: t[i][1] = 0.5
-        if t[i][N - 1]: t[i][N - 1] = 0.5
-    for x, y in TIE:
-        t[y][x] = 0.25
+    def smooth(k):
+        k = max(0.0, min(1.0, k))
+        return k * k * (3.0 - 2.0 * k)
+    ch = [smooth(min(i, N - i) / 4.0) for i in range(N)]      # the joint: full depth on the edge, a smooth chamfer 4 texels (12 cm) either side
+    t = [[min(ch[x], ch[y]) for x in range(N)] for y in range(N)]
+    for cx, cy in TIE:                                        # a tie hole: a dish 3 texels in radius
+        for y in range(cy - 3, cy + 4):
+            for x in range(cx - 3, cx + 4):
+                r = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+                t[y][x] = min(t[y][x], 0.35 + 0.65 * smooth(r / 3.0))
     return t
 
 def write_pgm(path, t):
