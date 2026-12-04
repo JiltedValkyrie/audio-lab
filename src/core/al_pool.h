@@ -1,9 +1,14 @@
-/* Audio Lab voice pool: positional one-shots for the walk demo. Audio thread only (the sole AICA writer).
- * A sound takes two voices: A plays direct (DISDL / DIPAN from the azimuth table, distance in TL) and sends to the rear bus of the sign-only encoder when the source is
- * beside or behind; B feeds the room reverb (bus 0) at the room's send step. Both are keyed by one KYONEX write (aica_keyon_single), stopped by one (aica_keyoff_single).
- * Start: KOS AICA_CMD_CHAN + AICA_CH_START_DELAY (not keyed), the voice is polled until the setup landed (two G2 reads per voice, once per start), then the shadow words
- * (al_shadow.c) go out and the voices are keyed on the next tick. Steal: lowest priority, then oldest. Listener moves: only changed words are written.
- * Cost (sh-elf-size): SH-4 RAM static 0.5 KB (512 B: 12 sounds x 32 B + channels + listener copy), code 3.3 KB (3,287 B), AICA voices 24 of 64, AICA RAM: the clips only (al_clip_load), DSP 0, VRAM 0.
+/* al_pool.h: Audio Lab voice pool, positional one-shots for the walk demo.
+ *
+ * A sound takes two voices: A plays direct (pan from the azimuth table, distance in TL) and sends
+ * to the rear bus of the encoder when the source is beside or behind; B feeds the room reverb.
+ * Both are keyed and stopped together. A start is set up unkeyed, polled until it landed, placed
+ * and keyed on the next tick. A full pool steals the lowest priority, then the oldest. A listener
+ * move writes only the words that changed. Details and costs: wiki/modules/al-pool.md.
+ *
+ * Use: al_pool_init and al_clip_load before the audio thread starts; then on the audio thread
+ * only: al_pool_play per sound, al_pool_tick each pass, al_pool_due_ms for its deadline,
+ * al_pool_all_off at the end.
  */
 #ifndef AL_POOL_H
 #define AL_POOL_H
@@ -13,29 +18,44 @@
 
 #define AL_POOL_SOUNDS 12
 
+/* A clip in sound RAM. */
 typedef struct {
     uint32_t base;                       /* sound RAM address, 0 = not loaded (play does nothing) */
     uint32_t count;                      /* samples */
     uint16_t freq;                       /* Hz */
 } al_clip_t;
 
+/* The mix of the listener's room for this tick. */
 typedef struct {
-    int dsp;                             /* reverb and encoder usable (al_dsp_ok and the encoder on) */
-    uint8_t feed;                        /* reverb send step (IMXL) of the listener's room, 0 = no reverb */
-    uint8_t feed_tl;                     /* extra TL on the feed voice: a finer send under the IMXL step (walk demo: blend between rooms), 0 = none */
+    int dsp;                             /* reverb and encoder usable */
+    uint8_t feed;                        /* reverb send step (IMXL) of the room, 0 = no reverb */
+    uint8_t feed_tl;                     /* extra TL on the feed voice, a finer send under the IMXL
+                                            step (walk demo: blend between rooms), 0 = none */
 } al_mix_t;
 
-int  al_pool_init(void);                 /* 24 channels from KOS (snd_sfx_chn_alloc); 0 ok, -1 not enough channels */
-int  al_clip_load(al_clip_t *c, const char *path, uint16_t freq);   /* raw PCM16 mono file -> sound RAM, 2 ms raised-cosine edges (al_fade). 0 ok, -1 missing */
+/* Takes the pool's channels from KOS. Returns 0, or -1 when there are not enough. */
+int al_pool_init(void);
 
-/* Start a sound at a world position. tl = level trim (0 = full, 16 = -6 dB at the working 0.375 dB a unit), flv = filter word (0 = filter off). Returns the slot or -1. */
-int  al_pool_play(const al_clip_t *c, uint8_t prio, float x, float y, float z, uint8_t tl, uint16_t flv, uint32_t now);
+/* Loads the raw PCM16 mono file path into sound RAM as clip *c at freq Hz, with 2 ms
+ * raised-cosine edges. Returns 0, or -1 when missing, unreadable, too long or out of sound RAM. */
+int al_clip_load(al_clip_t *c, const char *path, uint16_t freq);
 
-/* Every tick: key on the voices whose setup landed, stop the finished ones, and (when lis is not NULL) place every playing sound for the new listener. */
+/* Starts clip c at world position x, y, z (m) with priority prio; tl: level trim in TL units
+ * (0 full); flv: filter word (0 filter off); now: audio-thread ms. Returns the slot, or -1. */
+int al_pool_play(const al_clip_t *c, uint8_t prio, float x, float y, float z, uint8_t tl,
+                 uint16_t flv, uint32_t now);
+
+/* Each pass: keys on the sounds whose setup landed, stops the finished ones, and when lis is not
+ * NULL places every playing sound for the new listener. */
 void al_pool_tick(const al_listener_t *lis, const al_mix_t *mix, uint32_t now);
-uint32_t al_pool_due_ms(uint32_t now);  /* ms until al_pool_tick has work, AL_WAIT_FOREVER = none */
 
-void al_pool_all_off(void);              /* TL ramp 30 ms, one key-off write per 6 voices */
+/* ms until al_pool_tick has work, AL_WAIT_FOREVER none. */
+uint32_t al_pool_due_ms(uint32_t now);
+
+/* Ramps every voice down over 30 ms and keys them all off. */
+void al_pool_all_off(void);
+
+/* Slots in use. */
 unsigned al_pool_playing(void);
 
 #endif
