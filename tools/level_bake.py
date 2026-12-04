@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Bake the Blender level export (tools/export_level_rooms.py, v2 JSON) into src/demo/walk/level_data.c for the game loop.
 
-  python tools/level_bake.py LEVEL.json [src/demo/walk/level_data.c]
+  python tools/level_bake.py LEVEL.json [src/demo/walk/level_data.c] [--flat]
+
+With tools/level_lights.cfg present the vertex colours are lit (tools/level_light.py, needs numpy: call it as plain python); --flat keeps the export's plain tones.
 
 Output (const, read-only, in the ELF): room table (index = export order), plan rects for the room id, wall segments for collision (only those that
 start below head height), open-portal edges for visibility, and the mesh (vertices with packed colour, faces with plane for CPU back-face cull).
 Deterministic: no timestamps, no paths. The level is our own Blender work (not disc data), so the generated file may be committed.
 """
-import json, sys, math
+import json, os, sys, math
 
 HEAD = 1.8                      # a wall segment blocks movement only if it starts below this (lintels above doors do not)
 # Plan rects for the room id: the exporter's room_of() boxes (tools/export_level_rooms.py), tested in this order, first hit wins.
@@ -17,10 +19,13 @@ TAGS = ["concrete", "plaster", "wood", "carpet", "tile", "metal"]   # surface ta
 ORDER = ["R01", "R02", "R03", "R04", "R05", "J06", "C07", "C08", "C09", "C10"]
 
 def main(a):
-    if len(a) not in (2, 3):
+    flat = "--flat" in a
+    a = [x for x in a if x != "--flat"] + (["--flat"] if flat else [])
+    pos_args = [x for x in a if x != "--flat"]
+    if len(pos_args) not in (2, 3):
         sys.exit(__doc__)
-    d = json.load(open(a[1], encoding="utf-8"))
-    out = a[2] if len(a) == 3 else "src/demo/walk/level_data.c"
+    d = json.load(open(pos_args[1], encoding="utf-8"))
+    out = pos_args[2] if len(pos_args) == 3 else "src/demo/walk/level_data.c"
     rooms = d["rooms"]; idx = {r["id"]: i for i, r in enumerate(rooms)}
     L = []
     w = L.append
@@ -55,6 +60,23 @@ def main(a):
                 verts.append((m["vertices"][i], 0xFF000000 | (c[0] << 16) | (c[1] << 8) | c[2]))
             faces.append((len(verts) - f["n"] - v0, f["n"], n, dd))
         rinfo.append((v0, len(verts) - v0, f0, len(faces) - f0))
+    lights = os.environ.get("LEVEL_LIGHTS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "level_lights.cfg")   # LEVEL_LIGHTS: a trial cfg elsewhere
+    if os.path.exists(lights) and "--flat" not in a:      # step 1 of the level look: light and AO baked into the vertex colours (tools/level_light.py, numpy)
+        import numpy as np
+        import level_light
+        nrm = np.zeros((len(verts), 3)); tr = []
+        for ri, r in enumerate(rooms):
+            fi0, fn = rinfo[ri][2], rinfo[ri][3]
+            for fi in range(fi0, fi0 + fn):
+                rel, cnt, nn, dd = faces[fi]; g = rinfo[ri][0] + rel
+                nrm[g:g + cnt] = nn
+                pp = [verts[g + k][0] for k in range(cnt)]
+                for k in range(1, cnt - 1):
+                    tr.append([pp[0], pp[k], pp[k + 1]])
+        pos = np.array([v[0] for v in verts]); base = np.array([[(v[1] >> 16) & 255, (v[1] >> 8) & 255, v[1] & 255] for v in verts], float)
+        lit, st = level_light.bake(pos, nrm, base, np.array(tr), level_light.parse_cfg(lights))
+        verts = [(verts[k][0], 0xFF000000 | (int(lit[k][0]) << 16) | (int(lit[k][1]) << 8) | int(lit[k][2])) for k in range(len(verts))]
+        print("light baked: %d vertices, AO min %.2f mean %.2f" % (len(verts), st["ao_min"], st["ao_mean"]))
     segs, sfirst = [], []
     for r in rooms:
         sfirst.append(len(segs))

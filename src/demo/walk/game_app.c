@@ -41,6 +41,7 @@ int main(void) {
     pvr_init_defaults();
     vid_set_mode(DM_640x480, PM_RGB565);
     gr_init();
+    printf("GAME: VRAM free %lu KB (%lu B) at start\n", (unsigned long)(pvr_mem_available() / 1000u), (unsigned long)pvr_mem_available());
     al_mbox_reset();
     gm_state_t s; gm_init(&s, SPAWN_X, SPAWN_Y, SPAWN_YAW);
     uint16_t fires = 0, prev_room = room_u16(s.room);
