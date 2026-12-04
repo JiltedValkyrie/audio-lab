@@ -79,7 +79,7 @@ The outside voice keys on half a loop after the inside one (wind 2,500 ms, rain 
 
 | Item | Value | Status |
 |---|---|---|
-| Sound RAM | 220,544 B (two clips of 110,272 B); the outside voices share the clips | FACT (allocation size) |
+| Sound RAM | 220,544 B (215.4 KiB; two clips of 110,272 B); the outside voices share the clips | FACT (allocation size) |
 | AICA voices | +4 (27 to 31 of 64) | FACT |
 | DSP steps | 0 new (44 of 128) | FACT |
 | SH-4 code | +2,712 B text: al_bed.o +740, walk_bed.o +1,688, walk_audio.o +188, al_rooms_data.o +96 const | MEASURED (sh-elf-size, 2026-12-04) |
@@ -106,9 +106,9 @@ It is played 1 m from the listener, so the voice pool adds no distance loss: the
 | Clip | `THUNDER.PCM`, PCM16 mono 11,025 Hz, 4.9 s (54,022 samples, 108,044 B); al_clip_load allocates 108,128 B | FACT (staged size) |
 | Rate | 11,025 Hz: a one-shot is capped at 65,534 samples, 2.97 s at 22,050 Hz, too short for a roll; over 99 % of the clip's energy is under 5 kHz | FACT |
 | Source | first roll of "Distant Thunders", PlayOnLoop.com, CC BY 4.0, cut 1.5 s to 6.4 s, raised-cosine fades 300 / 400 ms | FACT |
-| Sound RAM after load, all staged clips (thunder included) | used 974,272 B (951.4 KB, the two 64 KB DSP rings in it); free 926,272 B (904.6 KB) in two blocks, 914,368 B and 11,904 B; floor 900 KB for the storm | MEASURED (host model of KOS snd_mem best fit over the walk demo's load order and the staged files; tools: none committed) |
-| Without the thunder | free 1,034,400 B (1,010.2 KB) | MEASURED (same model) |
-| The load print `AL: sound RAM largest free block` | `snd_mem_available` returns the largest free block, not the sum: 892 KB expected | FACT (KOS snd_mem.c); console line from the next boot |
+| Sound RAM after load, all staged clips (thunder included) | used 974,272 B (951.4 KiB, the two 64 KiB DSP rings in it); free 926,272 B (904.6 KiB) in two blocks, 914,368 B and 11,904 B; floor 900 KiB (921,600 B) for the storm | MEASURED (host model of KOS snd_mem best fit over the walk demo's load order and the staged files; tools: none committed) |
+| Without the thunder | free 1,034,400 B (1,010.2 KiB) | MEASURED (same model) |
+| The load print `AL: sound RAM largest free block` | `snd_mem_available` returns the largest free block, not the sum: 892 KiB expected (914,368 B; the print divides by 1024) | FACT (KOS snd_mem.c); console line from the next boot |
 | SH-4 | text +984 B (walk_audio +932, walk_bed +52), static RAM +160 B (last listener and its exposure, queue, clip) | MEASURED (sh-elf-size) |
 | Voices, DSP, VRAM | 0 new (the pool), 0, 0 | FACT |
 

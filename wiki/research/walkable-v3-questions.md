@@ -20,7 +20,7 @@ The scripted version (v2) stays the test. A walkable version would replace the s
 5. **Door and tail path.** Whether the channel low-pass acts before the DSP send decides whether a door can filter a reverb tail (AICA-064). A walkable door needs the answer.
 6. **ARM7 work.** Per-voice occlusion and pan done on the ARM7 by table lookup: the lookup routine is a gap in the ARM7 library (AICA-105, AICA-106). What is the cost per voice per tick, and how many voices fit the ARM7 budget (AICA-100)?
 7. **Latency.** The DSP path latency (test T6) matters more when the listener moves. What is the measured value, and does it differ for the rear path? Ledger: AICA-081.
-8. **Sound RAM budget.** Samples for many rooms, plus rings, against the free sound RAM, which is open (AICA-094: 1728 KB in two chunks, the 1600 KB figure is superseded).
+8. **Sound RAM budget.** Samples for many rooms, plus rings, against the free sound RAM, which is open (AICA-094: 1728 KiB in two chunks, the 1600 KiB figure is superseded).
 9. **Voice budget.** Walking adds footsteps, doors, and ambience loops to the knock and tone set. Is 64 voices enough at the peak? Ledger: AICA-001.
 10. **Screen and sound clock.** Which clock drives the picture and which drives the sound when the player controls the timing? Screen cues currently follow the script clock; a walkable version needs one rule.
 
