@@ -39,10 +39,15 @@ enum {
     AL_EV_NONE = 0,
     AL_EV_STEP,                          /* footstep: arg = surface tag, pos = foot */
     AL_EV_FIRE,                          /* shot: arg = weapon, pos = muzzle */
-    AL_EV_IMPACT,                        /* shot hit: arg = surface tag, pos = hit point */
+    AL_EV_IMPACT,                        /* hit: arg = surface tag, pos = hit point; id low byte
+                                            = variant, high byte = strength (al_phys.h, 0 = not
+                                            given) */
     AL_EV_DOOR,                          /* portal opened or closed: arg 1 open, 0 closed;
                                             id = portal index */
-    AL_EV_ONESHOT                        /* any other sound: id = sound index */
+    AL_EV_ONESHOT,                       /* any other sound: id = sound index; arg = strength
+                                            (al_phys.h, 0 = not given) */
+    AL_EV_ROLL                           /* roll: id = body, arg = speed in 0.05 m/s (0 = end),
+                                            pos = its centre */
 };
 
 /* A sound event. */
