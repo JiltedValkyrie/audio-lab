@@ -13,7 +13,7 @@ sources: [KallistiOS pvr.h pvr_default_params and pvr_buffers.c buffer layout; s
 
 ## Reserve
 
-1,024 KB free minimum after load (Lead, 2026-12-04). A build that leaves less is sent back.
+1,024 KB free minimum after load. A build that leaves less is sent back.
 
 ## The PVR's own buffers
 
@@ -45,4 +45,4 @@ Free after all of it: 5,658,368 B, against the 1,024 KB reserve (COMPUTED). Meas
 
 Palette RAM: all four 8-bit banks (4 x 256 entries) hold the relief greys (wiki/modules/game-nmap.md); no bank is free.
 
-Main RAM of the relief cells at `GV_NM_CELLS` 50: 9,200 B. Demo ELF bss 94,188 B against 91,948 B for a clean build of 68dc415: +2,240 B (MEASURED, sh-elf-size, both KOS builds 2026-12-04).
+Main RAM of the view frame: strip vertices 2,048 x 24 B = 49,152 B, relief cells 55 x 184 B = 10,120 B. Demo ELF bss 109,932 B (MEASURED, sh-elf-size, 2026-12-04): +15,744 B against the palette batch (94,188 B), of which vertex buffer +12,288, cells +920, vertex colours (lv_col) +2,528. Measured on a clean export of 32afebf with and without the split (tools/level_bake.py, level_data.c, level_data.h, game_ao.c, game_view.h caps). ELF text 371,524 -> 394,828 B (+23,304): level_data.o +23,112 (vertices +632 x 16 = 10,112, vertex lights +632 x 6 = 3,792, faces +153 x 20 = 3,060, occluder boxes -19 x 24 = -456, cut-point blends `lv_blend` 550 x 12 = 6,600, count 4), game_ao.o +292 (the blend), game_view.o -44, alignment -56. The text is the const level tables and code, read-only, in main RAM like the rest of the image. Main RAM total +39,048 B. Start-up occlusion bake: 3,325,504 box tests against 3,351,680 before the split (the cut points blend, cast no rays), PC 26 to 27 ms against 28 to 29 ms; the SH-4 time is the boot line `AO: ...`, OPEN. Main RAM free at load end, COMPUTED from the image only: 16,777,216 B - 65,536 B below the load address - ELF 510,592 B (text 394,828 + data 5,832 + bss 109,932; 471,544 B before the split) = 16,201,088 B, less the KOS thread stacks and the audio side's heap. The walk side frees its load buffers (tiles, heights, greys). No boot line prints main RAM yet, so the true figure is OPEN.

@@ -11,7 +11,7 @@
 #include "game_move.h"
 #include "game_nmap.h"
 
-#define GV_MAX_VERTS  1536     /* cap for strip vertices a frame */
+#define GV_MAX_VERTS  2048     /* cap for strip vertices a frame */
 #define GV_MAX_STRIPS 512
 #define GV_NEAR       0.15f
 #define GV_TANX       0.80f       /* side planes, slightly wider than the 75 degree view (tan 37.5 = 0.77, 320/417) */
@@ -31,7 +31,7 @@ typedef struct { float x, y, z, k; int room; } gv_light_t;
 /* Normal map cells (game_nmap.h): the faces of the muzzle's room whose tile has a height (lv_tex_height), within GV_LIGHT_R of the muzzle, while the light is on and the
  * maps are in video memory. A cell is NOT also in the strips: game_render.c draws it as a flat level (opaque), the grey passes, then its tile. Vertices are the face's, in order round the edge
  * (24 B each, the layout of sh4der_normalmap_vert_t: x, y, z = 1/depth, u, v, argb = the lit picture colour). */
-#define GV_NM_CELLS  50                   /* cap for lit cells a frame */
+#define GV_NM_CELLS  55                   /* cap for lit cells a frame */
 #define GV_NM_VERTS  6
 typedef struct { float x, y, z, u, v; uint32_t argb; } gv_cvert_t;
 /* n corners; tex its LV_TEX_* tile, hgt that tile's height in HEIGHT.BIN; np grey passes:

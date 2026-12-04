@@ -21,6 +21,13 @@ typedef struct { int a, b; float x0, y0, x1, y1, h; int portal; int open; } lv_e
 typedef struct { float x, y, z; int16_t u, v; } lv_vert_t;    /* 16 B; u, v: texture coordinates 8.8 fixed (256 = one repeat of the face's tile) */
 typedef struct { uint8_t a[3], l[3]; } lv_vlit_t;              /* a vertex's light parts 0..255: a = ambient (darkened by the occlusion), l = half the lamp light */
 typedef struct { float lo[3], hi[3]; } lv_box_t;               /* an occluder box for the start-up occlusion bake, metres */
+/* A cut point of a panel wall: vertex v takes the colour its whole face drew there, the blend of
+ * corner vertices c[0..2] with weights w[0..2] (sum 255). */
+typedef struct {
+    uint16_t v;
+    uint16_t c[3];
+    uint8_t w[3];
+} lv_blend_t;
 typedef struct { int on, rays; float reach; int look; } lv_ao_t;   /* occlusion: on (0 = flat tones), rays a point, reach metres, look (SH4DER_AOLOOK_*) */
 /* texture id: tools/level_tex.py TILES order + 1 (level_bake.py checks it); 0 untextured */
 enum {
@@ -47,6 +54,8 @@ extern const lv_vert_t lv_vert[];
 extern const lv_face_t lv_face[];
 extern const lv_vlit_t lv_vlit[];
 extern uint32_t lv_col[];                                      /* RAM: vertex colours 0xAARRGGBB, written once by gao_bake (game_ao.c) */
+extern const int lv_blend_count;
+extern const lv_blend_t lv_blend[];                            /* sorted by v */
 extern const int lv_box_count;
 extern const lv_box_t lv_box[];
 extern const lv_ao_t lv_ao;

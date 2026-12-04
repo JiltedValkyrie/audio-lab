@@ -86,15 +86,17 @@ Same sweep, 8 tiles, the five heights of `tools/level_tiles.py` (loud set), dial
 | Most headers a frame | 6 | 21 |
 
 - **Edge step at shared corners of coplanar cells** (level = flat + grey x map at the corner's uv, height tiles of level_tiles.py with the rim fix, in this commit): same height 1,820,979 corners, none over 1 grey. Across heights 1,177,954 corners: wall_repair against wall / wall_base 0 over 1 grey (was 22,301; rim fix in level_tiles.py, in this commit); wall_repair_b 5,929 over 1 grey, 3,177 over 4, worst 33.0. Cause: the bake, not the tile: 228 wall faces cross a 2 m panel line and take their tile from the face centre, so one panel shows two tiles. Fix (split the faces at the panel lines in tools/level_bake.py) has its own review. Open.
+- **Walls cut at the panel lines** (tools/level_bake.py split_panels, 2026-12-04): a wall face over a 2 m panel line is cut there only where the panels on the two sides take different tiles; 127 faces -> 280 pieces, level 940 -> 1,093 faces, 3,257 -> 3,889 vertices; face area per room unchanged. Edge step after it: same height 2,003,545 corners, cross height 980,361, none over 1 grey (worst 0.61). Relief TA a lit frame mean 5,646 B, max 21,696 B, max 44 cells, 184 draws. Level view vertices worst 1,127 -> 1,475, strips worst 321 -> 405 (MEASURED, host).
+- **ELF text of the split:** +23,304 B (371,524 -> 394,828; clean export of 32afebf against the same plus the split, MEASURED sh-elf-size). Source, level_data.o +23,112 B: vertices +632 x 16 B = 10,112, vertex lights (lv_vlit) +632 x 6 B = 3,792, faces +153 x 20 B = 3,060, occluder boxes -19 x 24 B = -456 (601 -> 582), cut-point blends (lv_blend, [occlusion](game-ao.md)) 550 x 12 B = 6,600 and its count 4; game_ao.o +292 B (the blend), game_view.o -44 B, alignment -56 B.
 - **Cells by tile:** wall 472,765, wall_base 231,156, wall_streak 132,811, wall_repair 24,702, wall_repair_b 19,538, floor_lane 52,782.
 - **Map scale (largest slope):** wall 0.496 / 0.496, wall_base 0.502 / 0.496, wall_repair 0.484 / 0.484, wall_repair_b 0.484 / 0.484, floor_lane 0.495 / 0.502.
 - **Floor, ON / OFF:** corridor views at pitch -0.35 and -0.9 (C07-C10), the darkest floor pixel 0.78 of the picture with the soft banks, 0.71 at the wall's dial; no pixel under 0.5 in either.
-- **Cell size:** 184 B (corner bytes, tex and height), 50 cells = 9,200 B.
+- **Cell size:** 184 B (corner bytes, tex and height), 55 cells = 10,120 B.
 - **CPU:** one half vector per corner instead of per face (ESTIMATE).
 - **VRAM:** five heights x 2 grey maps x 4,096 B = 40,960 B (8-bit twiddled; the four palette banks are palette RAM, not VRAM). Walls only it was 4 maps, 16,384 B.
 - **RAM at load:** temporary peak of the maps 32,768 B, one height at a time (walls only: 40,960 B). The tile load before it holds TILES.BIN, 65,536 B, and frees it first. Resident 0.
-- **Cell cap:** `GV_NM_CELLS` 50 = the worst lit cells of a frame, 40 (five heights and floor_lane, 146,768-pose sweep), x 1.25.
-- **bss of the demo ELF at cap 50:** 94,188 B, +2,240 B against a clean build of 68dc415 (MEASURED, sh-elf-size, KOS builds 2026-12-04).
+- **Cell cap:** `GV_NM_CELLS` 55 = the worst lit cells of a frame, 44 (five heights, floor_lane, walls cut at the panel lines; 146,768-pose sweep), x 1.25.
+- **bss of the demo ELF:** 109,932 B with `GV_NM_CELLS` 55 and `GV_MAX_VERTS` 2,048 (MEASURED, sh-elf-size, KOS build 2026-12-04).
 - **Draws:** a cell costs the flat level, one grey pass a map it uses (two, three or four), and the picture.
 - **Joint, ON minus OFF:** measured 0-125 mm either side of the 2 m joint, 1 m from the wall, gain 1.5. Above the joint +3.9 / +3.8 grey and below it -3.7 / -4.0, on the +x / -x wall. The same side is lit on both walls: the muzzle is below the joint, so the chamfer facing down lights.
 - **Strength:** corner H gives about a third of the b8 relief at gain 1.5, because the face-centre H overstated it. Gain 4.5 gives the same overall strength as b8: mean |ON - OFF| 5.3 / 4.2 against 5.0 / 3.9. At gain 4.5 the joint bands are +11.5 / -12.4 and +11.2 / -12.6 grey.
@@ -103,10 +105,18 @@ Same sweep, 8 tiles, the five heights of `tools/level_tiles.py` (loud set), dial
 
 The strips and the cells live in one `gv_frame_t`, built once a frame by `gv_build`.
 
-- **RAM:** strip vertices 1,536 x 24 B = 36,864 B + strip lengths 1,024 B + strip textures 512 B = 38,400 B; cells 50 x 184 B = 9,200 B (COMPUTED from the types).
-- **Vertex cap:** `GV_MAX_VERTS` 1,536 = the worst view of the whole level, 1,206 vertices (host sweep, 136,224 poses), x 1.25, rounded up to 256 (MEASURED on host).
+- **RAM:** strip vertices 2,048 x 24 B = 49,152 B + strip lengths 1,024 B + strip textures 512 B = 50,688 B; cells 55 x 184 B = 10,120 B (COMPUTED from the types).
+- **Vertex cap:** `GV_MAX_VERTS` 2,048 = the worst view of the whole level, 1,475 vertices (walls cut at the panel lines; host sweep, 293,536 views: 0.25 m, 16 yaws, pitch 0 and -0.35), x 1.25 = 1,844, rounded up to 256. Worst strips 405, under `GV_MAX_STRIPS` 512 by the same rule (506) (MEASURED on host).
+- **Cap rule:** every per-frame cap is the worst measured on the whole-level host sweep x 1.25, rounded up; a change to the level or the cells re-runs the sweep and the cap follows.
 - **ELF code:** about 1.5 KB (ESTIMATE).
 - **CPU:** about 0.4 ms a frame with the hall in view, one FTRV a vertex (ESTIMATE).
+
+## Checks on the first boot
+
+| Check | What to look for | Status |
+|---|---|---|
+| T-junction hairline at the panel lines | a cut wall meets an uncut neighbour along a 2 m line, so a corner of one sits on the other's edge: look for a one-pixel line or sparkle along those lines, near and at a grazing angle (C07 west wall under the dip, R01 hall). Corners on another face's edge: 118 in the level, 31 before the cut (C07 17, C08 29, C09 10, C10 14, R01 30, R03 5, R05 13). Host check, MEASURED: a renderer of `game_view.c` output built with the host gcc (pixel-centre coverage, depth test, no anti-aliasing) counts a crack pixel as an undrawn pixel with drawn pixels on both sides in its row or column. 0 crack pixels at four C07 views (eye x, y, yaw, pitch in rad: 0.6, 10.2, 1.571, -0.45 at the west wall base (-1, 10, 0); 0.3, 6.5, 0.35, -0.30; 0.5, 13.5, 2.6, -0.35; -0.4, 10.0, 1.571, -0.9), before and after the cut. The host is exact to the float and the PVR is not, so only a boot settles it | OPEN |
+| Boot line `nmap: grey maps 10 x 4096 B` and five `nmap: height` lines | the five heights load, VRAM free after them | OPEN |
 
 ## Look values
 

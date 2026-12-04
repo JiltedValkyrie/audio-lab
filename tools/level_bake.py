@@ -221,6 +221,127 @@ def face_tex(matname, n, p, room):
     ou, ov = math.floor(min(us)), math.floor(min(vs))
     return name, [(int(round((u - ou) * 256)), int(round((v - ov) * 256))) for u, v in zip(us, vs)]
 
+PANEL_M = 2.0       # a wall panel: one tile repeat (REPEAT_M default), the grid panel_tile picks a tile for
+
+def clip_axis(p, cols, k, c, keep_low):
+    """Sutherland-Hodgman clip of a convex polygon p (with vertex colours cols) to coordinate k <= c (keep_low) or >= c.
+    Returns the kept polygon and its colours; new corners on the line take interpolated colours (rounded)."""
+    def inside(q):
+        return q[k] <= c + 1e-6 if keep_low else q[k] >= c - 1e-6
+    op, oc = [], []
+    for i in range(len(p)):
+        a, b = p[i], p[(i + 1) % len(p)]
+        ca, cb = cols[i], cols[(i + 1) % len(p)]
+        if inside(a):
+            op.append(a)
+            oc.append(ca)
+        if inside(a) != inside(b):
+            t = (c - a[k]) / (b[k] - a[k])
+            q = [a[j] + (b[j] - a[j]) * t for j in range(3)]
+            q[k] = c
+            op.append(q)
+            oc.append([int(round(ca[j] + (cb[j] - ca[j]) * t)) for j in range(3)])
+    return op, oc
+
+def panel_lines(q, k):
+    """The PANEL_M lines of coordinate k strictly inside polygon q."""
+    lo, hi = min(v[k] for v in q), max(v[k] for v in q)
+    return [PANEL_M * i for i in range(int(math.floor(lo / PANEL_M)) + 1, int(math.ceil(hi / PANEL_M)))
+            if lo + 1e-4 < PANEL_M * i < hi - 1e-4]
+
+def cell_tiles(q, cols, axes, tile_of):
+    """The set of tiles of the panels polygon q covers: q cut at every panel line of both axes, tile_of on each piece."""
+    pieces = [(q, cols)]
+    for k in axes:
+        out = []
+        for a, ac in pieces:
+            for c in panel_lines(a, k):
+                low, lowc = clip_axis(a, ac, k, c, True)
+                if len(low) >= 3:
+                    out.append((low, lowc))
+                a, ac = clip_axis(a, ac, k, c, False)
+            if len(a) >= 3:
+                out.append((a, ac))
+        pieces = out
+    return {tile_of(a) for a, _ in pieces}
+
+def split_panels(matname, n, p, cols, tile_of):
+    """A concrete or plaster wall face cut at PANEL_M lines of its two texture axes (face_tex: x faces y and z, y faces x and z)
+    only where the panels on the two sides take different tiles (tile_of: a piece's tile), so each piece shows one tile and
+    panels of the same tile stay one piece. Any other face comes back whole. Returns [(points, colours)], 3 or 4 corners each."""
+    if n[2] < -0.7 or n[2] > 0.7 or not ("concrete" in matname or "plaster" in matname):
+        return [(p, cols)]
+    ax = max(range(3), key=lambda k: abs(n[k]))
+    axes = [j for j in range(3) if j != ax]
+
+    def rec(q, qc):
+        if len(cell_tiles(q, qc, axes, tile_of)) < 2:
+            return [(q, qc)]
+        best = None
+        for k in axes:
+            for c in panel_lines(q, k):
+                low = clip_axis(q, qc, k, c, True)
+                high = clip_axis(q, qc, k, c, False)
+                if len(low[0]) < 3 or len(high[0]) < 3:
+                    continue
+                score = (len(cell_tiles(*low, axes, tile_of)) == 1) + (len(cell_tiles(*high, axes, tile_of)) == 1)
+                if best is None or score > best[0]:
+                    best = (score, low, high)
+        if best is None:
+            return [(q, qc)]
+        return rec(*best[1]) + rec(*best[2])
+
+    return [f for piece in rec(p, cols) for f in fan_quads(*piece)]
+
+def fan_quads(p, cols):
+    """A convex polygon as a fan of quads and at most one triangle from its first corner (lv_face_t holds 3 or 4 corners).
+    Returns [(points, colours)], the polygon itself when it has 3 or 4 corners."""
+    out = []
+    k = 1
+    while k < len(p) - 1:
+        j = min(k + 2, len(p) - 1)
+        ids = [0] + list(range(k, j + 1))
+        out.append(([p[i] for i in ids], [cols[i] for i in ids]))
+        k = j
+    return out
+
+def strip_tris(n):
+    """The triangles game_view.c draws a face of n corners as: its zig-zag order 0, 1, n-1, 2, n-2, ... taken three at a time."""
+    order = [0]
+    i = 1
+    j = n - 1
+    while len(order) < n:
+        order.append(i)
+        i += 1
+        if len(order) < n:
+            order.append(j)
+            j -= 1
+    return [order[k:k + 3] for k in range(n - 2)]
+
+def old_blend(p, q):
+    """Point q on polygon p as the face drew it whole: [(corner, weight)] of the drawn triangle that holds q, weights summing to 255."""
+    for t in strip_tris(len(p)):
+        a, b, c = (p[k] for k in t)
+        v0 = [b[j] - a[j] for j in range(3)]
+        v1 = [c[j] - a[j] for j in range(3)]
+        v2 = [q[j] - a[j] for j in range(3)]
+        dot = lambda x, y: sum(x[j] * y[j] for j in range(3))
+        d00, d01, d11, d20, d21 = dot(v0, v0), dot(v0, v1), dot(v1, v1), dot(v2, v0), dot(v2, v1)
+        den = d00 * d11 - d01 * d01
+        if abs(den) < 1e-12:
+            continue
+        l1 = (d11 * d20 - d01 * d21) / den
+        l2 = (d00 * d21 - d01 * d20) / den
+        ls = [1.0 - l1 - l2, l1, l2]
+        if min(ls) < -1e-6:
+            continue
+        ls = [max(0.0, x) for x in ls]
+        w = [int(math.floor(x * 255 / sum(ls))) for x in ls]
+        for k in sorted(range(3), key=lambda k: w[k] - ls[k] * 255 / sum(ls))[:255 - sum(w)]:
+            w[k] += 1                                   # largest remainders take the rounding, so the weights sum to 255
+        return list(zip(t, w))
+    raise SystemExit("a cut point %s lies outside the face it was cut from" % (q,))
+
 def stain_scale(room, n, p):
     """Colour scale of each vertex for the hall stain: STAIN's scale on the top corners of its panels, 1 elsewhere."""
     s_room, s_ax, s_plane, s_x, s_z, k = STAIN
@@ -364,6 +485,8 @@ def main(a):
     detail = door_detail(d, rooms, idx)
     print("door jambs and thresholds: %d quads (%s)" % (sum(len(v) for v in detail.values()), ", ".join("%s %d" % (k, len(v)) for k, v in sorted(detail.items()))))
     used = {}
+    nsplit = [0, 0]
+    parents, cuts = [], []
     for r in rooms:
         m = r["mesh"]; v0 = len(verts); f0 = len(faces)
         cx = [(r["bounds_min"][k] + r["bounds_max"][k]) / 2 for k in range(3)]
@@ -371,7 +494,26 @@ def main(a):
         for f in m["faces"]:
             p, n = face_normal(r, f, cx)
             own.append((p, n, [m["colors"][i] for i in range(f["v"], f["v"] + f["n"])], f["mat"]))
+        whole = []
         for p, n, cols, mat in own + sealed.get(r["id"], []):      # its own faces, then the mirrored walls it sees from behind
+            mname = d["materials"][mat]["name"]
+            parts_ = split_panels(mname, n, p, cols, lambda q, mname=mname, n=n, rid=r["id"]: face_tex(mname, n, q, rid)[0])
+            par = None
+            if len(parts_) > 1:
+                nsplit[0] += 1
+                nsplit[1] += len(parts_)
+                par = {"p": p, "corner": {}}
+                parents.append(par)
+            whole += [(q, n, qc, mat, par) for q, qc in parts_]
+        for p, n, cols, mat, par in whole:
+            if par is not None:         # a piece of a cut face: its corners at the face's own corners keep their colour, the rest blend them
+                for k, q in enumerate(p):
+                    key = tuple(round(x, 4) for x in q)
+                    own = [i for i, c in enumerate(par["p"]) if tuple(round(x, 4) for x in c) == key]
+                    if own:
+                        par["corner"].setdefault(own[0], len(verts) + k)
+                    else:
+                        cuts.append((len(verts) + k, par, q))
             dd = -sum(n[k] * p[0][k] for k in range(3))
             name, uv = face_tex(d["materials"][mat]["name"], n, p, r["id"])
             tex = tile_id(name) if name else 0
@@ -380,6 +522,7 @@ def main(a):
                 c = [int(round(x * s)) for x in c]
                 verts.append((p[k], 0xFF000000 | (c[0] << 16) | (c[1] << 8) | c[2]))
                 uvs.append(uv[k])
+            assert 3 <= len(p) <= 4, "room %s: a face with %d corners; lv_face_t and game_view.c take 3 or 4" % (r["id"], len(p))
             faces.append((len(verts) - len(p) - v0, len(p), n, dd, tex))
             if not (r["id"] in ao["roof_open"] and (n[2] < -0.7 or min(q[2] for q in p) > 3.9)):
                 occl.append((p, n))
@@ -390,6 +533,14 @@ def main(a):
                 uvs.append((0, 0))
             faces.append((len(verts) - len(p) - v0, len(p), n, dd, 0))
         rinfo.append((v0, len(verts) - v0, f0, len(faces) - f0))
+    print("panel walls cut at the %g m lines: %d faces into %d pieces" % (PANEL_M, nsplit[0], nsplit[1]))
+    blend = []
+    for gi, par, q in cuts:
+        bw = old_blend(par["p"], q)
+        assert all(w == 0 or c in par["corner"] for c, w in bw), "a cut face corner has no piece vertex"
+        blend.append((gi, [(par["corner"].get(c, gi), w) for c, w in bw]))
+    blend.sort()
+    print("cut points that take the whole face's blend: %d" % len(blend))
     print("faces by tile: %s" %", ".join("%s %d" % (k or "none", v) for k, v in sorted(used.items(), key=lambda kv: str(kv[0]))))
     boxes = level_boxes(occl) if lit_on else []
     parts = [((v[1] >> 16) & 255, (v[1] >> 8) & 255, v[1] & 255, 0, 0, 0) for v in verts]      # --flat: the tone as A, no lamp part
@@ -457,6 +608,13 @@ def main(a):
         w("    " + " ".join("{ {%d,%d,%d}, {%d,%d,%d} }," % p for p in parts[k:k + 4]))
     w("};")
     w("uint32_t lv_col[%d];   /* RAM: the vertex colours, written by game_ao.c at start */" % len(verts))
+    w("const int lv_blend_count = %d;" % len(blend))
+    w("const lv_blend_t lv_blend[%d] = {   /* cut points of panel walls, by vertex: the vertex, then three corners of its face and weights (sum 255) */" % max(1, len(blend)))
+    for gi, bw in blend:
+        w("    { %d, {%d,%d,%d}, {%d,%d,%d} }," % (gi, *[c for c, _ in bw], *[x for _, x in bw]))
+    if not blend:
+        w("    { 0, {0,0,0}, {0,0,0} },")
+    w("};")
     w("const int lv_box_count = %d;" % len(boxes))
     w("const lv_box_t lv_box[%d] = {   /* occluder boxes for the start-up occlusion bake: low corner, high corner (metres) */" % max(1, len(boxes)))
     for lo, hi in boxes:

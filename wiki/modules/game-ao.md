@@ -6,10 +6,10 @@ sources: [src/demo/walk/game_ao.c/.h; tools/level_bake.py; tools/level_ao.c; thi
 ---
 # Level occlusion baked at start (game_ao)
 
-**What you will learn:** how the walk level's corner darkening is made on the console when the game starts, what the build step prepares for it, what it costs, how close it is to the earlier PC bake, and why each choice was made.
+**What you will learn:** how the walk level's corner darkening is made at start on the SH-4, what the build step prepares for it, what it costs, how close it is to the earlier PC bake, and why each choice was made.
 **For:** anyone changing the level, its light, or the occlusion look.
 
-The level's vertex colours are made in two halves. The PC bake (`tools/level_bake.py` with `tools/level_ao.c`) lights every vertex with the lamps and their shadows and stores two light parts. The console then casts the occlusion rays itself, once, before the first frame (`gao_bake` in `src/demo/walk/game_ao.c`), and mixes the parts into the colours the view draws.
+The level's vertex colours are made in two halves. The PC bake (`tools/level_bake.py` with `tools/level_ao.c`) lights every vertex with the lamps and their shadows and stores two light parts. The SH-4 then casts the occlusion rays itself, once, before the first frame (`gao_bake` in `src/demo/walk/game_ao.c`), and mixes the parts into the colours the view draws.
 
 ## The colour of a vertex
 
@@ -19,7 +19,7 @@ The level's vertex colours are made in two halves. The PC bake (`tools/level_bak
 |---|---|---|
 | A | base tone x gain x ambient (the part the occlusion darkens), 0..255 a channel | PC, `level_ao.c` |
 | Lh | half the lamp light: base x gain x 0.5 x sum of lamps n.l (1 - d / range)^2, shadowed | PC, `level_ao.c`, shadow rays with `sh4der_raytri.h` |
-| a | open share at the vertex, 0 closed .. 1 open: `sh4der_aobake_open(byte, 0)` | console, `sh4der_aobake_bytes` |
+| a | open share at the vertex, 0 closed .. 1 open: `sh4der_aobake_open(byte, 0)` | SH-4 at start, `sh4der_aobake_bytes` |
 | look | `sh4der_aolook_share`: PLAIN (a), STRONG (a squared), DEEP (a to the fourth) | cfg key `ao_strength` 1, 2 or 4 |
 
 This is the same formula as the earlier one-step PC bake (`amb x ao^s + lamps x (0.5 + 0.5 ao)`), split so that only `a` is needed at start. Storing two bytes a channel instead of one final byte rounds twice: up to 1 step a channel.
@@ -51,6 +51,15 @@ This is the same formula as the earlier one-step PC bake (`amb x ao^s + lamps x 
 - Only the boxes within reach + push (2.52 m) of the point are tested: they are copied into a list of at most 256 (`GAO_NEAR_MAX`); the stats count a point with more.
 - A point that comes out closed (byte 0: it started inside a box, for example a roof face whose normal points into a wall) is baked once more from 0.3 of the way to the face middle.
 
+## Cut points of panel walls
+
+`level_bake.py` cuts concrete and plaster walls at the 2 m panel lines where the tile changes (see [Normal map](game-nmap.md)). A corner of a piece that is not a corner of the whole face is a cut point (550 in export v5c). A cut point casts no rays: after the bake, `blend_cuts` gives it the colour the whole face drew at that spot, the blend of three of the face's corners.
+
+- **The table:** `lv_blend` in `level_data.c`, one entry per cut point, sorted by vertex: the vertex, three corner vertices, three weights summing to 255. The weights are the point's place in the triangle that `game_view.c` draws the whole face with (its zig-zag order 0, 1, n-1, 2, ...: a quad is drawn split along its 1-3 diagonal), so the blend is the old fill, not a new shade.
+- **The corners** keep their own sample. One corner sits in one piece, so its sample point moves toward that piece's middle: the corners change by at most 8 a channel.
+- **Why:** the first cut sampled every cut point on its own. That gave each panel its own darkening, and at the panel lines the shade changed slope; with the bright top band of C07 it read as banding. A smooth wall reads better than a panel-wise one, so a cut point keeps the old blend.
+- **Seams:** the pieces of one face give a shared cut point the same recipe, so the same colour. Where two whole faces meet on a plane each blends its own corners, as two faces did before the cut.
+
 ## Walls seen from behind
 
 A face is drawn from its front only. Where a wall face's back lies inside another room and that room has no face of its own over the spot, the other room would see a hole. `seal_walls` in `level_bake.py` adds a mirrored copy of such a face to that room. In the level up to export v5c this is 2 faces: room R05's wall at x = 1, y -15..-13, which closed a 2 m gap in corridor C08's east wall next to the closet door (seen on the right from the spawn point). That gap was in the level data from export v4 on, so images b7 and b8 show it too.
@@ -59,21 +68,33 @@ A face is drawn from its front only. Where a wall face's back lies inside anothe
 
 | Item | Value | Status |
 |---|---|---|
-| Vertices (export v5c) | 3,213 | FACT |
-| Boxes (export v5c) | 601: 337 slabs, 264 stair treads | MEASURED (bake output) |
-| Box tests | 3,328,704 (64 rays x boxes in reach, all vertices) | MEASURED (host) |
-| Most boxes in reach of one point | 225, none over the 256 cap | MEASURED (host) |
-| Time on a PC | 30 ms | MEASURED (host, not the SH-4) |
+| Vertices (export v5c, panel walls cut at the 2 m lines) | 3,889 (3,257 before the cut) | FACT |
+| Boxes (export v5c) | 582: 318 slabs, 264 stair treads (601 and 337 before the cut: the pieces of a wall plane now merge into fewer rectangles) | MEASURED (bake output) |
+| Vertices that cast rays | 3,339; the 550 cut points blend | FACT |
+| Box tests | 3,325,504 (64 rays x boxes in reach, vertices that cast rays); 3,351,680 before the cut. With every cut point sampled it was 4,260,864 | MEASURED (host) |
+| Most boxes in reach of one point | 231, none over the 256 cap | MEASURED (host) |
+| Time on a PC | 26 to 27 ms (28 to 29 ms before the cut, 32 to 37 ms with every cut point sampled), two runs each | MEASURED (host, not the SH-4) |
 | Time on the SH-4 | printed once at boot: `AO: <verts> verts <boxes> boxes <tests> box tests <ms> ms ...` | OPEN until a boot |
-| Wedges left (export v4 and v5c) | x -1 0.045 / 0.043 m2, x 1 0.054 / 0.051, x 21 0.016 / 0.015, y 10 0.013 / 0.014 (uncovered / covered too much) | MEASURED (bake output) |
+| Wedges left (export v4 and v5c) | x -1 0.045 / 0.043 m2 (0.055 / 0.051 after the panel cut), x 1 0.054 / 0.051, x 21 0.016 / 0.015, y 10 0.013 / 0.014 (uncovered / covered too much) | MEASURED (bake output) |
 | Colour change from the 0.05 m step | max 9 a channel, mean 0.04, 55 of 3,736 vertices change at all, against the same method at a 0.01 m step (2,780 boxes); a finer step of the same method, not a ground truth | MEASURED (host, export v4) |
 | Against the earlier triangle bake | outside R03 max 10 a channel, mean 0.50, worst at C07 (+-1, 7, 4); R03 max 76 at the corners of the roof the export no longer has | MEASURED (host, export v4, PLAIN) |
-| RAM | bss: `lv_col` 4 B a vertex + gather list 6,144 B + rays 768 B | FACT |
+| Against the earlier triangle bake, occlusion byte, export v5c | before the cut: mean 0.35, max 33, 1 vertex over 32. After: vertices that cast rays mean 0.37, max 33, 1 over 32; cut points mean 4.20, max 76, 30 over 32 (a blend, not a sample: the triangle bake samples every point, the old fill did not) | MEASURED (host, triangle bake on the same vertices) |
+| The cut against the old colours | a vertex at an old spot (same position and face): max 8 a channel, mean 0.07, 175 of 3,339 change (the box set changed). A cut point against the old fill at that spot: max 3, mean 0.79, none over 4 (sampled on its own it was max 36.5, mean 2.95, 88 over 4) | MEASURED (host) |
+| Seams at cut points | 187 shared spots: 103 inside one face, colour spread 0; 84 where two whole faces meet, max 12, mean 1.20 (before the cut, faces met with spread up to 20) | MEASURED (host) |
+| 565 without dither | the dim ramps band the same before the cut and after the blend: C07 views, green run length mean 14.2 / 14.7 px and 14.9 / 15.5 px, max 207 / 207 px and 222 / 214 px. The game draws with dither on (`vid_set_dithering`) | MEASURED (host, frame cut to 565 by truncation) |
+| RAM | bss: `lv_col` 4 B a vertex + gather list 6,144 B + rays 768 B + blend cursor 4 B. Read-only: `lv_blend` 12 B a cut point (6,600 B), the blend code 292 B | FACT (sh-elf-size, sh-elf-nm) |
 | VRAM, sound RAM, TA | 0 | FACT |
+
+### How the export v5c numbers were taken
+
+- **Bake on a PC:** `game_ao.c` and the baked `level_data.c` built with the host gcc (SH4ZAM's portable C path), `gao_bake` run once, its stats and the time printed, every vertex's position, colour and occlusion byte written to a file. Run for the level before the cut, with every cut point sampled, and with the blend.
+- **Triangle bake:** the earlier one-step PC bake (lamp and occlusion rays against every triangle) run on the vertex file `level_bake.py` writes for `level_ao.c`, so both bakes see the same vertices.
+- **Colour compares:** a vertex at an old spot is matched by position and face normal; a cut point is compared with the old face's fill at that spot (same normal, the drawn triangle that holds it, the old corner colours).
+- **Stills:** a host renderer of `game_view.c` output (strips, perspective-correct texture, depth test) at four C07 views; the 565 check cuts its frame to 5-6-5 bits.
 
 ## Why it is built this way
 
-- **At start, not on the PC:** the occlusion is the console's own work from the level geometry, so a level change needs no PC ray bake, and the look curve can change without a rebake of the bytes.
+- **At start, not on the PC:** the occlusion is the SH-4's own work at start from the level geometry, so a level change needs no PC ray bake, and the look curve can change without a rebake of the bytes.
 - **Lamps on the PC:** lamp shadows test every triangle; on the SH-4 that would be tens of millions of tests and the triangle table in RAM. The lamps do not move, so their light is fixed at build time.
 - **Boxes, gathered:** boxes are what the library tests exactly; testing only the boxes in reach cuts the tests by about 10 times against all boxes.
 - **0.05 m step:** a finer step (0.01 m) gives 4.6 times the boxes and 4 times the tests (14,993,408) for a change of at most 9 a channel at 55 vertices.

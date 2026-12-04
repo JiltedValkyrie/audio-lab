@@ -3,6 +3,8 @@
  * point, the boxes in reach of it (copied to a short list), one sh4der_aobake_bytes call and the
  * colour. A point that comes out closed is baked once more from deeper in its face.
  * The ray set is made once (sh4der_aobake_rays); the maths is SH4ZAM's.
+ * The cut points of panel walls (lv_blend) cast no rays: they take the blend of their face's
+ * corners, the colour the whole face drew there.
  *
  * Use: gao_bake(&stats) once at start (see game_ao.h).
  */
@@ -17,6 +19,46 @@
 
 static float dirs[GAO_RAYS_MAX][3];
 static sh4der_aobake_box_t near_box[GAO_NEAR_MAX];
+static int next_cut;                    /* the first lv_blend entry the bake has not passed yet */
+
+/* 1 if vertex vi is a cut point (lv_blend); vi must not go down between calls in one bake. */
+static int is_cut(int vi) {
+    while (next_cut < lv_blend_count && lv_blend[next_cut].v < vi) {
+        ++next_cut;
+    }
+    return next_cut < lv_blend_count && lv_blend[next_cut].v == vi;
+}
+
+/* One 8-bit channel at bit shift sh of the blend b of three corner colours (weights sum 255). */
+static uint32_t blend_channel(const lv_blend_t *b, unsigned sh) {
+    uint32_t sum = 127u;
+
+    for (int k = 0; k < 3; ++k) {
+        sum += ((lv_col[b->c[k]] >> sh) & 255u) * b->w[k];
+    }
+    return (sum / 255u) << sh;
+}
+
+/* Writes lv_col (and bytes, if not NULL) of every cut point from its face corners, which must
+ * be baked already. */
+static void blend_cuts(uint8_t *bytes) {
+    for (int i = 0; i < lv_blend_count; ++i) {
+        const lv_blend_t *b = &lv_blend[i];
+
+        const uint32_t r = blend_channel(b, 16u);
+        const uint32_t g = blend_channel(b, 8u);
+
+        lv_col[b->v] = 0xFF000000u | r | g | blend_channel(b, 0u);
+        if (bytes) {
+            uint32_t sum = 127u;
+
+            for (int k = 0; k < 3; ++k) {
+                sum += (uint32_t)bytes[b->c[k]] * b->w[k];
+            }
+            bytes[b->v] = (uint8_t)(sum / 255u);
+        }
+    }
+}
 
 /* One colour channel: a x look + l x (1 + plain), rounded and held to 0..255. */
 static uint32_t channel(unsigned a, unsigned l, float look, float plain) {
@@ -102,6 +144,9 @@ static void bake_face(const lv_room_t *R, int fi, unsigned rays, gao_stats_t *st
         const int vi = R->v0 + F->v + k;
         uint8_t byte = 0;
 
+        if (is_cut(vi)) {
+            continue;
+        }
         for (int deep = 0; deep < 2 && byte == 0; ++deep) {
             float s[1][3];
 
@@ -147,9 +192,11 @@ void gao_bake(gao_stats_t *st, uint8_t *bytes) {
             }
         }
         st->verts = (unsigned)lv_vert_count;
+        blend_cuts(bytes);
         return;
     }
     sh4der_aobake_rays(dirs, rays);
+    next_cut = 0;
     for (int ri = 0; ri < lv_room_count; ++ri) {
         const lv_room_t *R = &lv_room[ri];
 
@@ -157,4 +204,5 @@ void gao_bake(gao_stats_t *st, uint8_t *bytes) {
             bake_face(R, fi, rays, st, bytes);
         }
     }
+    blend_cuts(bytes);
 }
