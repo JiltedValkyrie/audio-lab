@@ -49,7 +49,7 @@ typedef struct {
 extern const al_bed_room_t al_bed_rooms[AL_ROOMS];
 
 /* ------------------------------------------------------------------------------------------------
- * Outdoor beds (same file, same tool, tools/game_rooms.py OUTDOOR): sounds of the open-top room.
+ * Outdoor beds (tools/game_rooms.py OUTDOOR): sounds of the open-top room.
  * Each source has an inside bed (centre, enveloping) and an outside bed (one voice on the same
  * clip, panned to the opening the listener hears it through). al_out_edge holds, per lv_edge,
  * the shortest path from that opening's centre to the outdoor room through other openings.

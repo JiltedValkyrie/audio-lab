@@ -1,10 +1,28 @@
-/* Level tables baked by tools/level_bake.py from the Blender export (src/level_data.c, generated). All const, read-only, metres, z up. */
+/* level_data.h: the baked level tables of the walk demo.
+ *
+ * Declares the rooms, walls, openings, vertices, faces, lighting, puddles, flicker lamp and
+ * occlusion tables that tools/level_bake.py writes into level_data.c from the Blender export.
+ * Metres, z up; all const but lv_col and lv_flick_d. The bake reads the LV_TEX_* and LV_TAG_*
+ * names in order and checks them against its lists.
+ *
+ * Use: read the tables; game_ao.c fills lv_col once at load.
+ */
 #ifndef LEVEL_DATA_H
 #define LEVEL_DATA_H
 #include <stdint.h>
 
-typedef struct { const char *id; float bmin[3], bmax[3]; float plan[4]; /* x0,y0,x1,y1 */
-                 int v0, vn, f0, fn, s0, sn; } lv_room_t;      /* vertex/face/segment ranges */
+typedef struct {
+    const char *id;
+    float bmin[3];
+    float bmax[3];
+    float plan[4];           /* x0,y0,x1,y1 */
+    int v0;                  /* vertex range */
+    int vn;
+    int f0;                  /* face range */
+    int fn;
+    int s0;                  /* segment range */
+    int sn;
+} lv_room_t;
 /* surface tag for the mailbox: tools/level_bake.py TAGS order (level_bake.py checks it) */
 enum {
     LV_TAG_CONCRETE,
@@ -15,12 +33,51 @@ enum {
     LV_TAG_METAL,
     LV_TAG_WATER
 };
-typedef struct { float x0, y0, x1, y1; int tag; } lv_seg_t;     /* collision wall (starts below head height) */
-typedef struct { float x, y; int room, tag; } lv_floor_t;       /* floor face centre */
-typedef struct { int a, b; float x0, y0, x1, y1, h; int portal; int open; } lv_edge_t;   /* opening: floor span (x0,y0)-(x1,y1), height h */
-typedef struct { float x, y, z; int16_t u, v; } lv_vert_t;    /* 16 B; u, v: texture coordinates 8.8 fixed (256 = one repeat of the face's tile) */
-typedef struct { uint8_t a[3], l[3]; } lv_vlit_t;              /* a vertex's light parts 0..255: a = ambient (darkened by the occlusion), l = half the lamp light */
-typedef struct { float lo[3], hi[3]; } lv_box_t;               /* an occluder box for the start-up occlusion bake, metres */
+/* Collision wall (starts below head height). */
+typedef struct {
+    float x0;
+    float y0;
+    float x1;
+    float y1;
+    int tag;
+} lv_seg_t;
+/* Floor face centre. */
+typedef struct {
+    float x;
+    float y;
+    int room;
+    int tag;
+} lv_floor_t;
+/* Opening between rooms a and b: floor span (x0,y0)-(x1,y1), height h. */
+typedef struct {
+    int a;
+    int b;
+    float x0;
+    float y0;
+    float x1;
+    float y1;
+    float h;
+    int portal;
+    int open;
+} lv_edge_t;
+/* Vertex; u, v: texture coordinates 8.8 fixed (256 = one repeat of the face's tile). */
+typedef struct {
+    float x;
+    float y;
+    float z;
+    int16_t u;
+    int16_t v;
+} lv_vert_t;
+/* A vertex's light parts 0..255. */
+typedef struct {
+    uint8_t a[3];            /* ambient, darkened by the occlusion */
+    uint8_t l[3];            /* half the lamp light */
+} lv_vlit_t;
+/* An occluder box for the start-up occlusion bake, metres. */
+typedef struct {
+    float lo[3];
+    float hi[3];
+} lv_box_t;
 /* A cut point of a panel wall, or a puddle patch vertex: vertex v takes the colour the face under
  * it drew there, the blend of corner vertices c[0..2] with weights w[0..2] (sum 255). */
 typedef struct {
@@ -79,7 +136,13 @@ typedef struct {
     float depth;
     float xy[LV_PUDDLE_MAX][2];
 } lv_puddle_t;
-typedef struct { int on, rays; float reach; int look; } lv_ao_t;   /* occlusion: on (0 = flat tones), rays a point, reach metres, look (SH4DER_AOLOOK_*) */
+/* Occlusion settings. */
+typedef struct {
+    int on;                  /* 0 = flat tones */
+    int rays;                /* rays a point */
+    float reach;             /* metres */
+    int look;                /* SH4DER_AOLOOK_* */
+} lv_ao_t;
 /* texture id: tools/level_tex.py TILES order + 1 (level_bake.py checks it); 0 untextured */
 enum {
     LV_TEX_NONE,
@@ -93,9 +156,23 @@ enum {
     LV_TEX_FLOOR_LANE,
     LV_TEX_COUNT
 };
-typedef struct { int16_t v; uint8_t n, tex; float nx, ny, nz, d; } lv_face_t; /* v is relative to the room's first vertex; 3 or 4 vertices (n), tex = LV_TEX_*, d = plane constant; 20 B */
+/* Face: 3 or 4 vertices from v, plane (nx, ny, nz, d). */
+typedef struct {
+    int16_t v;               /* relative to the room's first vertex */
+    uint8_t n;               /* 3 or 4 */
+    uint8_t tex;             /* LV_TEX_* */
+    float nx;
+    float ny;
+    float nz;
+    float d;                 /* plane constant */
+} lv_face_t;
 
-extern const int lv_floor_count, lv_room_count, lv_seg_count, lv_edge_count, lv_vert_count, lv_face_count;
+extern const int lv_floor_count;
+extern const int lv_room_count;
+extern const int lv_seg_count;
+extern const int lv_edge_count;
+extern const int lv_vert_count;
+extern const int lv_face_count;
 extern const lv_room_t lv_room[];
 extern const uint8_t lv_room_order[];
 extern const lv_seg_t lv_seg[];
@@ -104,7 +181,7 @@ extern const lv_edge_t lv_edge[];
 extern const lv_vert_t lv_vert[];
 extern const lv_face_t lv_face[];
 extern const lv_vlit_t lv_vlit[];
-extern uint32_t lv_col[];                                      /* RAM: vertex colours 0xAARRGGBB, written once by gao_bake (game_ao.c) */
+extern uint32_t lv_col[];                     /* RAM: vertex colours 0xAARRGGBB, set by gao_bake */
 extern const int lv_blend_count;
 extern const lv_blend_t lv_blend[];                            /* sorted by v */
 extern const lv_wet_t lv_wet;
@@ -121,6 +198,6 @@ extern const lv_fixture_t lv_fixture[];
 extern const int lv_box_count;
 extern const lv_box_t lv_box[];
 extern const lv_ao_t lv_ao;
-extern const int lv_height_count;                              /* heights in HEIGHT.BIN (tools/level_tex.py HEIGHTS) */
-extern const int8_t lv_tex_height[LV_TEX_COUNT];               /* a texture id's height in HEIGHT.BIN, -1 = no relief */
+extern const int lv_height_count;                              /* heights in HEIGHT.BIN */
+extern const int8_t lv_tex_height[LV_TEX_COUNT];               /* height in HEIGHT.BIN, -1 none */
 #endif

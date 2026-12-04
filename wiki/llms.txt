@@ -36,8 +36,10 @@
 - [Muzzle-flash relief on the walls](modules/game-nmap.md): game_nmap, wall relief from the muzzle flash; axes, per-corner half vector, cap, cost
 - [Level drawing on the PVR](modules/game-render.md): game_render, headers, tiles, relief maps, list order, VRAM and TA cost, KOS path
 - [The Knock demo](modules/knock.md): cue table, engine actions, presets, screen states and cost, preview app
+- [Movement and collision](modules/game-move.md): game_move, walk, collision, footstep, room, floor tag, rays, cost
 - [Pistol and shot](modules/game-gun.md): game_gun, the walk demo's pistol, shot trace, ricochet and effects
 - [Night sky and skyline of the yard](modules/level-sky.md): level_sky, the generator of the yard's static night backdrop; format, cost, reasons
+- [Level tables](modules/level-data.md): level_data, baked level tables, enum check, record sizes
 - [Level detail tiles](modules/level-tiles.md): level_tiles, the eight generated tiles and the per-panel wall detail rule; cost, reasons
 - [Disc streaming check](modules/main.md): main, the default program; disc music through a RAM read-ahead ring into snd_stream
 - [Lock null test](modules/t0-lock.md): t0_lock, the retired by-ear key-on lock test, phases, numbers, cost
