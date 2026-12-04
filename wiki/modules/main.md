@@ -32,6 +32,8 @@ The default program (`APP=main`, the Makefile's default) shows one VQ still and 
 | The stage is 16 KB: one disc read, a CD sector multiple. | FACT | STAGE_BYTES | src/apps/main.c |
 | A reader thread owning all disc reads, with the poll copying from RAM only, follows the streaming notes from an earlier Dreamcast port. | REPORTED | docs/AUDIO.md, streaming section | docs/AUDIO.md |
 | The DT still has a 32-byte header; the data starts at (byte 9 + 1) x 32. | FACT | KOS utils/pvrtex/file_dctex.h | src/apps/main.c, still_load |
+| One behaviour change (print only): the VRAM print `TITLE: still ..., VRAM free %lu KB` divided by 1024; it now divides by 1000, so its KB matches the VRAM ledger (1 KB = 1000 B). The printed number is about 2.4 % larger for the same free VRAM; nothing else changes. | FACT | the printf in main; object diff: the divisor constant and nothing else | src/apps/main.c |
+| The style pass of main.c (braces, one statement and one declaration a line, long lines wrapped) changes no byte of any src object. | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 | src/apps/main.c |
 
 ## Open
 
