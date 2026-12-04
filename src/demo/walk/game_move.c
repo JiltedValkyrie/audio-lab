@@ -28,6 +28,7 @@ void gm_init(gm_state_t *s, float x, float y, float yaw) {
     s->x = x;
     s->y = y;
     s->z = 0.0f;
+    s->eye = GM_EYE;
     s->yaw = yaw;
     s->pitch = 0.0f;
     s->step_acc = 0.0f;
@@ -121,12 +122,17 @@ void gm_update(gm_state_t *s, const gm_input_t *in, float dt) {
     }
     s->pitch += in->look * GM_TURN * 0.5f * dt;
     s->pitch = shz_clampf(s->pitch, -1.0f, 1.0f);
+    /* the eye eases toward the held height at a steady rate */
+    float to = in->crouch ? GM_EYE_LOW : GM_EYE;
+    float rate = (GM_EYE - GM_EYE_LOW) / GM_CROUCH_S * dt;
+    s->eye += shz_clampf(to - s->eye, -rate, rate);
+    float speed = in->crouch ? GM_SPEED * GM_CROUCH_V : GM_SPEED;
     float sn;
     float cs;
     sincos_(s->yaw, &sn, &cs);
     /* facing (-sin yaw, cos yaw): yaw 0 = +y, CCW positive; right = (cos yaw, sin yaw) */
-    float vx = shz_vec2_cross(shz_vec2_init(in->sx, in->sy), shz_vec2_init(sn, cs)) * GM_SPEED;
-    float vy = shz_vec2_dot(shz_vec2_init(in->sx, in->sy), shz_vec2_init(sn, cs)) * GM_SPEED;
+    float vx = shz_vec2_cross(shz_vec2_init(in->sx, in->sy), shz_vec2_init(sn, cs)) * speed;
+    float vy = shz_vec2_dot(shz_vec2_init(in->sx, in->sy), shz_vec2_init(sn, cs)) * speed;
     float len2 = shz_vec2_magnitude_sqr(shz_vec2_init(in->sx, in->sy));
     if (len2 > 1.0f) {
         float k = 1.0f / sqrt_(len2);

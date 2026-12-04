@@ -29,7 +29,7 @@ sources: [KallistiOS pvr.h pvr_default_params and pvr_buffers.c buffer layout; s
 
 Texture pool: 8,388,608 - 2,599,168 = 5,789,440 B (COMPUTED; the boot line `GAME: VRAM free ... at start` measures it, less allocator overhead).
 
-The worst yard frame (about 80 KB of vertex data, plus about 16.5 KB for a mirror scene) uses under a fifth of one vertex buffer.
+A frame's vertex data sits in one set's vertex buffer (524,288 B). The worst yard frame is about 80,000 B, plus about 16,500 B for a mirror scene (ESTIMATE). The look batch adds, a frame: the first-person hands 10,112 B (12,800 B at their 400-triangle limit), the pistol's chrome pass 416 B, the ceiling light planes 384 B each (at most 5,376 B for all 14), the grain and vignette mesh 3,488 B. Worst frame with all of it: 80,000 + 16,500 + 12,800 + 416 + 5,376 + 3,488 = 118,580 B = 22.6 % of one vertex buffer, 405,708 B left (ESTIMATE: a sum of counted parts, not a count of one frame).
 
 ## Textures
 

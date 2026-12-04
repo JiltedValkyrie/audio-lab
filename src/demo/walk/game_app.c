@@ -3,10 +3,9 @@
  * Walks the Blender level in first person: pad -> movement and collision (game_move) -> room
  * id and visibility -> al_mbox listener and events for the audio thread (single producer: this
  * thread) -> view build (game_view) -> PVR (game_render). Pad: Y forward, A back, X / B strafe,
- * stick turn and look, D-pad turn and look, R fire, L held echo rings, START quit.
+ * stick turn and look, D-pad down held crouch, R fire, L held echo rings, START quit.
  *
- * Use: the walk demo's main; build with GAME_AUDIO for sound, GAME_STICK_WALK=1 for the old
- * stick layout.
+ * Use: the walk demo's main; build with GAME_AUDIO for sound.
  */
 #include <kos.h>
 #include <dc/maple/controller.h>
@@ -36,9 +35,6 @@ extern int al_spike_run(void);          /* after al_audio_stop: 0 when closed, -
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
-#ifndef GAME_STICK_WALK
-#define GAME_STICK_WALK 0               /* 1: the stick walks and strafes; 0: face buttons walk */
-#endif
 
 #define SPAWN_X 0.0f
 #define SPAWN_Y -19.5f                  /* corridor S, far end, facing the hall */
@@ -156,21 +152,14 @@ int main(void) {
             break;
         }
         prev_buttons = b;
-        gm_input_t in = { 0, 0, 0, 0 };
+        gm_input_t in = { 0, 0, 0, 0, 0 };
         if (st) {
             /* face diamond: Y top = forward, A bottom = back; X left, B right = strafe */
             in.sy = (b & CONT_Y ? 1.0f : 0.0f) - (b & CONT_A ? 1.0f : 0.0f);
             in.sx = (b & CONT_B ? 1.0f : 0.0f) - (b & CONT_X ? 1.0f : 0.0f);
-            /* D-pad: turn (left = +yaw, counter-clockwise positive) and look */
-            in.turn = (b & CONT_DPAD_LEFT ? 1.0f : 0.0f) - (b & CONT_DPAD_RIGHT ? 1.0f : 0.0f);
-            in.look = (b & CONT_DPAD_UP ? 1.0f : 0.0f) - (b & CONT_DPAD_DOWN ? 1.0f : 0.0f);
-#if GAME_STICK_WALK
-            in.sx += axis(st->joyx);
-            in.sy += -axis(st->joyy);
-#else
+            in.crouch = (b & CONT_DPAD_DOWN) != 0;
             in.turn += -axis(st->joyx);                        /* stick left = turn left */
             in.look += -axis(st->joyy);                        /* stick up = look up */
-#endif
             in.sx = shz_clampf(in.sx, -1.0f, 1.0f);
             in.sy = shz_clampf(in.sy, -1.0f, 1.0f);
             in.turn = shz_clampf(in.turn, -1.0f, 1.0f);
@@ -181,7 +170,7 @@ int main(void) {
         uint32_t now_ms = (uint32_t)(t0 / 1000u);
         float ex = s.x;
         float ey = s.y;
-        float ez = s.z + GM_EYE;
+        float ez = s.z + s.eye;
         if (s.stepped) {
             s.stepped = 0;
             al_event_t e = { AL_EV_STEP, (uint8_t)gm_floor_tag(s.x, s.y, s.room < 0 ? 0 : s.room),
@@ -198,7 +187,7 @@ int main(void) {
             al_event_t e = { AL_EV_FIRE, 0, 0, shot.mx, shot.my, shot.mz, now_ms };
             al_mbox_post(&e);
             ge_source(&echo, shot.mx, shot.my, s.room, ex, ey, now_ms);
-            if (shot.h1.kind == GG_WALL) {
+            if (shot.h1.kind != GG_NONE) {     /* wall, floor or ceiling; a miss is silent */
                 al_event_t h = { AL_EV_IMPACT, (uint8_t)shot.h1.tag, 0, shot.h1.x, shot.h1.y,
                                  shot.h1.z, now_ms };
                 al_mbox_post(&h);

@@ -59,7 +59,8 @@ typedef struct {
     float nz;
 } gg_hit_t;
 
-/* A shot: h1 the hit, h2 the ricochet's landing, m the muzzle (world m). */
+/* A shot: h1 the hit (a miss: kind GG_NONE, point GG_RANGE_M along the shot), h2 the
+ * ricochet's landing, m the muzzle (world m). */
 typedef struct {
     gg_hit_t h1;
     gg_hit_t h2;

@@ -425,7 +425,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
     sincos_(s->pitch, &sp, &cp);
     float ex = s->x;
     float ey = s->y;
-    float ez = s->z + GM_EYE;
+    float ez = s->z + s->eye;
     float rx = cy;                                              /* right */
     float ry = sy;
     float rz = 0.0f;

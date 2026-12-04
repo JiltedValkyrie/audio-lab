@@ -31,10 +31,13 @@
 
 #define AGE_MAX_S           99.0f       /* ages stop here: "long ago", never overflowing */
 #define RAY_EPS             1e-4f       /* smallest ray length, slope and hit distance (m) */
-#define CEIL_DEFAULT_M      4.0f        /* ceiling height when the eye is outside every room */
+#define CEIL_DEFAULT_M      4.0f        /* wall top when the eye is outside every room */
 #define FLOOR_ROOM_DEFAULT  0           /* floor tags from this room when outside every room */
 #define AXIS_Z              2           /* index of z in a world point or box corner */
 #define BOUNCE_LIFT_M       0.02f       /* the ricochet starts this far off the surface */
+#define TILT_NZ             0.1f        /* a face with |normal z| below this is upright: a wall */
+#define FLOOR_SKIP_M        0.05f       /* a face wholly below this is floor (the plane z = 0) */
+#define IN_FACE_EPS         1e-6f       /* edge test slack: a point on an edge is inside */
 
 #define TRACER_HALF_M       0.06f       /* half the tracer head: 0.12 m wide, as KATAM4RI's P365 */
 #define TRACER_MIN_PX       0.75f       /* the head never gets thinner than this on screen */
@@ -140,17 +143,88 @@ static float kick_of(const gg_state_t *g) {
 
 /* ---- the shot ------------------------------------------------------------------------------- */
 
+/* in_face: whether point p on the plane of face F (room vertex base v0) lies inside it: p on the
+ * same side of every edge, either winding. */
+static int in_face(const lv_face_t *F, int v0, shz_vec3_t p) {
+    shz_vec3_t n = shz_vec3_init(F->nx, F->ny, F->nz);
+    int pos = 0;
+    int neg = 0;
+
+    for (int k = 0; k < F->n; k++) {
+        const lv_vert_t *a = &lv_vert[v0 + F->v + k];
+        const lv_vert_t *b = &lv_vert[v0 + F->v + (k + 1) % F->n];
+        shz_vec3_t e = shz_vec3_init(b->x - a->x, b->y - a->y, b->z - a->z);
+        shz_vec3_t q = shz_vec3_init(p.x - a->x, p.y - a->y, p.z - a->z);
+        float s = shz_vec3_dot(shz_vec3_cross(e, q), n);
+        pos += s > IN_FACE_EPS;
+        neg += s < -IN_FACE_EPS;
+    }
+    return !(pos && neg);
+}
+
+/* raised: whether face F (room vertex base v0) is a ceiling, a slope or a raised floor: not
+ * upright (|nz| >= TILT_NZ) and some corner above FLOOR_SKIP_M (the floor plane covers the
+ * rest). */
+static int raised(const lv_face_t *F, int v0) {
+    if (shz_fabsf(F->nz) < TILT_NZ) {
+        return 0;
+    }
+    for (int k = 0; k < F->n; k++) {
+        if (lv_vert[v0 + F->v + k].z > FLOOR_SKIP_M) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* surface: the nearest raised level face (raised), in any room, either side, that the ray
+ * o + t d meets with RAY_EPS < t < *best (m). On a hit sets *best and n (the face's unit normal,
+ * turned to face the ray) and returns 1; else 0 and leaves both. Open sky has no face, so a
+ * shot into it never hits. */
+static int surface(const float o[3], const float d[3], float *best, float n[3]) {
+    int hit = 0;
+
+    for (int r = 0; r < lv_room_count; r++) {
+        const lv_room_t *R = &lv_room[r];
+        for (int f = R->f0; f < R->f0 + R->fn; f++) {
+            const lv_face_t *F = &lv_face[f];
+            float nd = shz_dot6f(F->nx, F->ny, F->nz, d[0], d[1], d[2]);
+            if (shz_fabsf(nd) < RAY_EPS || !raised(F, R->v0)) {
+                continue;
+            }
+            float t = -(shz_dot6f(F->nx, F->ny, F->nz, o[0], o[1], o[2]) + F->d) / nd;
+            if (!(t > RAY_EPS && t < *best)) {
+                continue;
+            }
+            shz_vec3_t p = shz_vec3_init(o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t);
+            if (in_face(F, R->v0, p)) {
+                float side = nd < 0.0f ? 1.0f : -1.0f;
+                *best = t;
+                n[0] = F->nx * side;
+                n[1] = F->ny * side;
+                n[2] = F->nz * side;
+                hit = 1;
+            }
+        }
+    }
+    return hit;
+}
+
 /* trace: the first thing the ray o + t d (d unit length) meets within maxt (m): a wall (lv_seg,
- * in 2D), the floor z = 0 or the ceiling z = ceil_m. Fills *h (kind GG_NONE on a miss); returns 1
- * on a hit. */
-static int trace(float ox, float oy, float oz, const float d[3], float maxt, float ceil_m, int room,
+ * in 2D, up to the top of room, outside every room CEIL_DEFAULT_M), the floor z = 0 or a raised
+ * face (ceiling, slope; kind by the side met). Fills *h; on a miss kind GG_NONE and the point
+ * maxt along the ray. Returns 1 on a hit. */
+static int trace(float ox, float oy, float oz, const float d[3], float maxt, int room,
                  gg_hit_t *h) {
     float hl = shz_sqrtf(shz_vec2_magnitude_sqr(shz_vec2_init(d[0], d[1])));
+    float top = room >= 0 ? lv_room[room].bmax[AXIS_Z] : CEIL_DEFAULT_M;
     float best = maxt;
     float wnx = 0.0f;
     float wny = 0.0f;
+    float cn[3] = { 0.0f, 0.0f, -1.0f };
     int kind = GG_NONE;
     int wtag = 0;
+    int plane = 0;                   /* 1: the hit is the floor plane z = 0 */
 
     if (hl > RAY_EPS) {
         float dist;
@@ -159,7 +233,7 @@ static int trace(float ox, float oy, float oz, const float d[3], float maxt, flo
         int tag;
         if (gm_ray_n(ox, oy, d[0] / hl, d[1] / hl, maxt * hl, &dist, &tag, &nx, &ny)) {
             float t = dist / hl;     /* the 2D ray ran at unit horizontal speed */
-            if (t < best) {
+            if (t < best && oz + d[2] * t <= top) {
                 best = t;
                 kind = GG_WALL;
                 wnx = nx;
@@ -173,37 +247,40 @@ static int trace(float ox, float oy, float oz, const float d[3], float maxt, flo
         if (t > RAY_EPS && t < best) {
             best = t;
             kind = GG_FLOOR;
+            plane = 1;
         }
     }
-    if (d[2] > RAY_EPS) {
-        float t = (ceil_m - oz) / d[2];
-        if (t > RAY_EPS && t < best) {
-            best = t;
-            kind = GG_CEIL;
-        }
+    const float o[3] = { ox, oy, oz };
+    if (surface(o, d, &best, cn)) {
+        kind = cn[2] < 0.0f ? GG_CEIL : GG_FLOOR;
+        plane = 0;
     }
 
     h->kind = kind;
-    if (!kind) {
-        return 0;
-    }
     h->x = ox + d[0] * best;
     h->y = oy + d[1] * best;
     h->z = oz + d[2] * best;
+    if (!kind) {
+        h->nx = 0.0f;
+        h->ny = 0.0f;
+        h->nz = 0.0f;
+        h->tag = 0;
+        return 0;
+    }
     if (kind == GG_WALL) {
         h->nx = wnx;
         h->ny = wny;
         h->nz = 0.0f;
         h->tag = wtag;
-    } else if (kind == GG_FLOOR) {
+    } else if (plane) {
         h->nx = 0.0f;
         h->ny = 0.0f;
         h->nz = 1.0f;
         h->tag = gm_floor_tag(h->x, h->y, room >= 0 ? room : FLOOR_ROOM_DEFAULT);
-    } else {
-        h->nx = 0.0f;
-        h->ny = 0.0f;
-        h->nz = -1.0f;
+    } else {                         /* a raised face: its own normal, tag 0 */
+        h->nx = cn[0];
+        h->ny = cn[1];
+        h->nz = cn[2];
         h->tag = 0;
     }
     return 1;
@@ -239,8 +316,7 @@ void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
     basis(s, &r, &f, &u);
     float ex = s->x;
     float ey = s->y;
-    float ez = s->z + GM_EYE;
-    float ceil_m = s->room >= 0 ? lv_room[s->room].bmax[AXIS_Z] : CEIL_DEFAULT_M;
+    float ez = s->z + s->eye;
     gg_shot_t *sh = &g->shot;
 
     /* the muzzle at rest, in the world */
@@ -251,7 +327,7 @@ void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
     float d[3] = { f.x, f.y, f.z };
     sh->h1.kind = GG_NONE;
     sh->h2.kind = GG_NONE;
-    if (trace(ex, ey, ez, d, GG_RANGE_M, ceil_m, s->room, &sh->h1)) {
+    if (trace(ex, ey, ez, d, GG_RANGE_M, s->room, &sh->h1)) {
         const gg_hit_t *h = &sh->h1;
         float dn = shz_dot6f(d[0], d[1], d[2], h->nx, h->ny, h->nz);
         float rd[3] = {     /* d mirrored about the surface normal */
@@ -260,7 +336,7 @@ void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
             d[2] - 2.0f * dn * h->nz,
         };
         trace(h->x + h->nx * BOUNCE_LIFT_M, h->y + h->ny * BOUNCE_LIFT_M,
-              h->z + h->nz * BOUNCE_LIFT_M, rd, GG_BOUNCE_M, ceil_m, s->room, &sh->h2);
+              h->z + h->nz * BOUNCE_LIFT_M, rd, GG_BOUNCE_M, s->room, &sh->h2);
     }
 
     /* a shot inside GG_PING_S of the last one takes over its ping */
@@ -455,8 +531,8 @@ static void build_pistol(const gg_state_t *g, gg_batch_op_t *op) {
     }
 }
 
-/* build_shot_fx: the tracer to the hit, the ricochet's tracer and the sparks at both landings
- * into tr, fading out over GG_FX_S. */
+/* build_shot_fx: the tracer to the hit (on a miss to the shot's reach), the ricochet's tracer
+ * and the sparks at both landings into tr, fading out over GG_FX_S. */
 static void build_shot_fx(const gg_state_t *g, const gm_state_t *s, gg_batch_tr_t *tr) {
     float fade = 1.0f - g->fx_age * (1.0f / GG_FX_S);
     const gg_shot_t *sh = &g->shot;
@@ -464,8 +540,8 @@ static void build_shot_fx(const gg_state_t *g, const gm_state_t *s, gg_batch_tr_
     shz_vec3_t f;
     shz_vec3_t u;
     basis(s, &r, &f, &u);
-    float e[3] = { s->x, s->y, s->z + GM_EYE };
-    if (!(fade > 0.0f) || sh->h1.kind == GG_NONE) {
+    float e[3] = { s->x, s->y, s->z + s->eye };
+    if (!(fade > 0.0f)) {
         return;
     }
 
@@ -485,6 +561,9 @@ static void build_shot_fx(const gg_state_t *g, const gm_state_t *s, gg_batch_tr_
     world_to_cam(&r, &f, &u, e, tail, ct);
     world_to_cam(&r, &f, &u, e, hit1, c1);
     tracer(tr, ct, c1, argb_a(TRACER_ALPHA * fade, TRACER_RGB));
+    if (sh->h1.kind == GG_NONE) {     /* a miss: the tracer runs to the shot's reach, no spark */
+        return;
+    }
     if (sh->h2.kind != GG_NONE) {
         world_to_cam(&r, &f, &u, e, hit2, c2);
         tracer(tr, c1, c2, argb_a(TRACER_ALPHA * BOUNCE_ALPHA * fade, TRACER_RGB));

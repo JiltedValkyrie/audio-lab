@@ -11,24 +11,29 @@
 #define GAME_MOVE_H
 #include <stdint.h>
 
-#define GM_EYE      1.7f     /* eye / ear height above the floor, m */
+#define GM_EYE      1.7f     /* eye / ear height above the floor standing, m */
+#define GM_EYE_LOW  1.0f     /* eye / ear height crouched, m */
+#define GM_CROUCH_S 0.15f    /* s: the eye moves between the two heights in this time */
+#define GM_CROUCH_V 0.5f     /* walk speed crouched, share of GM_SPEED */
 #define GM_RADIUS   0.3f     /* body circle, m */
 #define GM_SPEED    3.0f     /* walk, m/s */
 #define GM_TURN     2.1f     /* turn rate, rad/s (120 deg/s) */
 #define GM_STEP_M   0.75f    /* distance per footstep event */
 
-/* Stick strafe / forward -1..1, turn and look -1..1. */
+/* Stick strafe / forward -1..1, turn and look -1..1, crouch 1 while held. */
 typedef struct {
     float sx;
     float sy;
     float turn;
     float look;
+    int crouch;
 } gm_input_t;
 
 typedef struct {
-    float x;                 /* feet position; ear = z + GM_EYE */
+    float x;                 /* feet position; eye and ear = z + eye */
     float y;
     float z;
+    float eye;               /* eye height above the feet, GM_EYE_LOW..GM_EYE, m */
     float yaw;
     float pitch;
     int room;                /* index in the baked room table, -1 outside */
@@ -40,8 +45,9 @@ typedef struct {
 /* Puts s at plan point (x, y) m facing yaw rad, on the floor, and finds its room. No return. */
 void gm_init(gm_state_t *s, float x, float y, float yaw);
 
-/* Moves s by input in over dt seconds: turn, look, walk with wall collision, footstep, room
- * change. No return. */
+/* Moves s by input in over dt seconds: turn, look, crouch (the eye eases to GM_EYE_LOW over
+ * GM_CROUCH_S, walk at GM_CROUCH_V), walk with wall collision, footstep, room change. No
+ * return. */
 void gm_update(gm_state_t *s, const gm_input_t *in, float dt);
 
 /* Room at plan point (x, y) m: first hit in lv_room_order, -1 outside. */

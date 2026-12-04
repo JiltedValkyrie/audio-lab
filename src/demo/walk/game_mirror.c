@@ -184,7 +184,7 @@ static void fan_tri_(gmi_layer_t *L, const gmi_cam_t *c, const gmi_pt_t *t) {
 /* See game_mirror.h. */
 void gmi_mirror_state(const gm_state_t *s, gm_state_t *m) {
     *m = *s;
-    m->z = 2.0f * lv_layer.lift - s->z - 2.0f * GM_EYE;
+    m->z = 2.0f * lv_layer.lift - s->z - 2.0f * s->eye;
     m->pitch = -s->pitch;
 }
 
@@ -203,7 +203,7 @@ int gmi_layer_build(gmi_layer_t *L, const gm_state_t *s) {
     gmi_cam_t c;
     c.e[0] = s->x;
     c.e[1] = s->y;
-    c.e[2] = s->z + GM_EYE;
+    c.e[2] = s->z + s->eye;
     c.r[0] = yw.cos;
     c.r[1] = yw.sin;
     c.r[2] = 0.0f;

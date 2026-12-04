@@ -268,7 +268,7 @@ int ge_draw(const ge_state_t *e, const gm_state_t *s, uint32_t now_ms, ge_put_fn
         .r = shz_vec3_init(yaw.cos, yaw.sin, 0.0f),
         .f = shz_vec3_init(-yaw.sin * pitch.cos, yaw.cos * pitch.cos, pitch.sin),
         .u = shz_vec3_init(yaw.sin * pitch.sin, -yaw.cos * pitch.sin, pitch.cos),
-        .e = { s->x, s->y, s->z + GM_EYE },
+        .e = { s->x, s->y, s->z + s->eye },
         .put = put,
         .sent = 0,
     };

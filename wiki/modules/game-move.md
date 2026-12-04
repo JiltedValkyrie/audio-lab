@@ -15,7 +15,8 @@ Pure maths on the baked level (level_data.h), no KOS: host-testable through SH4Z
 
 | Part | Rule | Status |
 |---|---|---|
-| Eye / ear | `GM_EYE` 1.7 m above the feet | ESTIMATE |
+| Eye / ear | `eye` in the state: `GM_EYE` 1.7 m above the feet standing, `GM_EYE_LOW` 1.0 m crouched; the view, the shot, the echo rings, the mirror pass and the listener all read it | ESTIMATE (heights), FACT (code) |
+| Crouch | held (pad: D-pad down): the eye moves at a steady rate between the two heights in `GM_CROUCH_S` 0.15 s (9 frames at 60 Hz), walk at `GM_CROUCH_V` 0.5 of `GM_SPEED` (1.5 m/s). Body height 1.8 m standing, 1.1 m crouched, not in code: collision is 2D walls, the lowest ceiling is 2.84 m (C07) and every opening is 4 m high, so nothing stops standing up | FACT (code; host check, a scratch tool not in the repo: eye 1.000 m at frame 9, 1.500 m walked in 1 s crouched, 3.000 m standing) |
 | Body | circle `GM_RADIUS` 0.3 m | ESTIMATE |
 | Walk | `GM_SPEED` 3.0 m/s; stick length capped at 1 | ESTIMATE |
 | Turn | `GM_TURN` 2.1 rad/s (120 deg/s); look at half that; pitch clamped to -1..1; yaw wrapped at ±2π | FACT (code) |
@@ -29,8 +30,8 @@ Pure maths on the baked level (level_data.h), no KOS: host-testable through SH4Z
 
 | Item | Value | Status |
 |---|---|---|
-| State | 36 B (sizeof gm_state_t) | MEASURED (sh-elf-gcc, 2026-12-04) |
-| Code | about 2 KB | ESTIMATE |
+| State | 40 B (sizeof gm_state_t; 36 B before the crouch's `eye`) | COMPUTED |
+| Code | 2,144 B text (game_move.o; 2,008 B before the crouch, +136 B) | MEASURED (sh-elf-size, KOS build 2026-12-04) |
 | CPU | about 0.05 ms a frame (137 wall segments, circle test, 2 substeps) | ESTIMATE |
 | RAM, VRAM, AICA otherwise | 0 | FACT |
 | The style pass of game_move.c and game_move.h (header, docs, braces, one statement and one declaration a line, numbers moved here) changes no byte of any src object | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |

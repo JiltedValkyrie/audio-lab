@@ -31,12 +31,11 @@ One frame: pad -> movement and collision ([game_move](game-move.md)) -> room id 
 | X / B | strafe left / right | FACT (code) |
 | Stick left / right | turn (left = +yaw, counter-clockwise positive); joyx negative to the left | FACT (code), ASSUMPTION (joyx sign, boot check with joyy) |
 | Stick up / down | look; joyy negative up (the same reading the old stick-forward layout used) | FACT (code), ASSUMPTION (joyy sign) |
-| D-pad | turn and look, a second way | FACT (code) |
+| D-pad down, held | crouch ([game-move](game-move.md)); the D-pad no longer turns or looks (stick only) | FACT (code) |
 | R trigger past 128 | fire (on the press) | FACT (code) |
 | L trigger past 128 | the echo rings show (diagnostic, [game-echo](game-echo.md)) | FACT (code) |
 | START | quit (on the press); with GAME_AUDIO the audio stops (about 120 ms: TL ramp, DSP fade, thread joined) and the spike screen runs until A or START | FACT (code), ESTIMATE (120 ms) |
 | Stick dead zone | 15 % of the signed 8-bit range | FACT (code) |
-| `GAME_STICK_WALK=1` | the old layout: the stick walks and strafes, the D-pad turns and looks | FACT (code) |
 
 ## Events
 
@@ -44,7 +43,7 @@ One frame: pad -> movement and collision ([game_move](game-move.md)) -> room id 
 |---|---|---|
 | STEP | every footstep, tag = floor tag under the feet | FACT (code) |
 | FIRE | on the trigger press, at the muzzle; the shot traces from the eye and ricochets off a wall (or floor, ceiling) | FACT (code) |
-| IMPACT id 0 | the first hit, when it is a wall | FACT (code) |
+| IMPACT id 0 | the first hit: a wall (its tag), the floor (the floor tag), a ceiling or other raised face (tag 0); a miss into open sky posts none | FACT (code) |
 | IMPACT id 1 | the ping: where the ricochet lands, 60 ms after the first impact (walk_audio.c plays PING.PCM for it) | FACT (code) |
 | ONESHOT thunder | on a lightning strike; the audio side delays it by distance (walk_audio.c) | FACT (code) |
 
