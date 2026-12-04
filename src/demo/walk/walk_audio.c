@@ -1,11 +1,11 @@
 /* Walk demo audio: the audio thread that turns the mailbox (al_mbox.h, posted by game_app.c) into sound. Sole AICA writer while it runs.
  * Events: STEP -> one of three step clips (soft floors reuse the hard set, quieter and darker: no soft clip in the library, DEPARTURE in the tracker), FIRE -> shot,
  * IMPACT -> hit. Every sound goes through the voice pool (al_pool.c): direct pan by azimuth, distance in TL, and a feed to the room reverb.
- * Room reverb: the Knock's 44-step DSP program with the listener's room preset (al_rooms.h, baked from the level). Walking into a room of the same delay class
- * morphs the COEF words over 300 ms (no ring clear, no dip); a class change (the hall door) fades the outputs (about 75 ms), clears the ring in slices (about 64 ms)
- * and loads the new tables: a dip of about 140 ms in the tail. A room with no preset (the junction) keeps the reverb it is entered with.
- * Ambient beds (al_bed.c): BED_HALL, BED_CORR, BED_SMALL.PCM, PCM16 mono 11025 Hz 5.0 s loops, one voice each, the room's bed up and the others silent, TL and cutoff
- * ramped 300 ms at a doorway beside the reverb morph (table al_bed_rooms, tools/game_rooms.py). A missing bed file = that bed silent.
+ * Room reverb: the Knock's 44-step DSP program with the listener's room preset (al_rooms.h, baked from the level). Inside a room: its preset. Across an opening
+ * (+-1.5 m band, walk_bed.h) the COEF words follow the listener's position t (same delay class, no ring clear); a class change (the hall door) swaps at t 0.5
+ * (fade about 75 ms, sliced clear about 64 ms: a tail dip of about 140 ms, under the bed blend). A side with no preset (the junction) takes the other side's.
+ * Ambient beds (al_bed.c): BED_HALL, BED_CORR, BED_SMALL.PCM, PCM16 mono 11025 Hz 5.0 s loops, one voice each, levels by position (walk_bed.c: equal-power
+ * cos/sin across the opening band, the same t as the reverb); al_bed slews 0.375 dB/ms at most. A missing bed file = that bed silent.
  * Disc files: STEP_C1..3.PCM, STEP_S1..3.PCM (optional), SHOT.PCM, HIT.PCM, raw PCM16 mono 22050 Hz, staged by the image build, never in git. A missing file = that sound silent.
  * Cost (sh-elf-size): SH-4 RAM static 0.4 KB here (385 B: clip table, morph state), code 2.1 KB (2,071 B) + al_pool + al_shadow; AICA RAM ring 65.5 KB (65,536 B) + clips (sizes printed at load);
  * AICA voices 27 of 64 (24 pool + 3 beds); AICA RAM beds 330.8 KB (3 x 110,272 B = 330,816 B, 32 B rounding); DSP 44 of 128 steps; VRAM 0. Audio thread wakes every 1 ms (game_app sets thd_set_hz(1000)).
@@ -20,6 +20,7 @@
 #include "al_pool.h"
 #include "al_rooms.h"
 #include "al_bed.h"
+#include "walk_bed.h"
 #include "al_shadow.h"
 #include "knock_data.h"
 #include "al_dsp.h"
@@ -27,8 +28,6 @@
 
 #define FS_CLIP       22050u
 #define FS_BED        11025u
-#define MORPH_STEPS   10u
-#define MORPH_STEP_MS 30u           /* 10 x 30 ms = 300 ms COEF morph between rooms of one class */
 #define STEP_TL       40u           /* -15 dB at the working 0.375 dB a unit: steps under the shots (design, ESTIMATE) */
 #define SOFT_TL       6u            /* soft floor with the hard clips: a further -2.25 dB */
 #define SOFT_FLV      0x1DFCu       /* 2 kHz cutoff code (tools/knockgen.py flv(2000), the spike CUTOFF block measures it) */
@@ -44,61 +43,44 @@ static unsigned step_next;
 static volatile int quit;
 static kthread_t *th;
 
-static int cur_room = -1;
 static uint8_t cur_cls = 0xFF;           /* 0xFF = no table loaded yet: the first room loads its tables in full */
-static uint8_t feed;
-static uint16_t coef_now[AL_DSP_STEPS], coef_from[AL_DSP_STEPS], coef_to[AL_DSP_STEPS];
-static unsigned morph_k;                 /* 0 = no morph running, else the next step 1..MORPH_STEPS */
-static uint32_t morph_next;
+static uint8_t feed, feed_tl;
+static uint16_t coef_now[AL_DSP_STEPS];
 
 static uint32_t ms(void) { return (uint32_t)timer_ms_gettime64(); }
 
-static int s13(uint16_t v) { return (v & 0x1000u) ? (int)v - 0x2000 : (int)v; }   /* COEF 13-bit two's complement */
 
-static int bed_room = -1;
-
-static void bed_enter(int r, uint32_t now) {      /* every room, the junction too: its bed, the others silent, 300 ms ramp */
-    if (r < 0 || r >= (int)AL_ROOMS || r == bed_room) return;
-    bed_room = r;
-    const al_bed_room_t *B = &al_bed_rooms[r];
-    al_bed_mix_t m;
-    for (unsigned i = 0; i < AL_BEDS; ++i) { m.tl[i] = AL_BED_SILENT; m.flv[i] = B->flv; }
-    if (B->bed < AL_BEDS) m.tl[B->bed] = B->tl;
-    al_bed_go(&m, now);
-}
-
-static void room_enter(int r, uint32_t now) {
-    bed_enter(r, now);
-    if (r < 0 || r >= (int)AL_ROOMS || !al_rooms[r].has) return;     /* outside or no preset: keep the reverb */
-    if (r == cur_room) return;
-    const al_room_t *R = &al_rooms[r];
-    cur_room = r;
-    feed = R->send;
+/* Reverb by position (walk_bed.c walk_rev_mix): COEF = the weighted mean of the presets in reach, only changed words written; a delay-class change (the hall door)
+ * swaps the tables when the other class's share passes 0.55 (back below 0.45): the ~140 ms tail dip sits in the middle of the bed blend, not on a timer.
+ * The junction (no preset) blends its corridors. Away from every opening the room's own preset: as before. */
+static void reverb_pos(const walk_bed_t *o) {
+    uint16_t c[AL_DSP_STEPS];
+    uint8_t send = feed;
+    uint8_t ftl = feed_tl;
+    int cls = walk_rev_mix(o, cur_cls == 0xFF ? -1 : cur_cls, c, &send, &ftl);
+    if (cls < 0) return;                                               /* no preset in reach: keep the reverb */
+    feed = send;
+    feed_tl = ftl;
     if (!al_dsp_ok()) return;
-    if (R->cls != cur_cls) {                                           /* class change: fade, sliced clear, new tables */
+    if ((uint8_t)cls != cur_cls) {                                     /* class change: fade, sliced clear, new tables (MADRS of the class) */
+        const al_room_t *R = NULL;
+        for (unsigned r = 0; r < AL_ROOMS && !R; ++r) if (al_rooms[r].has && al_rooms[r].cls == cls) R = &al_rooms[r];
         if (cur_cls != 0xFF) al_dsp_fade();
-        al_dsp_tables(R->coef, R->madrs);
-        memcpy(coef_now, R->coef, sizeof(coef_now));
-        cur_cls = R->cls;
-        morph_k = 0;
-        printf("AL: room %s, full swap\n", lv_room[r].id);
+        al_dsp_tables(c, R->madrs);
+        memcpy(coef_now, c, sizeof(coef_now));
+        cur_cls = (uint8_t)cls;
+        printf("AL: reverb class %d, full swap\n", cls);
         return;
     }
-    memcpy(coef_from, coef_now, sizeof(coef_from));                    /* same class: morph from wherever the last morph got to */
-    memcpy(coef_to, R->coef, sizeof(coef_to));
-    morph_k = 1;
-    morph_next = now;
+    for (unsigned i = 0; i < AL_DSP_STEPS; ++i)
+        if (c[i] != coef_now[i]) { coef_now[i] = c[i]; al_dsp_coef_live(i, &coef_now[i], 1); }
 }
 
-static void morph_tick(uint32_t now) {
-    if (!morph_k || (int32_t)(now - morph_next) < 0) return;
-    for (unsigned i = 0; i < AL_DSP_STEPS; ++i) {
-        int a = s13(coef_from[i]), b = s13(coef_to[i]);
-        uint16_t v = (uint16_t)((a + (b - a) * (int)morph_k / (int)MORPH_STEPS) & 0x1FFF);
-        if (v != coef_now[i]) { coef_now[i] = v; al_dsp_coef_live(i, &coef_now[i], 1); }
-    }
-    morph_next = now + MORPH_STEP_MS;
-    if (++morph_k > MORPH_STEPS) morph_k = 0;
+static void listener_pos(const al_listener_t *l) {
+    walk_bed_t o;
+    walk_bed_eval(l->x, l->y, l->room == AL_ROOM_NONE ? -1 : (int)l->room, &o);
+    al_bed_target(o.tl, o.flv);
+    reverb_pos(&o);
 }
 
 static void event(const al_event_t *e, uint32_t now) {
@@ -126,10 +108,9 @@ static void *audio_main(void *unused) {
         uint32_t now = ms();
         while (al_mbox_pop(&e)) event(&e, now);
         int fresh = al_mbox_get_listener(&l);
-        if (fresh && l.room != cur_room) room_enter(l.room == AL_ROOM_NONE ? -1 : (int)l.room, now);
-        morph_tick(now);
+        if (fresh) listener_pos(&l);
         al_bed_tick(now);
-        al_mix_t mix = { al_dsp_ok(), feed };
+        al_mix_t mix = { al_dsp_ok(), feed, feed_tl };
         al_pool_tick(fresh ? &l : NULL, &mix, now);
         thd_sleep(1);
     }

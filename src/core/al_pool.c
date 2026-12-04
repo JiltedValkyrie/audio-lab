@@ -177,7 +177,7 @@ static void place(int i, const al_mix_t *mix) {
     al_sh_tl(a, (int)tl);
     al_sh_direct(b, 0, 0);
     al_sh_send(b, mix->dsp && mix->feed ? (uint16_t)((mix->feed << 4) | AL_BUS_FEED) : 0u);
-    unsigned tlb = s->tl + tld / 2u;                                   /* the room keeps more of a far sound than the direct path (ESTIMATE, design) */
+    unsigned tlb = s->tl + tld / 2u + mix->feed_tl;                                   /* the room keeps more of a far sound than the direct path (ESTIMATE, design) */
     al_sh_tl(b, (int)(tlb > 255u ? 255u : tlb));
     for (int v = 0; v < 2; ++v) {
         int c = v ? b : a;

@@ -21,13 +21,12 @@
 
 typedef struct {
     int ch;                              /* -1 = not loaded */
-    uint8_t tl, tl_from, tl_to;
-    uint16_t flv, flv_from, flv_to;
+    uint8_t tl, tl_to;
+    uint16_t flv, flv_to;
 } bed_t;
 
-static bed_t bed[AL_BEDS] = { { -1 }, { -1 }, { -1 } };
-static unsigned ramp_k;                  /* 0 = idle, else the next step 1..AL_BED_STEPS */
-static uint32_t ramp_next;
+static bed_t bed[AL_BEDS] = { { -1, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN }, { -1, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN }, { -1, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN } };
+static uint32_t tick_next;
 
 static int ready(int c, uint32_t base) {
     uint32_t play = aica_rd(AICA_VOICE_OFF(c, AICA_V_PLAY));
@@ -83,34 +82,35 @@ int al_bed_load(unsigned i, const char *path, uint16_t freq) {
     al_sh_flush_voice(c);
     uint8_t k = (uint8_t)c;
     aica_keyon_single(&k, 1);
-    bed[i] = (bed_t){ c, AL_BED_SILENT, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN, AL_BED_OPEN };
+    bed[i] = (bed_t){ c, AL_BED_SILENT, AL_BED_SILENT, AL_BED_OPEN, AL_BED_OPEN };
     printf("AL: bed %u %s %u samples, %u B at 0x%lX, looping silent\n", i, path, cnt, (unsigned)alloc, (unsigned long)at);
     return 0;
 }
 
-void al_bed_go(const al_bed_mix_t *to, uint32_t now) {
-    for (unsigned i = 0; i < AL_BEDS; ++i) {                          /* from wherever a running ramp got to */
-        bed[i].tl_from = bed[i].tl;  bed[i].tl_to = to->tl[i];
-        bed[i].flv_from = bed[i].flv; bed[i].flv_to = to->flv[i];
-    }
-    ramp_k = 1;
-    ramp_next = now;
+void al_bed_target(const uint8_t tl[AL_BEDS], const uint16_t flv[AL_BEDS]) {
+    for (unsigned i = 0; i < AL_BEDS; ++i) { bed[i].tl_to = tl[i]; bed[i].flv_to = flv[i]; }
 }
 
+static int toward(int v, int to, int step) { return v < to ? (to - v > step ? v + step : to) : (v - to > step ? v - step : to); }
+
 void al_bed_tick(uint32_t now) {
-    if (!ramp_k || (int32_t)(now - ramp_next) < 0) return;
-    for (unsigned i = 0; i < AL_BEDS; ++i) {
+    if ((int32_t)(now - tick_next) < 0) return;
+    tick_next = now + 1;
+    int any = 0;
+    for (unsigned i = 0; i < AL_BEDS; ++i) {                          /* slew only: the position sets the target, this just stops a step in TL */
         bed_t *b = &bed[i];
-        b->tl = (uint8_t)(b->tl_from + ((int)b->tl_to - (int)b->tl_from) * (int)ramp_k / (int)AL_BED_STEPS);
-        b->flv = (uint16_t)(b->flv_from + ((int)b->flv_to - (int)b->flv_from) * (int)ramp_k / (int)AL_BED_STEPS);
+        uint8_t tl = (uint8_t)toward(b->tl, b->tl_to, AL_BED_SLEW_TL);
+        uint16_t fl = (uint16_t)toward(b->flv, b->flv_to, AL_BED_SLEW_FLV);
+        if (tl == b->tl && fl == b->flv) continue;
+        b->tl = tl; b->flv = fl; any = 1;
         if (b->ch < 0) continue;
-        al_sh_tl(b->ch, b->tl);
-        al_sh_flv(b->ch, b->flv);
+        al_sh_tl(b->ch, tl);
+        al_sh_flv(b->ch, fl);
     }
-    al_sh_flush();
-    ramp_next = now + AL_BED_STEP_MS;
-    if (++ramp_k > AL_BED_STEPS) ramp_k = 0;
+    if (any) al_sh_flush();
 }
+
+uint8_t al_bed_tl(unsigned i) { return i < AL_BEDS ? bed[i].tl : AL_BED_SILENT; }
 
 void al_bed_off(void) {
     uint8_t c[AL_BEDS];
@@ -118,5 +118,4 @@ void al_bed_off(void) {
     for (unsigned i = 0; i < AL_BEDS; ++i) if (bed[i].ch >= 0) { al_sh_tl(bed[i].ch, AL_BED_SILENT); c[n++] = (uint8_t)bed[i].ch; }
     al_sh_flush();
     if (n) aica_keyoff_single(c, n);
-    ramp_k = 0;
 }

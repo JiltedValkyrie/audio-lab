@@ -22,6 +22,7 @@ typedef struct {
 typedef struct {
     int dsp;                             /* reverb and encoder usable (al_dsp_ok and the encoder on) */
     uint8_t feed;                        /* reverb send step (IMXL) of the listener's room, 0 = no reverb */
+    uint8_t feed_tl;                     /* extra TL on the feed voice: a finer send under the IMXL step (walk demo: blend between rooms), 0 = none */
 } al_mix_t;
 
 int  al_pool_init(void);                 /* 24 channels from KOS (snd_sfx_chn_alloc); 0 ok, -1 not enough channels */
