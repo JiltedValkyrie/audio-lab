@@ -1,6 +1,6 @@
 """Gust schedule for the walk demo: a seeded table of wind gusts -> src/demo/walk/gust_data.c (GENERATED, see src/demo/walk/walk_gust.h).
 
-Each gust: start, rise, hold, fall, strength and wind direction. The schedule loops every LOOP_MS; no gust crosses the loop seam, so the
+Each gust: start, rise, hold, fall, strength and wind direction (the rain's flow heading plus a small clamped walk). The schedule loops every LOOP_MS; no gust crosses the loop seam, so the
 wrap is seamless. The same constants give the same bytes every run. Both the audio thread (the outdoor beds' level) and the weather
 effect read the table through al_sched_at; format and units: wiki/modules/walk-gust.md.
 Usage:  python tools/gust_bake.py            write src/demo/walk/gust_data.c
@@ -15,19 +15,29 @@ RISE_MS = (400, 800)
 HOLD_MS = (300, 1500)
 FALL_MS = (1000, 2500)
 STRENGTH = (0.4, 1.0)
-DIR_START = 192             # first gust's direction, 256 steps a turn (192 = 270 degrees)
-DIR_STEP = 12               # largest direction change from one gust to the next, steps
+FLOW_HEADING_DEG = 30       # rain flow heading, degrees: 0 toward +z, positive toward +x
+DIR_STEP = 3                # largest change of the walk from one gust to the next, steps (256 a turn)
+DIR_SPAN = 8                # the walk stays within +-DIR_SPAN steps of the flow heading, reflected at the ends
+DIR_SEED = SEED ^ 0xF6      # own generator for the walk (picked: mean offset near 0, both sides reached)
+TIMING_DRAW = 12            # one draw a gust kept in the timing generator, so the gust times stay as baked before
 START_UNIT_MS = 10          # al_sched.h AL_SCHED_START_MS
 EDGE_UNIT_MS = 20           # al_sched.h AL_SCHED_EDGE_MS
 
 here = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(here, "..", "src", "demo", "walk", "gust_data.c")
+sys.path.insert(0, here)
+try:
+    from level_sky import FLOW_HEADING_DEG
+except ImportError:
+    pass
 
 
 def bake():
     """The gust rows (start units, rise, hold, fall units, strength 0..255, direction 0..255) in time order."""
     rng = random.Random(SEED)
-    rows, t, d = [], rng.randint(*GAP_MS), DIR_START
+    drng = random.Random(DIR_SEED)
+    heading = int(round(FLOW_HEADING_DEG * 256 / 360)) % 256
+    rows, t, off = [], rng.randint(*GAP_MS), 0
     while True:
         rise = rng.randint(*RISE_MS) // EDGE_UNIT_MS
         hold = rng.randint(*HOLD_MS) // EDGE_UNIT_MS
@@ -37,8 +47,13 @@ def bake():
         if end + GAP_MS[0] > LOOP_MS:
             return rows
         s = int(round(rng.uniform(*STRENGTH) * 255))
-        rows.append((start, rise, hold, fall, s, d))
-        d = (d + rng.randint(-DIR_STEP, DIR_STEP)) % 256
+        rows.append((start, rise, hold, fall, s, (heading + off) % 256))
+        rng.randint(-TIMING_DRAW, TIMING_DRAW)
+        off += drng.randint(-DIR_STEP, DIR_STEP)
+        if off > DIR_SPAN:
+            off = 2 * DIR_SPAN - off
+        elif off < -DIR_SPAN:
+            off = -2 * DIR_SPAN - off
         t = end + rng.randint(*GAP_MS)
 
 

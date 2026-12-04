@@ -19,7 +19,7 @@ The gusts are not random at run time: `tools/gust_bake.py` writes them once into
 | `T` | `const al_sched_t *` | | a valid schedule (below) | al_sched.h |
 | `t_ms` | `uint32_t` | ms of the caller's clock (its zero is the caller's choice) | 0..2^32 - 1 | al_sched.h |
 | `ahead_ms` | `uint32_t` | ms added to `t_ms` | 0..2^32 - 1 (sum taken modulo 2^32) | al_sched.h |
-| `dir` | `uint8_t *`, may be NULL | 256 steps a turn; degrees = dir x 360 / 256 (1.40625 degrees a step) | 0..255; 0 = the wind blows toward +z, a positive step turns toward +x (this project's convention; the planned weather call uses the same, see below) | al_sched.h, walk_gust.h |
+| `dir` | `uint8_t *`, may be NULL | 256 steps a turn; degrees = dir x 360 / 256 (1.40625 degrees a step) | 0..255; 0 = the wind blows toward +z, a positive step turns toward +x (this project's convention; the planned weather call uses the same, see below). The walk demo's gusts blow along the rain's flow heading, within +-11 degrees; the sound does not use the direction | al_sched.h, walk_gust.h |
 | Direction timing | | | the gust's own direction from its start; between gusts the last gust's; it changes only at a gust's start (strength 0 there) | al_sched.h |
 | `al_sched_t.loop_ms` | `uint32_t` | ms | 1..655,350 (the u16 start in 10 ms units) | al_sched.h |
 | `al_sched_t.count` | `uint32_t` | gusts | 1..any; in time order | al_sched.h |
@@ -72,7 +72,9 @@ The rise and fall use SH4ZAM's `shz_smoothstepf(x, edge0, edge1)`: 3t^2 - 2t^3 t
 | `GAP_MS` | 1,500..6,000 | quiet time after a gust's fall, before the next |
 | `RISE_MS`, `HOLD_MS`, `FALL_MS` | 400..800, 300..1,500, 1,000..2,500 | the gust's edges and top |
 | `STRENGTH` | 0.4..1.0 | top strength |
-| `DIR_START`, `DIR_STEP` | 192, 12 | the first gust's direction and the largest change to the next; a pattern only, no axis meaning on the sound side |
+| `FLOW_HEADING_DEG` | 30 degrees (dir 21 after rounding to 256 steps a turn, 29.5 degrees) | the rain's flow heading, the centre of every gust's direction; taken from tools/level_sky.py when it defines it, else the bake's own constant of the same value |
+| `DIR_STEP`, `DIR_SPAN` | 3, 8 steps | a random walk around the flow heading: at most 3 steps a gust, reflected at +-8 steps (+-11 degrees). Current table: dir 13..28, offsets -8..+7 |
+| `DIR_SEED` | `SEED` ^ 0xF6 | the walk's own generator, picked for a mean offset near 0 with both sides reached; the timing generator keeps one unused draw a gust (`TIMING_DRAW`), so the gust times are those of the first bake |
 
 The bake rejects, with one line an error, a schedule that a reader could not take: a loop outside 1..655,350 ms, a field outside its range, a gust that overlaps or comes within the quiet gap of the one before, a first gust inside the gap after the seam, or a last gust that leaves less than the gap before the loop end (`validate()`; a KOSMOS bake can call it). `python tools/gust_bake.py --check` fails when the committed file differs from a fresh bake; tools/checks.py runs it.
 
