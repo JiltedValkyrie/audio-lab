@@ -53,7 +53,7 @@ PUDDLE_SHAPES = (("entry", 15.50, 0.15, 0.80, 1.25, 14, 1.00, 71),
 RIM_INNER, RIM_SHARE = 0.72, 0.50                                  # the soft rim: full wet inside this share of the radius; at the edge this share of the way back to the dry floor
 WET_SCALE, WET_TINT_SHARE, WET_TINT = 0.62, 0.45, (25, 32, 58)     # the wet floor: floor colour x scale, then this share of the way to the tint
 LAYER_GAIN, LAYER_TINT, LAYER_ALPHA_MAX = 8.0, 140, 0.60           # the reflection layer: gain on the Fresnel share, grey tint 0..255, largest alpha
-LAYER_SMEAR = 2.5                                                  # the mirrored picture is stretched this many times down the puddle
+LAYER_SMEAR = 4.0                                                  # the mirrored picture is stretched this many times down the puddle
 RIPPLE_M, RIPPLE_TEXELS = 0.20, 1                                  # strips this deep across the view; every other strip looks up this many texels aside
 
 def _hash(x, y, seed):
