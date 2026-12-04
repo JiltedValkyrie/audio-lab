@@ -19,7 +19,7 @@ The gusts are not random at run time: `tools/gust_bake.py` writes them once into
 | `T` | `const al_sched_t *` | | a valid schedule (below) | al_sched.h |
 | `t_ms` | `uint32_t` | ms of the caller's clock (its zero is the caller's choice) | 0..2^32 - 1 | al_sched.h |
 | `ahead_ms` | `uint32_t` | ms added to `t_ms` | 0..2^32 - 1 (sum taken modulo 2^32) | al_sched.h |
-| `dir` | `uint8_t *`, may be NULL | 256 steps a turn; degrees = dir x 360 / 256 (1.40625 degrees a step) | 0..255; 0 = the wind blows toward +z, a positive step turns toward +x (this project's convention; the planned weather call uses the same, see below). The walk demo's gusts blow along the rain's flow heading, within +-11 degrees; the sound does not use the direction | al_sched.h, walk_gust.h |
+| `dir` | `uint8_t *`, may be NULL | 256 steps a turn; degrees = dir x 360 / 256 (1.40625 degrees a step) | 0..255; 0 = the wind blows toward +z, a positive step turns toward +x (this project's convention; the weather call `sh4der_fx_wind` uses the same, see below). The walk demo's gusts blow along the rain's flow heading, within +-11 degrees; the sound does not use the direction | al_sched.h, walk_gust.h |
 | Direction timing | | | the gust's own direction from its start; between gusts the last gust's; it changes only at a gust's start (strength 0 there) | al_sched.h |
 | `al_sched_t.loop_ms` | `uint32_t` | ms | 1..655,350 (the u16 start in 10 ms units) | al_sched.h |
 | `al_sched_t.count` | `uint32_t` | gusts | 1..any; in time order | al_sched.h |
@@ -106,21 +106,18 @@ Between gusts (strength 0) the outdoor beds sit 3 dB (wind) and 1.5 dB (rain) un
 
 KOS path: `timer_ms_gettime64` (the clock); `al_bed_target` -> al_shadow TL words; nothing new.
 
-## Weather side (provisional)
+## Weather side
 
-PLANNED, not in sh4der-pvr yet: the weather effect takes the same three reads, one call a step:
+The weather effect's wind call is `sh4der_fx_wind` in sh4der-pvr: its node block and parameters are in `include/sh4der_fxbase.h` (with `sh4der_emit.h` and `sh4der_splash.h`), staging commit 691a36c, checked by that repo's `tools/check_nodes.py`. The header is the reference; this page only says what feeds it. One call a step, in the step stage, before `sh4der_fx_step`. Status: FACT (header, 691a36c); host-tested only, no console run.
 
-`void sh4der_fx_wind(world, float gust, float ahead, float dir, float base, float peak)`
+| Wind call input | Feed from this table |
+|---|---|
+| gust level now (0..1) | `al_sched_at(&walk_gust, t, 33, &dir)` |
+| gust level ahead (0..1; below 0 = not supplied) | `al_sched_at(&walk_gust, t, 133, NULL)` |
+| direction, degrees (0 toward +z, 90 toward +x) | the 33 ms read's dir x 360 / 256: the same convention |
+| base and peak wind speed | the game's choice: calm and full gust |
 
-| Parameter | Unit | Range | Feed from this table |
-|---|---|---|---|
-| `gust` | strength | 0..1 | `al_sched_at(&walk_gust, t, 33, &dir)` |
-| `ahead` | strength (the gust level ahead) | 0..1; below 0 = not supplied | `al_sched_at(&walk_gust, t, 133, NULL)` |
-| `dir` | degrees, wrapped | any | the 33 ms read's dir x 360 / 256; the same convention: 0 toward +z, positive toward +x |
-| `base` | m/s | 0..30, default 1.5 | the wind between gusts |
-| `peak` | m/s | 0..40, default 8 | the wind at strength 1 |
-
-Splash and puddle response to the gust: PLANNED.
+Splash and puddle calls: in sh4der-pvr staging (include/sh4der_splash.h, include/sh4der_puddle.h; node blocks in the headers); their response to the gust is not wired here: PLANNED.
 
 ## Open
 
