@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Detail tiles of the level look: nine grey 64 x 64 colour tiles and five height tiles, made here, no asset in git. Host only, plain python, no numpy.
+"""Detail tiles of the level look: nine grey 64 x 64 colour tiles and six height tiles, made here, no asset in git. Host only, plain python, no numpy.
 
     python tools/level_tiles.py <out dir> [loud]
 
@@ -17,6 +17,7 @@ Writes binary PGM (P5, 8 bit, 64 x 64 = 4,096 bytes of pixels each), build outpu
   tile_floor_lane.pgm   the floor tile with a worn lane on its u edge, for corridor floors (u across the corridor).
   height_wall_base.pgm, height_wall_repair.pgm, height_wall_repair_b.pgm, height_floor_lane.pgm   the HEIGHT of those four tiles, same rows and
                    repeat as their colour tile. The H_ constants are the depth of each mark.
+  height_tile.pgm  the HEIGHT of room E's small tiles: a sloped groove on each grout line, 0.6 m a repeat like tile_tile.
 Grey only: a tile multiplies the baked vertex colour (PVR modulate), so the tones and the light stay the bake's. The wall tile's
 joint has its lower lip a little lighter: light from above, baked, no bump pass. Mean of a tile is about 0.95 (measured 0.948 to 0.952): the bake's gain
 takes it back (1.4 -> 1.49).
@@ -31,7 +32,8 @@ import sys
 N = 64
 REPEAT_M = {"tile_wall": 2.0, "tile_floor": 2.0, "tile_tile": 0.6, "height_wall": 2.0,
             "tile_wall_base": 2.0, "tile_wall_streak": 2.0, "tile_wall_repair": 2.0, "tile_floor_lane": 2.0, "tile_wall_repair_b": 2.0,
-            "height_wall_base": 2.0, "height_wall_repair": 2.0, "height_wall_repair_b": 2.0, "height_floor_lane": 2.0}
+            "height_wall_base": 2.0, "height_wall_repair": 2.0, "height_wall_repair_b": 2.0, "height_floor_lane": 2.0,
+            "height_tile": 0.6}
 
 def _hash(x, y, seed):
     h = (x * 374761393 + y * 668265263 + seed * 2246822519) & 0xFFFFFFFF
@@ -160,6 +162,7 @@ H_PATCH_BEVEL = 3                                   # texels of slope round a re
 H_RIM, H_RIM_FALL = 4, 6                            # a repair panel keeps the wall's own height this many texels in from every edge, then sinks over this many
 H_LANE_DEPTH = 0.08                                 # the floor lane's hollow at its middle: worn, not a groove (loud: 0.30)
 H_FLOOR_CHAMFER = 3                                 # texels of slope either side of a sawn floor joint
+H_GROUT_CHAMFER = 2                                 # texels of slope either side of a grout line (2 cm at the 0.6 m repeat)
 LOUD = {"H_WEAR_DEPTH": 0.30, "H_WEAR_PIT": 0.20, "H_PATCH_PROUD": 0.25, "H_LANE_DEPTH": 0.30}
 
 def set_relief(loud):
@@ -221,6 +224,11 @@ def height_floor_lane():
             t[y][x] = min(t[y][x], 1.0 - H_LANE_DEPTH * _smooth((LANE_HALF - d) / float(LANE_HALF)))
     return t
 
+def height_tile():
+    """Height of room E's small tiles: full depth on the grout lines of tile_tile (rows and columns 0 and 32), a smooth slope either side."""
+    ch = [_smooth(min(i % 32, 32 - i % 32) / float(H_GROUT_CHAMFER)) for i in range(N)]
+    return [[min(ch[x], ch[y]) for x in range(N)] for y in range(N)]
+
 def panel_tile(axis, plane, cu, cv):
     """Which wall tile a 2 m wall panel takes. axis: 0 the wall faces x, 1 it faces y; plane: the wall's coordinate on that axis, rounded to a whole
     metre; cu, cv: floor(u), floor(v) of the panel in tile repeats (v = 0 is the floor row). Returns "wall_base", "wall_repair", "wall_repair_b",
@@ -248,7 +256,7 @@ def main(a):
                      ("tile_wall_base", tile_wall_base), ("tile_wall_streak", tile_wall_streak), ("tile_wall_repair", tile_wall_repair),
                      ("tile_floor_lane", tile_floor_lane), ("tile_wall_repair_b", tile_wall_repair_b),
                      ("height_wall_base", height_wall_base), ("height_wall_repair", height_wall_repair), ("height_wall_repair_b", height_wall_repair_b),
-                     ("height_floor_lane", height_floor_lane)):
+                     ("height_floor_lane", height_floor_lane), ("height_tile", height_tile)):
         mean = write_pgm(os.path.join(a[1], name + ".pgm"), fn())
         print("%s.pgm  %d x %d  repeat %.1f m  mean %.3f" % (name, N, N, REPEAT_M[name], mean))
 

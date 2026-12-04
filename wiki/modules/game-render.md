@@ -30,7 +30,7 @@ sources: [src/demo/walk/game_render.c, src/demo/walk/game_render.h, src/demo/wal
 | Item | Value | Status |
 |---|---|---|
 | Headers | 32 B each | FACT |
-| VRAM | 8 colour tiles 65,536 B (no mips) + 5 heights x 2 grey maps 40,960 B, as [the VRAM ledger](../hardware/ledger-vram.md); the load prints VRAM free before and after | ESTIMATE (count from the code; tile count grows with LV_TEX) |
+| VRAM | 8 colour tiles 65,536 B (no mips) + 6 heights x 2 grey maps 49,152 B, as [the VRAM ledger](../hardware/ledger-vram.md); the load prints VRAM free before and after | ESTIMATE (count from the code; tile count grows with LV_TEX) |
 | TA | 32 B a header + 32 B a vertex; corridor view worst about 40 KB, hall alone about 20 KB | MEASURED on the host by game_view |
 | The style pass of game_render.c and game_render.h (header, docs, braces, one statement and one declaration a line, numbers moved here) changes no byte of any src object | MEASURED | sh-elf-gcc -O2 project flags, objdump, 2026-12-04 |
 

@@ -13,23 +13,26 @@
 #define GN_MID  127.5f  /* the grey of a flat texel, palette index scale */
 
 /* Look dials a height, in tools/level_tex.py HEIGHTS order: wall, wall_base, wall_repair,
- * wall_repair_b, floor_lane. relief: depth of the full height range in texels; gain: on GN_GAIN;
- * soft: 1 reads the maps through the soft-dark banks (GN_SOFT_DARK). */
+ * wall_repair_b, floor_lane, tile. relief: depth of the full height range in texels; gain: on
+ * GN_GAIN; soft: 1 reads the maps through the soft-dark banks (GN_SOFT_DARK); white: the hold
+ * under white (gn_dial_t). */
 #if GN_FLOOR_FULL
 const gn_dial_t gn_dial[GN_HEIGHTS] = {
-    { 3.0f, 1.0f, 0 },
-    { 3.0f, 1.0f, 0 },
-    { 3.0f, 1.0f, 0 },
-    { 3.0f, 1.0f, 0 },
-    { 3.0f, 1.0f, 0 },
+    { 3.0f, 1.0f, 0, 0.0f },
+    { 3.0f, 1.0f, 0, 0.0f },
+    { 3.0f, 1.0f, 0, 0.0f },
+    { 3.0f, 1.0f, 0, 0.0f },
+    { 3.0f, 1.0f, 0, 0.0f },
+    { 3.0f, 1.0f, 0, 0.0f },
 };
 #else
 const gn_dial_t gn_dial[GN_HEIGHTS] = {
-    { 3.0f, 1.0f, 0 },
-    { 3.0f, 1.0f, 0 },
-    { 3.0f, 1.0f, 0 },
-    { 3.0f, 1.0f, 0 },
-    { 3.0f, 0.6f, 1 },
+    { 3.0f, 1.0f, 0, 0.0f },
+    { 3.0f, 1.0f, 0, 0.0f },
+    { 3.0f, 1.0f, 0, 0.0f },
+    { 3.0f, 1.0f, 0, 0.0f },
+    { 3.0f, 0.6f, 1, 0.0f },
+    { 3.0f, 1.0f, 0, 0.85f },
 };
 #endif
 

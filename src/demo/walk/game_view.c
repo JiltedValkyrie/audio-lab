@@ -187,7 +187,9 @@ static float corner_strength_(const cv_t *c, const float lc[3], float strength) 
  * instead of a strip. p, n: its polygon, corners in order round the edge (camera space, baked +
  * muzzle colour, world position); F, V: the face and its first vertex; lc: the muzzle, camera
  * space; strength: the light 0..1; lw, ew: muzzle and eye, world.
- * Each corner takes its own strength and map weights, the sum held to GN_CAP at that corner.
+ * Each corner takes its own strength and map weights, the sum held to GN_CAP at that corner;
+ * a height with a white dial also holds it so the corner's lit colour times 1 + sum stays under
+ * that share of full white.
  * Returns 1 when the cell was added; 0 (no height, nothing would change a byte, or the cell list
  * is full) leaves the face to the caller as a strip. */
 static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, const lv_vert_t *V,
@@ -201,6 +203,7 @@ static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, con
     const float nrm[3] = { F->nx, F->ny, F->nz };
     const gn_scale_t *sc = gn_scale(hgt);
     const float gain = gn_dial[hgt].gain;
+    const float white = gn_dial[hgt].white * 255.0f;
     uint8_t g[GN_MAPS][GV_NM_VERTS];
     unsigned used = 0;
     for (int k = 0; k < n; ++k) {
@@ -209,8 +212,13 @@ static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, con
         float w[GN_MAPS];
         gn_point_weights(sc, gain, pt, ew, lw, t, b, nrm, w);
         const float sum = sv * (w[GN_XZP] + w[GN_XZN] + w[GN_YZP] + w[GN_YZN]);
-        /* the brightest texel at this corner: 2 x level = 1 + sum, held to 1 + GN_CAP */
-        const float hold = sum > GN_CAP ? shz_divf(GN_CAP, sum) : 1.0f;
+        /* the brightest texel at this corner: 2 x level = 1 + sum, held to 1 + cap */
+        float cap = GN_CAP;
+        const float top = shz_fmaxf(p[k].r, shz_fmaxf(p[k].g, p[k].b));
+        if (white > 0.0f && top > 1.0f) {
+            cap = shz_clampf(shz_divf(white, top) - 1.0f, 0.0f, GN_CAP);
+        }
+        const float hold = sum > cap ? shz_divf(cap, sum) : 1.0f;
         for (int m = 0; m < GN_MAPS; ++m) {
             g[m][k] = grey_byte_(sv * w[m] * hold);
             used |= g[m][k] ? 1u << m : 0u;

@@ -70,7 +70,7 @@ The cone, reach, strength, tint and ramps are the numbers the dc-halo torch uses
 | CPU, torch on | the near add and the luminance sample on every drawn level vertex (one squared distance, one compare, a multiply-add a channel); two meshes of at most 306 vertices built and sent | FACT (code) |
 | VRAM, sound RAM | 0 | FACT |
 
-With everything else drawn at its worst, the torch's 9,856 B brings the frame's worst TA (room R01) to 72,608 B: level 47,232, pistol and effects 4,224, puddle layer 10,624, echo rings 672, torch 9,856. With the normal-map cells at their cap (42,848 B) that is 115,456 B, 22 % of the 524,288 B vertex buffer.
+With everything else drawn at its worst, the torch's 9,856 B brings the frame's worst TA (room R01) to 72,608 B: level 47,232, pistol and effects 4,224, puddle layer 10,624, echo rings 672, torch 9,856. With the normal-map cells at their cap (93,216 B, [the ledger](../hardware/ledger-vram.md)) that is 165,824 B, 31.6 % of the 524,288 B vertex buffer.
 
 ## Open
 

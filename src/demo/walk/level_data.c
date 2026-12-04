@@ -7903,5 +7903,5 @@ const lv_face_t lv_face[1145] = {   /* first vertex (room-relative), count, text
     { 52, 4, 0, 1.00000, 0.00000, 0.00000, -1.0100 },
     { 56, 4, 0, 1.00000, 0.00000, 0.00000, -1.0100 },
 };
-const int lv_height_count = 5;   /* heights in HEIGHT.BIN: wall, wall_base, wall_repair, wall_repair_b, floor_lane */
-const int8_t lv_tex_height[9] = { -1, 0, -1, -1, 1, 0, 2, 3, 4 };   /* texture id -> height in HEIGHT.BIN, -1 = no relief */
+const int lv_height_count = 6;   /* heights in HEIGHT.BIN: wall, wall_base, wall_repair, wall_repair_b, floor_lane, tile */
+const int8_t lv_tex_height[9] = { -1, 0, -1, 5, 1, 0, 2, 3, 4 };   /* texture id -> height in HEIGHT.BIN, -1 = no relief */

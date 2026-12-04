@@ -55,7 +55,7 @@ typedef struct {
  * GV_LIGHT_R of the muzzle, while the light is on and the maps are in video memory. A cell is
  * NOT also in the strips. Vertices are the face's, in order round the edge, in the layout of
  * sh4der_normalmap_vert_t. */
-#define GV_NM_CELLS  55                   /* cap for lit cells a frame */
+#define GV_NM_CELLS  80                   /* cap for lit cells a frame */
 #define GV_NM_VERTS  6
 typedef struct {
     float x;                 /* screen pixels */

@@ -16,9 +16,9 @@ N = 64
 TILE = N * N * 2
 
 TILES = ["wall", "floor", "tile", "wall_base", "wall_streak", "wall_repair", "wall_repair_b", "floor_lane"]
-HEIGHTS = ["wall", "wall_base", "wall_repair", "wall_repair_b", "floor_lane"]
+HEIGHTS = ["wall", "wall_base", "wall_repair", "wall_repair_b", "floor_lane", "tile"]
 TILE_HEIGHT = {"wall": "wall", "wall_streak": "wall", "wall_base": "wall_base", "wall_repair": "wall_repair",
-               "wall_repair_b": "wall_repair_b", "floor_lane": "floor_lane"}     # a tile not named here has no relief
+               "wall_repair_b": "wall_repair_b", "floor_lane": "floor_lane", "tile": "tile"}     # a tile not named here has no relief
 
 def tile_id(name):
     """The texture id of a tile name (LV_TEX_*): its place in TILES plus one; 0 is untextured."""

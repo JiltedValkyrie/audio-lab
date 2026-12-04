@@ -9,7 +9,7 @@ sources: [tools/level_tiles.py; tools/level_bake.py (UV rule); host mock renders
 **What you will learn:** which tiles the walk level uses, how wear, run marks and repairs are placed without a visible repeat, what it costs, and the numbers behind each mark.
 **For:** anyone baking the level, packing its textures, or changing how worn the walls look.
 
-`tools/level_tiles.py` makes every level texture from numbers: nine grey 64 x 64 colour tiles and five height tiles. A tile multiplies the baked vertex colour, so tone and light stay the bake's and a tile only adds surface. Run `python tools/level_tiles.py <out dir>`; the output is build output and is the same bytes on every run.
+`tools/level_tiles.py` makes every level texture from numbers: nine grey 64 x 64 colour tiles and six height tiles (the sixth, height_tile, gives the small tiles of room E grout grooves for the flash relief). A tile multiplies the baked vertex colour, so tone and light stay the bake's and a tile only adds surface. Run `python tools/level_tiles.py <out dir>`; the output is build output and is the same bytes on every run.
 
 ## The tiles
 

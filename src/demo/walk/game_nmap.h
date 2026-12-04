@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define GN_SIDE      64
-#define GN_HEIGHTS   5         /* heights in HEIGHT.BIN, tools/level_tex.py HEIGHTS */
+#define GN_HEIGHTS   6         /* heights in HEIGHT.BIN, tools/level_tex.py HEIGHTS */
 #define GN_GAIN      4.5f      /* highlight gain on SH4DER_NORMALMAP_STRENGTH (a look value) */
 #define GN_CAP       0.85f     /* most a highlight adds over the lit picture, a share of it */
 #define GN_SOFT_DARK 0.5f      /* the soft banks keep this share of a slope's darkening */
@@ -35,11 +35,14 @@ typedef struct {
     float m_yz;
 } gn_scale_t;
 
-/* A height's look dials: relief depth in texels, gain on GN_GAIN, soft 1 = soft-dark banks. */
+/* A height's look dials: relief depth in texels, gain on GN_GAIN, soft 1 = soft-dark banks,
+ * white: the brightest a corner's highlight may make the lit tile, a share of full white (0: no
+ * hold but GN_CAP). */
 typedef struct {
     float relief;
     float gain;
     int soft;
+    float white;
 } gn_dial_t;
 
 extern const gn_dial_t gn_dial[GN_HEIGHTS];
