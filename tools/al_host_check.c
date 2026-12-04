@@ -1,9 +1,9 @@
-/* Host check for the Audio Lab shadow registers and mailbox (src/al_shadow.c, src/al_mbox.c). Says nothing about the chip.
+/* Host check for the Audio Lab shadow registers and mailbox (src/core/al_shadow.c, src/core/al_mbox.c). Says nothing about the chip.
  * 1. Register diff: a fake AICA register file; the old Knock path (aica_reg.c read-modify-write setters) and the new shadow path run the same
  *    random voice settings from the same start state (KOS START bytes + garbage elsewhere); every voice word must end the same.
  * 2. Batch rule: never more than 8 writes between FIFO waits, every write inside a lock, locks balanced.
  * 3. Mailbox: event ring order, wrap, full-ring drop count; listener never torn under two host threads.
- * Build: gcc -O2 -DAL_HOST -Isrc tools/al_host_check.c src/al_shadow.c src/al_mbox.c -o <scratch>/al_host_check -lpthread
+ * Build: gcc -O2 -DAL_HOST -Isrc/core tools/al_host_check.c src/core/al_shadow.c src/core/al_mbox.c -o <scratch>/al_host_check -lpthread
  */
 #include <pthread.h>
 #include <stdio.h>

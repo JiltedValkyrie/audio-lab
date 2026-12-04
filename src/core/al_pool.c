@@ -17,7 +17,7 @@
 #include "al_shadow.h"
 #include "al_pool.h"
 #include "al_rooms.h"
-#include "knock_data.h"
+#include "al_dsp_data.h"
 
 #define NV            (2 * AL_POOL_SOUNDS)
 #define READY_MS      60u           /* the ARM driver lands a setup within a few ms; past this the start is dropped */
@@ -65,9 +65,9 @@ int al_clip_load(al_clip_t *c, const char *path, uint16_t freq) {
     if (!buf || fs_read(f, buf, total) != (ssize_t)total) { free(buf); fs_close(f); printf("AL: %s unreadable or too long\n", path); return -1; }
     fs_close(f);
     unsigned cnt = (unsigned)(total / 2);
-    for (unsigned k = 0; k < KS_FADE_N && k < cnt; ++k) {             /* 2 ms raised-cosine edges, the Knock's Q15 table: base wave otherwise as is */
-        buf[k] = (int16_t)(((int32_t)buf[k] * ks_fade[k]) >> 15);
-        buf[cnt - 1 - k] = (int16_t)(((int32_t)buf[cnt - 1 - k] * ks_fade[k]) >> 15);
+    for (unsigned k = 0; k < AL_FADE_N && k < cnt; ++k) {             /* 2 ms raised-cosine edges, the Knock's Q15 table: base wave otherwise as is */
+        buf[k] = (int16_t)(((int32_t)buf[k] * al_fade[k]) >> 15);
+        buf[cnt - 1 - k] = (int16_t)(((int32_t)buf[cnt - 1 - k] * al_fade[k]) >> 15);
     }
     uint32_t at = snd_mem_malloc(alloc);
     if (at) spu_memload(at, buf, alloc);
@@ -176,12 +176,12 @@ static void place(int i, const al_mix_t *mix) {
     }
     al_sh_tl(a, (int)tl);
     al_sh_direct(b, 0, 0);
-    al_sh_send(b, mix->dsp && mix->feed ? (uint16_t)((mix->feed << 4) | KS_BUS_FEED) : 0u);
+    al_sh_send(b, mix->dsp && mix->feed ? (uint16_t)((mix->feed << 4) | AL_BUS_FEED) : 0u);
     unsigned tlb = s->tl + tld / 2u;                                   /* the room keeps more of a far sound than the direct path (ESTIMATE, design) */
     al_sh_tl(b, (int)(tlb > 255u ? 255u : tlb));
     for (int v = 0; v < 2; ++v) {
         int c = v ? b : a;
-        if (s->flv) { al_sh_lpf(c, 1, KS_LPF_Q); al_sh_flv(c, s->flv); al_sh_rates(c, 0, 0); }
+        if (s->flv) { al_sh_lpf(c, 1, AL_LPF_Q); al_sh_flv(c, s->flv); al_sh_rates(c, 0, 0); }
         else al_sh_lpf(c, 0, 0);
     }
 }

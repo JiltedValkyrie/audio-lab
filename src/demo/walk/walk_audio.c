@@ -19,7 +19,7 @@
 #include "al_rooms.h"
 #include "al_shadow.h"
 #include "knock_data.h"
-#include "knock_dsp.h"
+#include "al_dsp.h"
 #include "level_data.h"
 
 #define FS_CLIP       22050u
@@ -43,7 +43,7 @@ static kthread_t *th;
 static int cur_room = -1;
 static uint8_t cur_cls = 0xFF;           /* 0xFF = no table loaded yet: the first room loads its tables in full */
 static uint8_t feed;
-static uint16_t coef_now[KS_STEPS], coef_from[KS_STEPS], coef_to[KS_STEPS];
+static uint16_t coef_now[AL_DSP_STEPS], coef_from[AL_DSP_STEPS], coef_to[AL_DSP_STEPS];
 static unsigned morph_k;                 /* 0 = no morph running, else the next step 1..MORPH_STEPS */
 static uint32_t morph_next;
 
@@ -57,10 +57,10 @@ static void room_enter(int r, uint32_t now) {
     const al_room_t *R = &al_rooms[r];
     cur_room = r;
     feed = R->send;
-    if (!ks_dsp_ok()) return;
+    if (!al_dsp_ok()) return;
     if (R->cls != cur_cls) {                                           /* class change: fade, sliced clear, new tables */
-        if (cur_cls != 0xFF) ks_dsp_fade();
-        ks_dsp_tables(R->coef, R->madrs);
+        if (cur_cls != 0xFF) al_dsp_fade();
+        al_dsp_tables(R->coef, R->madrs);
         memcpy(coef_now, R->coef, sizeof(coef_now));
         cur_cls = R->cls;
         morph_k = 0;
@@ -75,10 +75,10 @@ static void room_enter(int r, uint32_t now) {
 
 static void morph_tick(uint32_t now) {
     if (!morph_k || (int32_t)(now - morph_next) < 0) return;
-    for (unsigned i = 0; i < KS_STEPS; ++i) {
+    for (unsigned i = 0; i < AL_DSP_STEPS; ++i) {
         int a = s13(coef_from[i]), b = s13(coef_to[i]);
         uint16_t v = (uint16_t)((a + (b - a) * (int)morph_k / (int)MORPH_STEPS) & 0x1FFF);
-        if (v != coef_now[i]) { coef_now[i] = v; ks_dsp_coef_live(i, &coef_now[i], 1); }
+        if (v != coef_now[i]) { coef_now[i] = v; al_dsp_coef_live(i, &coef_now[i], 1); }
     }
     morph_next = now + MORPH_STEP_MS;
     if (++morph_k > MORPH_STEPS) morph_k = 0;
@@ -102,7 +102,7 @@ static void event(const al_event_t *e, uint32_t now) {
 
 static void *audio_main(void *unused) {
     (void)unused;
-    if (ks_dsp_ok()) ks_dsp_start(KS_P_CLOSET);                       /* program running; the first room replaces the tables */
+    if (al_dsp_ok()) al_dsp_start(ks_coef[KS_P_CLOSET], ks_madrs[KS_P_CLOSET]);   /* program running (Knock closet tables); the first room replaces them */
     al_listener_t l;
     al_event_t e;
     while (!quit) {
@@ -111,20 +111,20 @@ static void *audio_main(void *unused) {
         int fresh = al_mbox_get_listener(&l);
         if (fresh && l.room != cur_room) room_enter(l.room == AL_ROOM_NONE ? -1 : (int)l.room, now);
         morph_tick(now);
-        al_mix_t mix = { ks_dsp_ok(), feed };
+        al_mix_t mix = { al_dsp_ok(), feed };
         al_pool_tick(fresh ? &l : NULL, &mix, now);
         thd_sleep(1);
     }
     al_pool_all_off();
-    ks_dsp_fade();
-    ks_dsp_stop();
+    al_dsp_fade();
+    al_dsp_stop();
     return NULL;
 }
 
 void al_audio_start(void) {
     aica_dsp_mpro_zero();                                              /* FIRST: a stale DSP program must not write sound RAM while the driver loads */
     if (snd_init() < 0) { printf("AL: snd_init failed, no audio\n"); return; }
-    ks_dsp_boot();                                                     /* prints its own lines; on failure no reverb, direct sound only */
+    al_dsp_boot();                                                     /* prints its own lines; on failure no reverb, direct sound only */
     if (al_pool_init() < 0) { printf("AL: no audio\n"); return; }
     static const char *const hp[3] = { "/cd/STEP_C1.PCM", "/cd/STEP_C2.PCM", "/cd/STEP_C3.PCM" };
     static const char *const sp[3] = { "/cd/STEP_S1.PCM", "/cd/STEP_S2.PCM", "/cd/STEP_S3.PCM" };

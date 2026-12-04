@@ -21,7 +21,7 @@
 #include "aica_reg.h"
 #include "al_shadow.h"
 #include "knock_data.h"
-#include "knock_dsp.h"
+#include "al_dsp.h"
 #include "knock_screen.h"
 
 #ifndef KS_LIB
@@ -92,9 +92,9 @@ static bool samples_load(void) {
         if (raw) spu_memload(raw, s, alloc);
         int16_t *p = s;                                          /* raised-cosine edges, integer Q15 table from the host (tools/knockgen.py) */
         unsigned cnt = (unsigned)(len / 2);
-        for (unsigned k = 0; k < KS_FADE_N && k < cnt; ++k) {
-            p[k] = (int16_t)(((int32_t)p[k] * ks_fade[k]) >> 15);
-            p[cnt - 1 - k] = (int16_t)(((int32_t)p[cnt - 1 - k] * ks_fade[k]) >> 15);
+        for (unsigned k = 0; k < AL_FADE_N && k < cnt; ++k) {
+            p[k] = (int16_t)(((int32_t)p[k] * al_fade[k]) >> 15);
+            p[cnt - 1 - k] = (int16_t)(((int32_t)p[cnt - 1 - k] * al_fade[k]) >> 15);
         }
         uint32_t at = snd_mem_malloc(alloc);
         if (at) spu_memload(at, s, alloc);
@@ -154,7 +154,7 @@ static bool wait_ready(int c, const smp_t *s) {
  * Shadow only (al_shadow.c): written by the next al_sh_flush. */
 static void voice_filter(int c, uint16_t flv) {
     if (!flv) { al_sh_lpf(c, 0, 0); return; }
-    al_sh_lpf(c, 1, KS_LPF_Q);
+    al_sh_lpf(c, 1, AL_LPF_Q);
     al_sh_flv(c, flv);
     al_sh_rates(c, 0, 0);
 }
@@ -169,7 +169,7 @@ static uint32_t pend_stop_ms;            /* key-off delay of the prepared knock:
 /* Set the knock's voices up (not keyed) and write their AICA words. Returns false when a voice did not land. */
 static bool prepare(const ka_t *a) {
     if (muted) return false;
-    bool dsp = ks_dsp_ok() != 0 && !chain_off;                  /* chain off: same path as no DSP */
+    bool dsp = al_dsp_ok() != 0 && !chain_off;                  /* chain off: same path as no DSP */
     bool enc = enc_on != 0;
     smp_t sc = smp[a->sample];
     if (fades_off) sc.base = sc.raw;
@@ -178,7 +178,7 @@ static bool prepare(const ka_t *a) {
     for (int v = 0; v < NVOICE; ++v) {
         const ks_voice_t *vv = &a->v[v];
         if (!vv->on) continue;
-        bool feed = vv->isel == KS_BUS_FEED && vv->imxl;
+        bool feed = vv->isel == AL_BUS_FEED && vv->imxl;
         if (feed && !dsp) continue;                             /* no reverb without the probe */
         if (stop_at[v]) { static unsigned warned; if (warned < 4) { ++warned; printf("KS: knock at %lu ms starts before voice %d ended\n", (unsigned long)a->t_ms, v); } }
         voice_setup(chn[v], s, a->freq ? a->freq : 22050u);
@@ -186,10 +186,10 @@ static bool prepare(const ka_t *a) {
     for (int v = 0; v < NVOICE; ++v) {
         const ks_voice_t *vv = &a->v[v];
         if (!vv->on) continue;
-        bool feed = vv->isel == KS_BUS_FEED && vv->imxl;
+        bool feed = vv->isel == AL_BUS_FEED && vv->imxl;
         if (feed && !dsp) continue;
         if (!wait_ready(chn[v], s)) { printf("KS: voice %d setup did not land at %lu ms\n", v, (unsigned long)a->t_ms); continue; }
-        bool rear = vv->isel >= KS_BUS_CS && vv->isel <= KS_BUS_RS;
+        bool rear = vv->isel >= AL_BUS_CS && vv->isel <= AL_BUS_RS;
         bool fold = rear && (!enc || !dsp);                     /* encoder off, or no DSP: the voice plays direct on its own side */
         al_sh_direct(chn[v], fold ? vv->adl : vv->disdl, fold ? vv->adp : vv->dipan);
         al_sh_send(chn[v], fold ? 0u : (uint16_t)(((uint32_t)vv->imxl << 4) | vv->isel));
@@ -243,12 +243,12 @@ static void voices_off(void) {
     al_sh_flush();
 }
 
-/* DSP outputs open only while not muted (B) and the chain is on (DIAG L trigger). Audio thread only; ks_dsp_start leaves them open, so a run starts from 1.
- * Closing goes through ks_dsp_fade, which sleeps about 75 ms: the script loop stalls that long on a mute or an L press (the 120 ms PREP_MS lead absorbs it). */
+/* DSP outputs open only while not muted (B) and the chain is on (DIAG L trigger). Audio thread only; al_dsp_start leaves them open, so a run starts from 1.
+ * Closing goes through al_dsp_fade, which sleeps about 75 ms: the script loop stalls that long on a mute or an L press (the 120 ms PREP_MS lead absorbs it). */
 static int gate_state = 1;
 static void gate_apply(void) {
     int open = !muted && !chain_off;
-    if (open != gate_state) { gate_state = open; ks_dsp_gate(open); }
+    if (open != gate_state) { gate_state = open; al_dsp_gate(open); }
 }
 
 /* B: mute on or off. Only the audio thread touches the AICA registers. */
@@ -267,7 +267,7 @@ static volatile uint8_t spike_block;      /* 0 none, 1 timing, 2 TL steps, 3 cut
 static void run_acts(const ka_t *acts, unsigned count, int spike) {
     busy = 1;
     muted = 0;
-    ks_dsp_start(KS_P_CLOSET);
+    al_dsp_start(ks_coef[KS_P_CLOSET], ks_madrs[KS_P_CLOSET]);
     gate_state = 1;
     if (spike) {
         spiking = 1;
@@ -278,7 +278,7 @@ static void run_acts(const ka_t *acts, unsigned count, int spike) {
     while (!req_quit && (int32_t)(wall_ms() - (start_wall + START_MS)) < 0) thd_sleep(1);   /* script t = 0 is A + START_MS */
     t_start = wall_ms();
     running = 1;
-    printf("KS: %s start, encoder %s, DSP %s\n", spike ? "spike" : "script", enc_on ? "ON" : "OFF", ks_dsp_ok() ? "ON" : "OFF");
+    printf("KS: %s start, encoder %s, DSP %s\n", spike ? "spike" : "script", enc_on ? "ON" : "OFF", al_dsp_ok() ? "ON" : "OFF");
     unsigned i = 0, bi = 0;
     bool prepared = false, landed = false;
     while (running && !req_quit && i < count) {
@@ -299,10 +299,10 @@ static void run_acts(const ka_t *acts, unsigned count, int spike) {
             }
             break;
         case KA_FXFADE:
-            if (now >= a->t_ms) { ks_dsp_fade(); ++i; }
+            if (now >= a->t_ms) { al_dsp_fade(); ++i; }
             break;
         case KA_PRESET:
-            if (now >= a->t_ms) { ks_dsp_preset(a->preset); ++i; }
+            if (now >= a->t_ms) { al_dsp_tables(ks_coef[a->preset], ks_madrs[a->preset]); ++i; }
             break;
         default:
             if (now >= a->t_ms) i = count;
@@ -311,8 +311,8 @@ static void run_acts(const ka_t *acts, unsigned count, int spike) {
         thd_sleep(1);
     }
     voices_off();
-    ks_dsp_fade();                           /* both outputs 15 -> 0 over about 75 ms, then the program stops */
-    ks_dsp_stop();
+    al_dsp_fade();                           /* both outputs 15 -> 0 over about 75 ms, then the program stops */
+    al_dsp_stop();
     running = 0;
     script_done = 1;                         /* before busy = 0, so the pad thread sees the end before it can see an idle engine */
     busy = 0;
@@ -374,7 +374,7 @@ static void spike_timing(void) {
     }
     spike_res[3] = (int32_t)(sw / 1000u);
     t0 = timer_ns_gettime64();
-    ks_dsp_preset(KS_P_CLOSET);
+    al_dsp_tables(ks_coef[KS_P_CLOSET], ks_madrs[KS_P_CLOSET]);
     spike_res[4] = (int32_t)((timer_ns_gettime64() - t0) / 1000000u);
     uint8_t c63 = (uint8_t)ch;
     t0 = timer_ns_gettime64();
@@ -464,7 +464,7 @@ int main(void) {
     pvr_init_defaults();
     vid_set_mode(DM_640x480, PM_RGB565);
     if (snd_init() < 0) { printf("KS: snd_init failed\n"); return 1; }
-    ks_dsp_boot();                           /* prints its own diagnostic lines; on failure reverb and encode stay off */
+    al_dsp_boot();                           /* prints its own diagnostic lines; on failure reverb and encode stay off */
     for (int v = 0; v < NVOICE; ++v) { chn[v] = snd_sfx_chn_alloc(); al_sh_kos_start(chn[v]); }
     if (chn[0] < 0 || chn[1] < 0 || chn[2] < 0 || !samples_load()) { printf("KS: channel or sample setup failed, demo refused\n"); return 1; }
     printf("KS: sound RAM free %lu KB, voices %d %d %d\n", (unsigned long)(snd_mem_available() / 1024), chn[0], chn[1], chn[2]);

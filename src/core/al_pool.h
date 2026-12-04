@@ -20,12 +20,12 @@ typedef struct {
 } al_clip_t;
 
 typedef struct {
-    int dsp;                             /* reverb and encoder usable (ks_dsp_ok and the encoder on) */
+    int dsp;                             /* reverb and encoder usable (al_dsp_ok and the encoder on) */
     uint8_t feed;                        /* reverb send step (IMXL) of the listener's room, 0 = no reverb */
 } al_mix_t;
 
 int  al_pool_init(void);                 /* 24 channels from KOS (snd_sfx_chn_alloc); 0 ok, -1 not enough channels */
-int  al_clip_load(al_clip_t *c, const char *path, uint16_t freq);   /* raw PCM16 mono file -> sound RAM, 2 ms raised-cosine edges (ks_fade). 0 ok, -1 missing */
+int  al_clip_load(al_clip_t *c, const char *path, uint16_t freq);   /* raw PCM16 mono file -> sound RAM, 2 ms raised-cosine edges (al_fade). 0 ok, -1 missing */
 
 /* Start a sound at a world position. tl = level trim (0 = full, 16 = -6 dB at the working 0.375 dB a unit), flv = filter word (0 = filter off). Returns the slot or -1. */
 int  al_pool_play(const al_clip_t *c, uint8_t prio, float x, float y, float z, uint8_t tl, uint16_t flv, uint32_t now);

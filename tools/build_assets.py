@@ -7,7 +7,7 @@ package, container) is yours to write, one per source format. Its only job: leav
   title.wav   the title track, stereo, any rate (converted to 48 kHz here)
 Nothing from the source is committed; SOURCE_EXTRACT is outside the repo.
 
-Outputs (what src/main.c opens):
+Outputs (what src/apps/main.c opens):
   TITLE.DT   1024 x 512 VQ RGB565 still, made by the KOS pvrtex tool
   TITLE.ADP  the title track as AICA ADPCM, stereo interleaved, headerless, 48 kHz, made by KOS wav2adpcm
 """

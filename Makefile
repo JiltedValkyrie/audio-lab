@@ -27,7 +27,7 @@ LIBS = $(SH4ZAM_LIB)
 # kos-cc already adds KOS_CFLAGS: -O2 -fomit-frame-pointer -m4-single -ml -mfsrra -mfsca -ffunction-sections -fdata-sections (link --gc-sections).
 # OPTFLAGS is the game default; per-file EXTRA_CFLAGS come after it, so they win.
 OPTFLAGS ?= -O2
-CFLAGS_ALL = $(OPTFLAGS) -Wall -Wextra $(MATHFLAGS) $(EXTRA_CFLAGS)
+CFLAGS_ALL = $(OPTFLAGS) -Wall -Wextra $(MATHFLAGS) -Isrc/core -Isrc/demo/knock -Isrc/demo/walk $(EXTRA_CFLAGS)
 # HOT_O3: hot per-frame files (collision, skinning, mesh draw, particles) at -O3, after an A/B on hardware (dc-halo: collision -O3 +18 KB text, real ms win).
 # COLD_OS: cold files (save, settings, menu state, loaders) at -Os to pay for the -O3 text. Add files here, never change OPTFLAGS for everything.
 HOT_O3  ?=
@@ -56,12 +56,12 @@ ifeq ($(APP),t0_lock)
 OBJS += build/aica_reg.o
 LIBS =                          # T0 uses no SH4ZAM and no effect library
 endif
-# APP=knock_screen_app: the Knock screen preview on its own clock (src/knock_screen_app.c, src/knock_screen.c). make ... EXTRA_CFLAGS=-DKS_HASH adds the blind-frame check.
+# APP=knock_screen_app: the Knock screen preview on its own clock (src/demo/knock/knock_screen_app.c, src/demo/knock/knock_screen.c). make ... EXTRA_CFLAGS=-DKS_HASH adds the blind-frame check.
 ifeq ($(APP),knock_screen_app)
 OBJS += build/knock_screen.o
 endif
 ifeq ($(APP),knock)
-OBJS += build/aica_reg.o build/knock_dsp.o build/knock_data.o build/knock_screen.o build/al_shadow.o build/al_mbox.o
+OBJS += build/aica_reg.o build/al_dsp.o build/al_dsp_data.o build/knock_data.o build/knock_screen.o build/al_shadow.o build/al_mbox.o
 endif
 ifeq ($(APP),game_app)
 # the walkable level: movement, collision, view, PVR, mailbox producer. GAME_AUDIO=1 (default) links the audio thread (al_audio_start, al_audio_stop, al_spike_run: Senior); GAME_AUDIO=0 builds the silent walk.
@@ -69,15 +69,17 @@ OBJS += build/game_move.o build/game_view.o build/game_render.o build/level_data
 GAME_AUDIO ?= 1
 ifeq ($(GAME_AUDIO),1)
 CFLAGS_ALL += -DGAME_AUDIO
-OBJS += build/aica_reg.o build/al_shadow.o build/al_pool.o build/al_game.o build/al_rooms_data.o build/knock_lib.o build/knock_dsp.o build/knock_data.o build/knock_screen.o
+OBJS += build/aica_reg.o build/al_shadow.o build/al_pool.o build/walk_audio.o build/al_rooms_data.o build/knock_lib.o build/al_dsp.o build/al_dsp_data.o build/knock_data.o build/knock_screen.o
 endif
 endif
 all: $(TARGET)
-# knock_lib.o: src/knock.c without its main and KOS init (KS_LIB): the walk demo takes al_spike_run from it
-build/knock_lib.o: src/knock.c
+# knock_lib.o: src/demo/knock/knock.c without its main and KOS init (KS_LIB): the walk demo takes al_spike_run from it
+build/knock_lib.o: src/demo/knock/knock.c
 	@mkdir -p build
 	kos-cc $(CFLAGS_ALL) -DKS_LIB -c $< -o $@
-build/%.o: src/%.c
+# sources: src/core (engine), src/demo/knock, src/demo/walk, src/apps; object names are unique, so build/ stays flat
+vpath %.c src/core src/demo/knock src/demo/walk src/apps
+build/%.o: %.c
 	@mkdir -p build
 	kos-cc $(CFLAGS_ALL) -c $< -o $@
 build/lib/sh4dow/%.o: $(SH4DOW)/src/%.c

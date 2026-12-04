@@ -1,6 +1,6 @@
-"""Room reverb tables for the walk demo: build/rooms_baked.json (tools/rooms_bake.py) -> src/al_rooms_data.c (GENERATED, see src/al_rooms.h).
+"""Room reverb tables for the walk demo: build/rooms_baked.json (tools/rooms_bake.py) -> src/demo/walk/al_rooms_data.c (GENERATED, see src/core/al_rooms.h).
 
-Per room, in the level's room order (src/level_data.c, same as the export): COEF (44 words) and MADRS (14 words) for the 44-step program of tools/knockgen.py,
+Per room, in the level's room order (src/demo/walk/level_data.c, same as the export): COEF (44 words) and MADRS (14 words) for the 44-step program of tools/knockgen.py,
 the delay class, the reverb send step and the design RT. A room the bake skipped (no preset) gets has = 0: the engine keeps the reverb it has when the listener walks in.
 It also prints the doorways where the delay class changes: those swap the preset with the sliced ring clear (a dip in the tail), every other doorway morphs the COEF only.
 Usage:  python tools/game_rooms.py [build/rooms_baked.json]
@@ -25,7 +25,7 @@ def level_rooms_and_edges(path):
 def main():
     src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "build", "rooms_baked.json")
     baked = {r["id"]: r for r in json.load(open(src, encoding="utf-8"))["rooms"]}
-    ids, edges = level_rooms_and_edges(os.path.join(here, "..", "src", "level_data.c"))
+    ids, edges = level_rooms_and_edges(os.path.join(here, "..", "src", "demo", "walk", "level_data.c"))
     rows = []
     for rid in ids:
         r = baked.get(rid)
@@ -62,8 +62,8 @@ def main():
         L.append("    { %d, %d, %d, %d, %d, %d },   /* %+7.2f deg */" % (dl, dp, rb, ri, fdl, fdp, az))
     L.append("};")
     L.append("")
-    out =os.path.join(here, "..", "src", "al_rooms_data.c")
-    assert len(rows) == 10, "AL_ROOMS in src/al_rooms.h is 10; the level has %d rooms" % len(rows)
+    out =os.path.join(here, "..", "src", "demo", "walk", "al_rooms_data.c")
+    assert len(rows) == 10, "AL_ROOMS in src/core/al_rooms.h is 10; the level has %d rooms" % len(rows)
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(L))
     print("rooms:")
@@ -79,7 +79,7 @@ def main():
         else:
             kind = "COEF morph, no dip"
         print("  %s - %s (portal %d): %s" % (ra["id"], rb["id"], p, kind))
-    print("wrote src/al_rooms_data.c")
+    print("wrote src/demo/walk/al_rooms_data.c")
 
 
 if __name__ == "__main__":

@@ -1,12 +1,12 @@
-/* DSP boot probe and loader, see knock_dsp.h. */
+/* DSP boot probe and loader, see al_dsp.h. */
 #include <stdio.h>
 #include <string.h>
 #include <kos.h>
 #include <dc/sound/sound.h>
 #include <dc/spu.h>
 #include "aica_reg.h"
-#include "knock_data.h"
-#include "knock_dsp.h"
+#include "al_dsp_data.h"
+#include "al_dsp.h"
 
 #define RING_BYTES   0x10000u       /* 32768 words, RBL = 2 */
 #define RING_A       0x030000u
@@ -70,7 +70,7 @@ static int fail(const char *why, uint32_t a, uint32_t b) {
     return -1;
 }
 
-int ks_dsp_boot(void) {
+int al_dsp_boot(void) {
     uint32_t a = snd_mem_malloc(RING_BYTES);
     uint32_t f = snd_mem_malloc(FILLER_BYTES);
     uint32_t b = snd_mem_malloc(RING_BYTES);
@@ -88,22 +88,22 @@ int ks_dsp_boot(void) {
      * The offset is 0xD000 bytes: a ring window if relative, and if absolute the unused program area of the KOS driver (image 3,360 B, stack top 0xB000, queues from 0x10000),
      * so a wrong guess cannot hit live driver data. The word at 0x0D000 is read before and after. */
     uint32_t t[128];
-    for (unsigned i = 0; i < 128; ++i) t[i] = KS_PROBE_TEMP;
+    for (unsigned i = 0; i < 128; ++i) t[i] = AL_PROBE_TEMP;
     aica_dsp_write(AICA_DSP_TEMP, t, 128);
-    const uint16_t coef = KS_PROBE_COEF;
+    const uint16_t coef = AL_PROBE_COEF;
     aica_dsp_coef_load(0, &coef, 1);
     aica_dsp_ring_set(RBP_PROBE, AICA_RING_RBL_32K);
-    uint16_t madrs = KS_PROBE_REL0;
-    uint32_t drv_before = word_at(KS_PROBE_REL0 * 2u);
+    uint16_t madrs = AL_PROBE_REL0;
+    uint32_t drv_before = word_at(AL_PROBE_REL0 * 2u);
     aica_dsp_madrs_load(0, &madrs, 1);
-    aica_dsp_mpro_load(ks_probe_mpro_rel, 2);
+    aica_dsp_mpro_load(al_probe_mpro_rel, 2);
     thd_sleep(40);
     aica_dsp_mpro_zero();
-    uint32_t drv_after = word_at(KS_PROBE_REL0 * 2u);
+    uint32_t drv_after = word_at(AL_PROBE_REL0 * 2u);
     uint32_t set_a = nonzero_words(RING_A, RING_BYTES), set_b = nonzero_words(RING_B, RING_BYTES);
     if (set_a == NZ_FAIL || set_b == NZ_FAIL) return fail("no RAM for the read window", a, b);
     uint32_t sets = set_a + set_b;
-    uint32_t wa0 = word_at(RING_A + KS_PROBE_REL0 * 2u), wb0 = word_at(RING_B + KS_PROBE_REL0 * 2u);
+    uint32_t wa0 = word_at(RING_A + AL_PROBE_REL0 * 2u), wb0 = word_at(RING_B + AL_PROBE_REL0 * 2u);
     printf("KS: relative test: A+0xD000 = 0x%04lX, B+0xD000 = 0x%04lX, %lu words set in both rings, driver word 0x%04lX -> 0x%04lX\n",
            (unsigned long)wa0, (unsigned long)wb0, (unsigned long)sets, (unsigned long)drv_before, (unsigned long)drv_after);
     if (drv_after != drv_before) return fail("TABLE = 1 landed at an absolute address (unused driver space), it is not RBP-relative", a, b);
@@ -112,16 +112,16 @@ int ks_dsp_boot(void) {
     /* probe 1: ring base unit, a different offset (0xC000) after both rings are zeroed again, so the first marker cannot be read twice. */
     zero_ram(RING_A, RING_BYTES + GUARD_BYTES);
     zero_ram(RING_B, RING_BYTES + GUARD_BYTES);
-    madrs = KS_PROBE_REL;
+    madrs = AL_PROBE_REL;
     aica_dsp_madrs_load(0, &madrs, 1);
-    aica_dsp_mpro_load(ks_probe_mpro_rel, 2);
+    aica_dsp_mpro_load(al_probe_mpro_rel, 2);
     thd_sleep(40);
     aica_dsp_mpro_zero();
-    uint32_t wa = word_at(RING_A + KS_PROBE_REL * 2u), wb = word_at(RING_B + KS_PROBE_REL * 2u);
+    uint32_t wa = word_at(RING_A + AL_PROBE_REL * 2u), wb = word_at(RING_B + AL_PROBE_REL * 2u);
     uint32_t na = nonzero_words(RING_A, RING_BYTES), nb = nonzero_words(RING_B, RING_BYTES);
     if (na == NZ_FAIL || nb == NZ_FAIL) return fail("no RAM for the read window", a, b);
     printf("KS: probe 1 marker at A+0xC000 = 0x%04lX (%lu words set in A), at B+0xC000 = 0x%04lX (%lu in B), model 0x%04X\n",
-           (unsigned long)wa, (unsigned long)na, (unsigned long)wb, (unsigned long)nb, KS_PROBE_WORD);
+           (unsigned long)wa, (unsigned long)na, (unsigned long)wb, (unsigned long)nb, AL_PROBE_WORD);
     uint32_t other;
     if (wa && !wb && na == 1 && nb == 0) { ring_base = RING_A; other = RING_B; printf("KS: ring base unit 2 KB, ring A 0x%lX\n", (unsigned long)ring_base); }
     else if (wb && !wa && nb == 1 && na == 0) { ring_base = RING_B; other = RING_A; printf("KS: ring base unit 8 KB, ring B 0x%lX\n", (unsigned long)ring_base); }
@@ -132,7 +132,7 @@ int ks_dsp_boot(void) {
     const uint16_t madrs0 = 0;
     aica_dsp_madrs_load(0, &madrs0, 1);
     aica_dsp_ring_set(RBP_PROBE, AICA_RING_RBL_32K);
-    aica_dsp_mpro_load(ks_probe_mpro, 2);
+    aica_dsp_mpro_load(al_probe_mpro, 2);
     thd_sleep(PROBE2_MS);
     aica_dsp_mpro_zero();
     uint32_t in = nonzero_words(ring_base, RING_BYTES);
@@ -149,15 +149,11 @@ int ks_dsp_boot(void) {
     return 0;
 }
 
-int ks_dsp_ok(void) { return dsp_good; }
+int al_dsp_ok(void) { return dsp_good; }
 
 static void load_tables(const uint16_t *coef, const uint16_t *madrs) {
-    aica_dsp_coef_load(0, coef, KS_STEPS);
-    aica_dsp_madrs_load(0, madrs, KS_MADRS);
-}
-
-static void load_preset(unsigned p) {
-    load_tables(ks_coef[p], ks_madrs[p]);
+    aica_dsp_coef_load(0, coef, AL_DSP_STEPS);
+    aica_dsp_madrs_load(0, madrs, AL_DSP_MADRS);
 }
 
 static void outputs(unsigned level) {
@@ -165,7 +161,7 @@ static void outputs(unsigned level) {
     aica_fx_bus(1, level, 0x0Fu);        /* EFREG 1 = Rt, full right */
 }
 
-void ks_dsp_start(unsigned preset) {
+void al_dsp_start(const uint16_t *coef, const uint16_t *madrs) {
     if (!dsp_good) return;
     gate_open = 1;
     outputs(0);
@@ -173,18 +169,18 @@ void ks_dsp_start(unsigned preset) {
     clear_state();
     zero_ring_sliced();
     aica_dsp_ring_set(RBP_PROBE, AICA_RING_RBL_32K);
-    load_preset(preset);
-    aica_dsp_mpro_load(ks_mpro, KS_STEPS);
+    load_tables(coef, madrs);
+    aica_dsp_mpro_load(al_mpro, AL_DSP_STEPS);
     outputs(15);
 }
 
-void ks_dsp_gate(int open) {
+void al_dsp_gate(int open) {
     if (!dsp_good) return;
     if (open) { gate_open = 1; outputs(15); }
-    else { gate_open = 0; ks_dsp_fade(); }
+    else { gate_open = 0; al_dsp_fade(); }
 }
 
-void ks_dsp_fade(void) {
+void al_dsp_fade(void) {
     if (!dsp_good) return;
     for (int s = 14; s >= 0; --s) {
         outputs((unsigned)s);
@@ -192,32 +188,22 @@ void ks_dsp_fade(void) {
     }
 }
 
-void ks_dsp_preset(unsigned preset) {
+void al_dsp_tables(const uint16_t *coef, const uint16_t *madrs) {
     if (!dsp_good) return;
     aica_dsp_mpro_zero();                    /* program stopped: during the 64 ms sliced clear the old tail must not write back into cleared slices */
     zero_ring_sliced();
     clear_state();
-    load_preset(preset);
-    aica_dsp_mpro_load(ks_mpro, KS_STEPS);
-    outputs(gate_open ? 15 : 0);
-}
-
-void ks_dsp_tables(const uint16_t *coef, const uint16_t *madrs) {
-    if (!dsp_good) return;
-    aica_dsp_mpro_zero();                    /* same order as ks_dsp_preset */
-    zero_ring_sliced();
-    clear_state();
     load_tables(coef, madrs);
-    aica_dsp_mpro_load(ks_mpro, KS_STEPS);
+    aica_dsp_mpro_load(al_mpro, AL_DSP_STEPS);
     outputs(gate_open ? 15 : 0);
 }
 
-void ks_dsp_coef_live(unsigned first, const uint16_t *v13, unsigned n) {
+void al_dsp_coef_live(unsigned first, const uint16_t *v13, unsigned n) {
     if (!dsp_good) return;
     aica_dsp_coef_load(first, v13, n);
 }
 
-void ks_dsp_stop(void) {
+void al_dsp_stop(void) {
     outputs(0);
     aica_dsp_mpro_zero();
 }

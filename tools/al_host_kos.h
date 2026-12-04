@@ -1,4 +1,4 @@
-/* Host stand-ins for the KOS and SH4ZAM calls src/al_pool.c makes, for tools/al_pool_check.c only (built with -DAL_HOST). Says nothing about the chip.
+/* Host stand-ins for the KOS and SH4ZAM calls src/core/al_pool.c makes, for tools/al_pool_check.c only (built with -DAL_HOST). Says nothing about the chip.
  * Command layout copied in shape from KOS dc/sound/aica_comm.h (aica_cmd_t, aica_channel_t, AICA_CMDSTR_CHANNEL); the values the check needs are the ones al_pool.c sets. */
 #ifndef AL_HOST_KOS_H
 #define AL_HOST_KOS_H

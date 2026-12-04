@@ -1,8 +1,8 @@
-/* Host check for the voice pool (src/al_pool.c) with KOS stand-ins (tools/al_host_kos.h). Says nothing about the chip: no timing, no sound.
+/* Host check for the voice pool (src/core/al_pool.c) with KOS stand-ins (tools/al_host_kos.h). Says nothing about the chip: no timing, no sound.
  * Checks: azimuth to DIPAN / rear bus for a turned listener, distance TL, start only after the setup landed, both voices of a sound in one KYONEX write,
  * at most 6 voices per KYONEX, stop at length + 30 ms, steal order (lowest priority, then oldest, never a louder class), full pool, start dropped after 60 ms,
  * missing clip file = silent.
- * Build: gcc -O2 -DAL_HOST -Isrc -Itools tools/al_pool_check.c src/al_pool.c src/al_shadow.c src/al_rooms_data.c src/knock_data.c -o <scratch>/al_pool_check -lm
+ * Build: gcc -O2 -DAL_HOST -Isrc/core -Itools tools/al_pool_check.c src/core/al_pool.c src/core/al_shadow.c src/demo/walk/al_rooms_data.c src/core/al_dsp_data.c -o <scratch>/al_pool_check -lm
  */
 #include <math.h>
 #include <stdio.h>
@@ -12,7 +12,7 @@
 #include "al_shadow.h"
 #include "al_pool.h"
 #include "al_rooms.h"
-#include "knock_data.h"
+#include "al_dsp_data.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { ++fails; printf("  FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -97,8 +97,8 @@ int main(void) {
 
     /* azimuth: listener at the origin, facing +y (yaw 0), then turned to face -x (yaw +90 deg) */
     struct { float yaw, x, y; const char *what; int want_pan, want_bus; } az[] = {
-        { 0.0f, 0, 3, "ahead", -1, 0 }, { 0.0f, 3, 0, "right", 0x0F, KS_BUS_RS }, { 0.0f, -3, 0, "left", 0x1F, KS_BUS_LS }, { 0.0f, 0, -3, "behind", -1, KS_BUS_CS },
-        { SHZ_F_PI / 2, 0, 3, "yaw +90, source +y = right", 0x0F, KS_BUS_RS }, { SHZ_F_PI / 2, -3, 0, "yaw +90, source -x = ahead", -1, 0 },
+        { 0.0f, 0, 3, "ahead", -1, 0 }, { 0.0f, 3, 0, "right", 0x0F, AL_BUS_RS }, { 0.0f, -3, 0, "left", 0x1F, AL_BUS_LS }, { 0.0f, 0, -3, "behind", -1, AL_BUS_CS },
+        { SHZ_F_PI / 2, 0, 3, "yaw +90, source +y = right", 0x0F, AL_BUS_RS }, { SHZ_F_PI / 2, -3, 0, "yaw +90, source -x = ahead", -1, 0 },
     };
     printf("azimuth (DIPAN 0x0F full right, 0x1F full left per KOS calc_aica_pan; rear bus 1 Cs, 2 Ls, 3 Rs):\n");
     for (unsigned i = 0; i < sizeof(az) / sizeof(az[0]); ++i) {
@@ -110,7 +110,7 @@ int main(void) {
         if (az[i].want_pan >= 0) CHECK((d & 0x1F) == az[i].want_pan, "%s: DIPAN 0x%02X", az[i].what, d & 0x1F);
         else CHECK((d & 0x1F) == 0 || (d >> 8) == 0, "%s: not centred (DIPAN 0x%02X)", az[i].what, d & 0x1F);
         CHECK((snd & 0xF) == (unsigned)az[i].want_bus || (az[i].want_bus == 0 && (snd >> 4) == 0), "%s: rear bus %u", az[i].what, snd & 0xF);
-        CHECK(feed == ((13u << 4) | KS_BUS_FEED), "%s: feed word 0x%04X", az[i].what, feed);
+        CHECK(feed == ((13u << 4) | AL_BUS_FEED), "%s: feed word 0x%04X", az[i].what, feed);
         run(&lis, &mix, 1100);                                         /* let it end */
     }
 

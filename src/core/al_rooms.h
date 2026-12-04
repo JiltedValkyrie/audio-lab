@@ -1,12 +1,12 @@
 /* Room reverb table of the walk demo, GENERATED into al_rooms_data.c by tools/game_rooms.py from the room bake (tools/rooms_bake.py).
- * Index = the level's room index (src/level_data.c, the mailbox room field). Same 44-step program as the Knock (knock_data.h ks_mpro).
+ * Index = the level's room index (src/demo/walk/level_data.c, the mailbox room field). Same 44-step program as the Knock (al_dsp_data.h al_mpro).
  * cls: delay class (0 small, 1 medium, 2 large); rooms of one class share the MADRS, so a move between them is a COEF morph, no ring clear.
  * Cost (sh-elf-size): SH-4 RAM 1.6 KB const (1,604 B: rooms 10 x 122 B = 1,220 B + azimuth table 384 B), AICA RAM 0 (the Knock's ring), DSP steps 0 new. */
 #ifndef AL_ROOMS_H
 #define AL_ROOMS_H
 
 #include <stdint.h>
-#include "knock_data.h"
+#include "al_dsp_data.h"
 
 #define AL_ROOMS 10u
 
@@ -15,8 +15,8 @@ typedef struct {
     uint8_t cls;
     uint8_t send;                        /* reverb feed IMXL step */
     uint16_t rt_ms;                      /* design RT, for the screen and notes */
-    uint16_t coef[KS_STEPS];
-    uint16_t madrs[KS_MADRS];
+    uint16_t coef[AL_DSP_STEPS];
+    uint16_t madrs[AL_DSP_MADRS];
 } al_room_t;
 
 extern const al_room_t al_rooms[AL_ROOMS];

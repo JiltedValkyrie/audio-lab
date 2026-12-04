@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Bake the Blender level export (tools/export_level_rooms.py, v2 JSON) into src/level_data.c for the game loop.
+"""Bake the Blender level export (tools/export_level_rooms.py, v2 JSON) into src/demo/walk/level_data.c for the game loop.
 
-  python tools/level_bake.py LEVEL.json [src/level_data.c]
+  python tools/level_bake.py LEVEL.json [src/demo/walk/level_data.c]
 
 Output (const, read-only, in the ELF): room table (index = export order), plan rects for the room id, wall segments for collision (only those that
 start below head height), open-portal edges for visibility, and the mesh (vertices with packed colour, faces with plane for CPU back-face cull).
@@ -20,7 +20,7 @@ def main(a):
     if len(a) not in (2, 3):
         sys.exit(__doc__)
     d = json.load(open(a[1], encoding="utf-8"))
-    out = a[2] if len(a) == 3 else "src/level_data.c"
+    out = a[2] if len(a) == 3 else "src/demo/walk/level_data.c"
     rooms = d["rooms"]; idx = {r["id"]: i for i, r in enumerate(rooms)}
     L = []
     w = L.append
