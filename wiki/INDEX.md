@@ -42,6 +42,7 @@ Format: `path | title | tags | updated | summary`. `llms.txt` is the short guide
 
 - [modules/game-gun.md](modules/game-gun.md) | Pistol and shot (game_gun) | module, walk-demo, sh4, graphics | 2026-12-04 | what the pistol module owns, its call order, its numbers and why world_to_cam is written by hand.
 - [modules/level-sky.md](modules/level-sky.md) | Night sky and skyline of the yard (level_sky) | module, walk-demo, graphics, pvr, tool | 2026-12-04 | the yard's static night backdrop: parts, file format, PVR cost and the reason for each choice.
+- [modules/level-tiles.md](modules/level-tiles.md) | Level detail tiles and the per-panel wall detail (level_tiles) | module, walk-demo, graphics, pvr, tool | 2026-12-04 | the eight generated tiles, how wear and repairs are placed a panel at a time with no repeat, cost and reasons.
 - [modules/main.md](modules/main.md) | Disc streaming check (main) | module, app, sh4, streaming, aica | 2026-12-04 | the default program: a VQ still and a looping ADPCM stream fed from a RAM read-ahead ring; call order, KOS path, costs.
 - [modules/tuning-decisions.md](modules/tuning-decisions.md) | Tuning decisions behind code constants | module, tuning, provenance | 2026-12-04 | where each hand-set value came from (look test, listening test, mock, review), with dates.
 
