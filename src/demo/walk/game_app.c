@@ -11,6 +11,7 @@
 #include "al_mbox.h"
 #include "game_move.h"
 #include "game_view.h"
+#include "game_gun.h"
 #include "game_render.h"
 #include "level_data.h"
 #ifdef GAME_AUDIO
@@ -30,6 +31,8 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #define SPAWN_YAW 0.0f
 
 static gv_frame_t frame;
+static gg_batch_op_t gun_op;            /* the pistol, drawn after the level */
+static gg_batch_tr_t fx_tr;             /* tracer, ricochet, sparks, flash: additive */
 
 static float axis(int v) {              /* signed 8-bit stick, 15 % dead zone */
     float f = (float)v / 127.0f;
@@ -50,6 +53,7 @@ int main(void) {
     printf("GAME: VRAM free %lu KB (%lu B) at start\n", (unsigned long)(pvr_mem_available() / 1000u), (unsigned long)pvr_mem_available());
     al_mbox_reset();
     gm_state_t s; gm_init(&s, SPAWN_X, SPAWN_Y, SPAWN_YAW);
+    gg_state_t gun; gg_init(&gun);
     uint16_t fires = 0, prev_room = room_u16(s.room);
 #ifdef GAME_AUDIO
     al_audio_start();
@@ -83,10 +87,9 @@ int main(void) {
             in.look = in.look > 1.0f ? 1.0f : (in.look < -1.0f ? -1.0f : in.look);
         }
         gm_update(&s, &in, dt);
+        gg_step(&gun, dt);
         uint32_t now_ms = (uint32_t)(t0 / 1000u);
         float ex = s.x, ey = s.y, ez = s.z + GM_EYE;
-        shz_sincos_t sc = shz_sincosf(s.yaw), pc = shz_sincosf(s.pitch);
-        float fdx = -sc.sin, fdy = sc.cos;                          /* facing on the floor plane */
         if (s.stepped) {
             s.stepped = 0;
             al_event_t e = { AL_EV_STEP, (uint8_t)gm_floor_tag(s.x, s.y, s.room < 0 ? 0 : s.room), 0, s.x, s.y, s.z, now_ms };
@@ -95,12 +98,12 @@ int main(void) {
         int fire = st && st->rtrig > 128;
         if (fire && !prev_fire) {
             ++fires;
-            al_event_t e = { AL_EV_FIRE, 0, 0, ex + fdx * 0.5f, ey + fdy * 0.5f, ez - 0.1f, now_ms };
+            gg_shot_t shot; gg_fire(&gun, &s, &shot);                  /* trace from the eye, ricochet off the wall (or floor, ceiling), start the pistol's kick and the effects */
+            al_event_t e = { AL_EV_FIRE, 0, 0, shot.mx, shot.my, shot.mz, now_ms };
             al_mbox_post(&e);
-            float cp = pc.cos, d; int tag;
-            if (gm_ray(ex, ey, fdx, fdy, 60.0f, &d, &tag)) {                  /* wall hit: the 2D distance, height from the pitch */
-                float hz = ez + pc.sin / (cp > 0.05f ? cp : 0.05f) * d;
-                if (hz > 0.0f && hz < 8.0f) { al_event_t h = { AL_EV_IMPACT, (uint8_t)tag, 0, ex + fdx * d, ey + fdy * d, hz, now_ms }; al_mbox_post(&h); }
+            if (shot.h1.kind == GG_WALL) { al_event_t h = { AL_EV_IMPACT, (uint8_t)shot.h1.tag, 0, shot.h1.x, shot.h1.y, shot.h1.z, now_ms }; al_mbox_post(&h); }
+            if (shot.h1.kind == GG_WALL && shot.h2.kind != GG_NONE) {   /* the ping: a second IMPACT where the ricochet lands, id 1 marks it (ASSUMPTION: the consumer plays the nail hit for every IMPACT until it reads id) */
+                al_event_t p = { AL_EV_IMPACT, (uint8_t)shot.h2.tag, 1, shot.h2.x, shot.h2.y, shot.h2.z, now_ms }; al_mbox_post(&p);
             }
         }
         prev_fire = fire;
@@ -113,13 +116,14 @@ int main(void) {
         uint64_t tb = timer_us_gettime64();
         gv_build(&frame, &s);
         ms_build = 0.9f * ms_build + 0.1f * (float)(timer_us_gettime64() - tb) * 1e-3f;
-        gr_draw(&frame);
+        gg_build(&gun, &s, &gun_op, &fx_tr);
+        gr_draw(&frame, &gun_op, &fx_tr);
         float ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
         ms_avg = 0.95f * ms_avg + 0.05f * ms; if (ms > ms_max) ms_max = ms;
         if (t0 - t_print >= 2000000u) {
             t_print = t0;
-            printf("GAME: frame %.1f ms avg, %.1f max, build %.2f ms, strips %d verts %d (%lu B TA) drop %d, mailbox dropped %lu\n", (double)ms_avg, (double)ms_max, (double)ms_build,
-                   frame.ns, frame.nv, (unsigned long)(frame.nv * 32u + 32u), frame.dropped, (unsigned long)al_mbox_dropped());
+            printf("GAME: frame %.1f ms avg, %.1f max, build %.2f ms, strips %d verts %d (%lu B TA with the pistol and effects) drop %d, mailbox dropped %lu\n", (double)ms_avg, (double)ms_max, (double)ms_build,
+                   frame.ns, frame.nv, (unsigned long)((frame.nv + gun_op.nv + fx_tr.nv) * 32u + 32u + (fx_tr.ns ? 32u : 0u)), frame.dropped, (unsigned long)al_mbox_dropped());
             ms_max = 0.0f;
         }
     }

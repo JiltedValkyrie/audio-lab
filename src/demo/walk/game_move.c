@@ -93,7 +93,12 @@ int gm_floor_tag(float x, float y, int room) {
 }
 
 int gm_ray(float x, float y, float dx, float dy, float maxd, float *dist, int *tag) {
-    float best = maxd; int hit = 0;
+    float nx, ny;
+    return gm_ray_n(x, y, dx, dy, maxd, dist, tag, &nx, &ny);
+}
+
+int gm_ray_n(float x, float y, float dx, float dy, float maxd, float *dist, int *tag, float *nx, float *ny) {
+    float best = maxd, bx = 0.0f, by = 0.0f; int hit = 0;
     for (int i = 0; i < lv_seg_count; ++i) {
         const lv_seg_t *g = &lv_seg[i];
         float ex = g->x1 - g->x0, ey = g->y1 - g->y0;
@@ -101,8 +106,13 @@ int gm_ray(float x, float y, float dx, float dy, float maxd, float *dist, int *t
         if (den > -1e-6f && den < 1e-6f) continue;                 /* parallel */
         float qx = g->x0 - x, qy = g->y0 - y;
         float t = (qx * ey - qy * ex) / den, u = (qx * dy - qy * dx) / den;
-        if (t > 0.0f && t < best && u >= 0.0f && u <= 1.0f) { best = t; *tag = g->tag; hit = 1; }
+        if (t > 0.0f && t < best && u >= 0.0f && u <= 1.0f) { best = t; *tag = g->tag; hit = 1; bx = ey; by = -ex; }
     }
-    if (hit) *dist = best;
+    if (hit) {
+        float l = sqrt_(bx * bx + by * by);                         /* the wall's unit normal on the side the ray came from */
+        bx /= l; by /= l;
+        if (bx * dx + by * dy > 0.0f) { bx = -bx; by = -by; }
+        *dist = best; *nx = bx; *ny = by;
+    }
     return hit;
 }

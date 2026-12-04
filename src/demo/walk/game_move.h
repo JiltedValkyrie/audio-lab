@@ -29,4 +29,6 @@ uint16_t gm_visible(int room, int hops, const uint8_t *edge_open);   /* edge_ope
 int  gm_floor_tag(float x, float y, int room);                 /* tag of the nearest floor face centre in the room (LV_TAG_*) */
 /* 2D ray from (x,y) along unit (dx,dy) against the wall segments, up to maxd metres: 1 and distance + wall tag on a hit */
 int  gm_ray(float x, float y, float dx, float dy, float maxd, float *dist, int *tag);
+/* the same, and the wall normal (unit, 2D) on the side the ray came from: the mirror for a ricochet */
+int  gm_ray_n(float x, float y, float dx, float dy, float maxd, float *dist, int *tag, float *nx, float *ny);
 #endif
