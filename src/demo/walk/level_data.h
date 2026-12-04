@@ -35,6 +35,20 @@ typedef struct {
     float share;
     uint8_t tint[3];
 } lv_wet_t;
+/* The puddles' reflection layer (game_mirror.c): the patch's lift over the floor (metres), the
+ * gain on the Fresnel share, the grey tint 0..255, the largest alpha 0..1, the smear down the
+ * puddle, the ripple strips' depth (metres) and their step aside (texels), and the share of the
+ * alpha kept at the outline. */
+typedef struct {
+    float lift;
+    float gain;
+    int tint;
+    float alpha_max;
+    float smear;
+    float ripple_m;
+    int ripple_texels;
+    float rim;
+} lv_layer_t;
 /* A puddle patch vertex: vertex v of puddle p, wet by strength 0..255 (255 full, less toward the
  * rim). */
 typedef struct {
@@ -81,6 +95,7 @@ extern uint32_t lv_col[];                                      /* RAM: vertex co
 extern const int lv_blend_count;
 extern const lv_blend_t lv_blend[];                            /* sorted by v */
 extern const lv_wet_t lv_wet;
+extern const lv_layer_t lv_layer;
 extern const int lv_wet_count;
 extern const lv_wet_vert_t lv_wet_vert[];
 extern const int lv_puddle_count;

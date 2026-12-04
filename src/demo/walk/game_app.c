@@ -16,6 +16,7 @@
 #include "game_view.h"
 #include "game_gun.h"
 #include "game_render.h"
+#include "game_mirror.h"
 #include "game_ao.h"
 #include "level_data.h"
 #include "game_storm.h"
@@ -41,6 +42,7 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 static gv_frame_t frame;
 static gg_batch_op_t gun_op;            /* the pistol, drawn after the level */
 static gg_batch_tr_t fx_tr;             /* tracer, ricochet, sparks, flash: additive */
+static gmi_layer_t layer;               /* the puddles' reflection layer */
 
 static float axis(int v) {              /* signed 8-bit stick, 15 % dead zone */
     float f = (float)v / 127.0f;
@@ -168,11 +170,19 @@ int main(void) {
         uint64_t tb = timer_us_gettime64();
         gv_light_t lamp; gg_light(&gun, &lamp);
         const gv_sky_t sky = { sky_room, sky_room >= 0 ? gs_sky(&storm) : 0.0f };
+        const int mirror = gmi_layer_build(&layer, &s) > 0;
+        if (mirror && !GMI_LAG) {
+            gr_mirror(&frame, &s, &sky);    /* own scene; this frame's build reuses the buffer */
+        }
+        tb = timer_us_gettime64();
         gv_build(&frame, &s, &lamp, &sky);
         if (frame.dropped && !warned_drop) { warned_drop = 1; printf("GAME: view buffer full, %d polygons dropped (cap %d verts, %d strips)\n", frame.dropped, GV_MAX_VERTS, GV_MAX_STRIPS); }
         ms_build = 0.9f * ms_build + 0.1f * (float)(timer_us_gettime64() - tb) * 1e-3f;
         gg_build(&gun, &s, &gun_op, &fx_tr);
-        gr_draw(&frame, &gun_op, &fx_tr);
+        gr_draw(&frame, &gun_op, &fx_tr, &layer);
+        if (mirror && GMI_LAG) {
+            gr_mirror(&frame, &s, &sky);    /* read by the next frame's layer */
+        }
         float ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
         ms_avg = 0.95f * ms_avg + 0.05f * ms; ms_max = shz_fmaxf(ms, ms_max);
         if (gun.lamp > 0.0f && frame.ncell && t0 - t_nm >= 1000000u && nm_prints < 64) {
@@ -185,6 +195,13 @@ int main(void) {
             printf("GAME: frame %.1f ms avg, %.1f max, build %.2f ms, strips %d verts %d (%lu B TA with the pistol and effects) drop %d, mailbox dropped %lu\n", (double)ms_avg, (double)ms_max, (double)ms_build,
                    frame.ns, frame.nv, (unsigned long)((frame.nv + gun_op.nv + fx_tr.nv) * 32u + 32u + (fx_tr.ns ? 32u : 0u)), frame.dropped, (unsigned long)al_mbox_dropped());
             ms_max = 0.0f;
+            if (mirror) {
+                const gr_mirror_stats_t *mr = gr_mirror_stats();
+                printf("MIRROR: pass %.2f ms, %d verts (%d B TA), ", (double)mr->ms, mr->verts,
+                       mr->verts * 32);
+                printf("layer %d strips %d verts (%d B TA) drop %d\n", layer.ns, layer.nv,
+                       layer.nv * 32 + 32, layer.dropped);
+            }
         }
     }
 #ifdef GAME_AUDIO

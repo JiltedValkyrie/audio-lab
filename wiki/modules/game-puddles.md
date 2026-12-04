@@ -2,14 +2,14 @@
 title: Puddles in the yard (wet patches, water tag)
 tags: [module, walk-demo, sh4, graphics, audio, tool]
 updated: 2026-12-04
-sources: [tools/level_sky.py (puddle_rings, RIM_*, WET_*); tools/level_bake.py; src/demo/walk/game_ao.c; src/demo/walk/game_move.c; src/demo/walk/level_data.h]
+sources: [tools/level_sky.py (puddle_rings, RIM_*, WET_*, LAYER_*, RIPPLE_*); tools/level_bake.py; src/demo/walk/game_ao.c; src/demo/walk/game_move.c; src/demo/walk/game_mirror.c/.h; src/demo/walk/game_render.c; src/demo/walk/level_data.h; third_party/sh4der-pvr/include/sh4der_pl4nar.h]
 ---
 # Puddles in the yard (wet patches, water tag)
 
-**What you will learn:** where the yard's puddles come from, how the bake builds their patches, how the wet tone, the soft rim and the water step work, what they cost, and what comes next (the reflection).
+**What you will learn:** where the yard's puddles come from, how the bake builds their patches, how the wet tone, the soft rim, the water step and the reflection work, and what they cost.
 **For:** anyone moving a puddle, changing the wet look, or adding the reflection layer.
 
-Two puddles lie on the yard floor (room R03). Each is a thin patch over the floor: the floor's own tile and light under a cool, dark wet tone, so the tile joints stay visible. The tone eases from full in the middle to half strength at the outline, so the rim is one step lighter than the core and the outline itself is a soft edge against the dry tile, by design. A step inside one is a water step. The planar reflection (a mirror pass into a small texture and a translucent layer) comes later.
+Two puddles lie on the yard floor (room R03). Each is a thin patch over the floor: the floor's own tile and light under a cool, dark wet tone, so the tile joints stay visible. The tone eases from full in the middle to half strength at the outline, so the rim is one step lighter than the core and the outline itself is a soft edge against the dry tile, by design. A step inside one is a water step. Over each puddle lies a translucent layer that shows the yard mirrored in the water: the walls, the towers, the far skyline and the lit windows, stretched down the puddle and broken into ripple strips.
 
 ## Where the numbers come from
 
@@ -36,6 +36,17 @@ An outline is irregular and not convex, but every straight line from the centre 
 - **Wet tone:** after the occlusion bake and the blend, `wet_floor` in `game_ao.c` makes each patch vertex wet: colour x (1 - depth x 0.38), then depth x 45 % of the way to (25, 32, 58), and of that only the vertex's strength. The outer ring is at half strength (`RIM_SHARE` 0.50): there is no ring at 0 beyond it, so the wet tone ends at the outline at half its full step, a soft edge rather than a fade to dry, by design. The storm flash scales the patch with the floor.
 - **Water step:** `gm_floor_tag` returns `LV_TAG_WATER` when the point lies in a triangle of a puddle's fan (centre, corner k, corner k + 1). The audio thread plays the splash layer on that tag (walk-audio.md).
 
+## The reflection
+
+`src/demo/walk/game_mirror.c` (maths, builds on a PC) and `gr_mirror` in `game_render.c` (PVR). The dials come from `level_sky.py` through the bake (`lv_layer`: lift, gain 8.0, tint 140, alpha cap 0.60, smear 4.0, ripple strips 0.20 m, 1 texel, outline share 0.50).
+
+- **Mirrored view:** the player's state with the eye mirrored about the water plane (z = the patch lift, 0.01 m) and the pitch negated. `gv_build` of that state is the reflection seen upside down, which is the row order the target wants. Floors face away and drop out; no muzzle light; the storm flash is kept. The sky rings and stars are left out: the background colour (the sky's top band) stands in.
+- **Target:** 128 x 64 RGB565, its own render-to-texture scene before the screen's, the level and sky strips scaled from 640 x 480. Only on frames with a puddle in view.
+- **Layer:** each puddle as a fan from its centre to its outline, 2 mm over the patch (`GMI_LAYER_RISE`), so the greater-or-equal depth test passes and a wall in front hides it. A point in the water plane looks itself up: u = its screen x / 640, v = 1 - its screen y / 480. Then v is pulled toward the puddle centre's v by the smear (the picture stretched 4 times down the puddle).
+- **Ripple strips:** the fan is cut in camera space into slabs 0.20 m deep in view depth. Every other slab looks up 1 texel to the side. A slab is also what keeps the lookup straight: the texture coordinate is a screen position, the PVR walks it in perspective, and across a slab the depth changes by at most (w + 0.20) / w, under 1.25 from w = 0.8 m. A slab piece deeper than that is halved at its deepest edge (`sh4der_pl4nar_tri_split`, at most `GMI_SPLIT_DEPTH` 2 times). The strips are tied to the view, not to the floor: they slide over the puddle as the player walks, by design.
+- **Alpha:** Schlick Fresnel of the water (F0 0.0204, `sh4der_pl4nar_fresnel`) x the gain, capped at 0.60, times 1 at the centre and 0.50 at the outline (the soft rim).
+- **Switches:** `GMI_ON` 0 turns the pass and the layer off (the boot can compare frame times). `GMI_LAG` 1 draws the target after the screen's scene, and the next frame's layer reads it, one frame late.
+
 ## Checks
 
 | Check | Result | Status |
@@ -43,6 +54,8 @@ An outline is irregular and not convex, but every straight line from the centre 
 | Patch against floor by depth, float 1/w | 182,061 overlapping pixels (eye 1.6, 1.0 and 0.5 m, patch 2 to 30 m away, pitch 0 to -0.6): the floor never wins; the patch's smallest lead is 0.63 % of 1/w (lift / eye height, the same at every distance; float steps are about 1e-7) | MEASURED (host, float32) |
 | Water tag | against an even-odd crossing test of each outline on a 1 cm grid: entry 0 of 31,280 points differ, east 1 of 12,768 (a point on an edge); the old corner spot is the floor's own tag | MEASURED (host) |
 | Stills | four yard views: soft rim, joints visible, no new cracks | OBSERVED (host render) |
+| Halving limit 2 against 4 | 512 yard views (8 spots x 16 headings x 4 pitches, 223 with a puddle in view): the same layer at both, no slab piece needs halving from the eye height (the slabs keep every ratio under 1.25) | MEASURED (host) |
+| Reflection stills | four yard views with the target (host renderer: mirrored build into 128 x 64, bilinear lookup, blend, depth greater-or-equal) | OBSERVED (host render) |
 
 ## Cost
 
@@ -55,6 +68,12 @@ An outline is irregular and not convex, but every straight line from the centre 
 | TA | the patches: 182 vertices x 32 B = 5,824 B with both in view, sent as loose triangles and quads | FACT (count) |
 | VRAM, sound RAM | 0 | FACT |
 | CPU | 182 vertices once at start; a step: 26 triangle tests at most | FACT (code) |
+| Reflection, ELF text | 407,832 -> 412,636 B (+4,804: game_mirror.o 2,984 B, the used part of sh4der_pl4nar.o and sh4der_pvrx.o, the pass and layer in game_render.c and game_app.c, `lv_layer` 32 B) | MEASURED (sh-elf-size, KOS build 2026-12-04) |
+| Reflection, bss | 117,100 -> 128,268 B (+11,168: the layer buffer 448 x 24 B, 1.25 x the worst 354 measured, + 128 strip lengths, the target and header) | MEASURED |
+| Reflection, VRAM | 16,384 B (the target) | FACT (format size) |
+| Reflection, TA | target scene: at most 430 vertices, 13,760 B + headers (mean 146); layer: at most 354 vertices, 11,360 B with its header (mean 166, 95 strips at most, none dropped) | MEASURED (host, 512 yard views) |
+| Reflection, CPU | mirrored build on a PC 0.63 of the frame's own build (17.4 against 27.6 us); layer build 1.3 us on a PC. On the SH-4: the boot line `MIRROR: pass <ms> ms ...` | MEASURED (host); SH-4 OPEN |
+| Reflection, PVR | about 3.2 ms a pass whatever the target's size, in another demo on one hardware unit (SH4DER-PVR ledger PVR-174, PVR-175); here OPEN | REPORTED |
 
 ## Checks on the first boot
 
@@ -64,12 +83,16 @@ An outline is irregular and not convex, but every straight line from the centre 
 | Rim | the outline reads as a soft edge, one step lighter than the core, joints visible through it | OPEN |
 | Water step | a step inside either puddle plays the splash layer; a step just outside does not | OPEN |
 | Storm flash | the patches lift with the floor on a strike, no seam at the outline | OPEN |
+| Reflection | the yard upside down in both puddles, the right way round left to right, moving with the view; no layer through a wall in front; frame time with `GMI_ON` 1 and 0; the `MIRROR:` line | OPEN |
+| Frame time | with a puddle in view the frame adds the layer build, a second `gv_build` (the mirrored view), the target scene and its PVR render before the screen's; compare `GAME: frame ... ms` with `GMI_ON` 1 and 0 standing at the same spot, and read the `MIRROR: pass` ms | OPEN |
+| Through a doorway | the towers' feet below the floor line could show in the reflection where the mirrored view looks out through an opening (no floor beyond to hide them) | OPEN |
 
 ## Next
 
 | Stage | What | Status |
 |---|---|---|
-| Mirror pass and layer | `sh4der_pl4nar`: 128 x 64 RGB565 target (16,384 B VRAM), yard walls, towers, far ring, own-building quads and the barrel mirrored; layer per puddle with Fresnel alpha, ripple strips 0.20 m deep across the view with every other one 1 texel aside, smear 4.0 on v (the layer dials in `sky_puddles.txt`), triangles cut at depth ratio 1.25 | OPEN |
+| Mirror pass and layer | see "The reflection" above | CODED |
+| Mirror pass cut to the puddles | narrow the mirrored view to the puddles' screen box, so fewer vertices go to the target scene | OPEN |
 | Patch as joined strips | about 2.8 KB TA instead of 5.8 KB, if the yard's TA gets tight | OPEN |
 | Boot | the patches and the splash step on hardware | OPEN |
 

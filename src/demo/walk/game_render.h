@@ -5,13 +5,15 @@
  * and the normal map passes and
  * the additive effects to the translucent list (drawn in the order sent: autosort off).
  *
- * Use: gr_init once after pvr_init; gr_draw once a frame (it runs the whole scene); gr_nm_stats
- * for the last scene's numbers.
+ * Use: gr_init once after pvr_init; gr_mirror before the frame's own gv_build when a puddle is
+ * in view; gr_draw once a frame (it runs the whole scene); gr_nm_stats for the last scene's
+ * numbers.
  */
 #ifndef GAME_RENDER_H
 #define GAME_RENDER_H
 #include "game_view.h"
 #include "game_gun.h"
+#include "game_mirror.h"
 
 /* The last scene's normal map numbers. */
 typedef struct {
@@ -26,11 +28,28 @@ typedef struct {
  * without relief or without sky. */
 void gr_init(void);
 
-/* One whole scene of frame f, the pistol gun and the additive effects fx: wait ready, begin,
- * opaque list (level, sky, normal map flat cells, pistol), translucent list (normal map passes,
- * effects), finish. No return. */
-void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx);
+/* The last reflection pass's numbers. */
+typedef struct {
+    int verts;                      /* mirrored level and sky vertices sent */
+    float ms;                       /* CPU ms of the mirrored build and its submit */
+} gr_mirror_stats_t;
+
+/* The reflection pass: builds the view of player state s mirrored in the puddles' water plane
+ * into f (no muzzle light, the sky flash sky, no sky rings or stars: the background colour
+ * stands in) and draws it into the reflection target in its own scene. Overwrites f. Does
+ * nothing when the target is not in video memory. No return. */
+void gr_mirror(gv_frame_t *f, const gm_state_t *s, const gv_sky_t *sky);
+
+/* One whole scene of frame f, the pistol gun, the additive effects fx and the puddles'
+ * reflection layer (NULL or no strips: none): wait ready, begin, opaque list (level, sky,
+ * normal map flat cells, pistol), translucent list (normal map passes, the layer once a
+ * reflection pass has run, effects), finish. No return. */
+void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx,
+             const gmi_layer_t *layer);
 
 /* The last scene's normal map numbers. */
 const gr_nm_stats_t *gr_nm_stats(void);
+
+/* The last reflection pass's numbers. */
+const gr_mirror_stats_t *gr_mirror_stats(void);
 #endif

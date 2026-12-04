@@ -670,6 +670,10 @@ def main(a):
     w("};")
     w("const lv_wet_t lv_wet = { %.2ff, %.2ff, {%d,%d,%d} };   /* the wet floor at depth 1: colour x scale, then share of the way to the tint */"
       % ((level_sky.WET_SCALE, level_sky.WET_TINT_SHARE) + tuple(level_sky.WET_TINT)))
+    w("const lv_layer_t lv_layer = { %.2ff, %.1ff, %d, %.2ff, %.1ff, %.2ff, %d, %.2ff };   /* the reflection layer: patch lift, gain, tint, alpha cap,"
+      " smear, ripple strip depth, ripple texels, alpha share at the outline */"
+      % (PUDDLE_LIFT, level_sky.LAYER_GAIN, level_sky.LAYER_TINT, level_sky.LAYER_ALPHA_MAX, level_sky.LAYER_SMEAR, level_sky.RIPPLE_M,
+         level_sky.RIPPLE_TEXELS, level_sky.RIM_SHARE))
     w("const int lv_wet_count = %d;" % len(wet_verts))
     w("const lv_wet_vert_t lv_wet_vert[%d] = {   /* puddle patch vertices: vertex, puddle, strength (255 full wet) */" % max(1, len(wet_verts)))
     for k in range(0, max(1, len(wet_verts)), 6):

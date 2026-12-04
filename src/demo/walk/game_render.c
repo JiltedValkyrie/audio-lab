@@ -2,9 +2,11 @@
  *
  * Loads the level tiles, the relief maps and the night sky (SKY.BIN) into video memory, then each
  * frame sends the view's strips and sky strips to the opaque list and the normal map cells (flat
- * level, grey passes, wall tile).
+ * level, grey passes, wall tile). The puddles' reflection is a second scene into a small target
+ * (sh4der_pl4nar) and a layer in the translucent list.
  *
- * Use: gr_init once after pvr_init, then gr_draw once a frame (it runs the whole scene).
+ * Use: gr_init once after pvr_init, gr_mirror when a puddle is in view, then gr_draw once a
+ * frame (it runs the whole scene).
  */
 #include <kos.h>
 #include <dc/pvr.h>
@@ -14,6 +16,7 @@
 #include "game_nmap.h"
 #include "level_data.h"
 #include "sh4der_normalmap.h"
+#include "sh4der_pl4nar.h"
 
 /* one 64 x 64 16-bit twiddled tile, no mip levels (single-pass trilinear mips band) */
 #define TILE_BYTES 8192u
@@ -31,6 +34,7 @@
 #define SKY_QUAD_FLAT (4 * sizeof(gv_sky_cv_t))
 #define SKY_QUAD_TEX  (4 * sizeof(gv_sky_tv_t))
 #define SKY_TRI       (3 * sizeof(gv_sky_cv_t))
+#define SKY_RING_QUADS 64              /* sky rings first in the flat quads (level_sky.py mesh) */
 
 static pvr_poly_hdr_t hdr;
 static pvr_poly_hdr_t hdr_tr;
@@ -45,7 +49,13 @@ static gr_nm_stats_t nm_stats;
 static pvr_poly_hdr_t hdr_sky;          /* the sky's window tile, point sampled, repeat */
 static pvr_ptr_t sky_mem;
 static gv_sky_mesh_t sky_mesh;
+static gv_sky_mesh_t sky_mirror;        /* the sky without rings and stars, for the reflection */
 static int have_sky;
+static sh4der_pl4nar_target_t mirror_tgt;
+static pvr_poly_hdr_t hdr_layer;
+static int have_mirror;
+static int mirror_drawn;                /* 1 once the target holds a reflection */
+static gr_mirror_stats_t mirror_stats;
 
 /* Loads TILES.BIN into video memory, a tile and an opaque header each texture id.
  * Returns 1 when every tile is in; 0 (file missing, short or no memory) draws untextured. */
@@ -234,6 +244,12 @@ static int load_sky(void) {
     sky_mesh.tex = (const gv_sky_tv_t *)(mesh + nflat * SKY_QUAD_FLAT);
     sky_mesh.tri = (const gv_sky_cv_t *)(mesh + nflat * SKY_QUAD_FLAT + ntex * SKY_QUAD_TEX);
     gv_sky_mesh(&sky_mesh);
+    sky_mirror = sky_mesh;
+    if (nflat >= SKY_RING_QUADS) {
+        sky_mirror.flat += SKY_RING_QUADS * 4;
+        sky_mirror.nflat -= SKY_RING_QUADS;
+    }
+    sky_mirror.ntri = 0;
     const uint32_t bg = head[1];
     pvr_set_bg_color((float)((bg >> 16) & 255u) / 255.0f, (float)((bg >> 8) & 255u) / 255.0f,
                      (float)(bg & 255u) / 255.0f);
@@ -261,6 +277,12 @@ void gr_init(void) {
     }
     load_nmap();
     have_sky = load_sky();
+    if (GMI_ON) {
+        have_mirror = sh4der_pl4nar_target_init(&mirror_tgt, GMI_TEX_W, GMI_TEX_H)
+                      && sh4der_pl4nar_layer_header(&mirror_tgt, &hdr_layer, 0);
+        printf("mirror: target %u B, VRAM free %u B after\n", (unsigned)mirror_tgt.bytes,
+               (unsigned)pvr_mem_available());
+    }
 }
 
 /* Sends vertex s through the store queues (direct render); eol ends the strip. */
@@ -408,7 +430,59 @@ const gr_nm_stats_t *gr_nm_stats(void) {
 }
 
 /* See game_render.h. */
-void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx) {
+const gr_mirror_stats_t *gr_mirror_stats(void) {
+    return &mirror_stats;
+}
+
+/* Scales n screen vertices (640 x 480 pixels) to the reflection target's pixels. */
+static void to_target(gv_vert_t *v, int n) {
+    for (int i = 0; i < n; ++i) {
+        v[i].x *= (float)GMI_TEX_W * (1.0f / 640.0f);
+        v[i].y *= (float)GMI_TEX_H * (1.0f / 480.0f);
+    }
+}
+
+/* See game_render.h. */
+void gr_mirror(gv_frame_t *f, const gm_state_t *s, const gv_sky_t *sky) {
+    mirror_stats.verts = 0;
+    if (!have_mirror) {
+        return;
+    }
+    const uint64_t t0 = timer_us_gettime64();
+    gm_state_t m;
+    gmi_mirror_state(s, &m);
+    if (have_sky) {
+        gv_sky_mesh(&sky_mirror);
+    }
+    gv_build(f, &m, NULL, sky);
+    if (have_sky) {
+        gv_sky_mesh(&sky_mesh);
+    }
+    to_target(f->v, f->nv);
+    to_target(f->sv, f->snv);
+    pvr_wait_ready();
+    if (!sh4der_pl4nar_target_begin(&mirror_tgt)) {
+        return;
+    }
+    pvr_list_begin(PVR_LIST_OP_POLY);
+    for (int t = LV_TEX_NONE; t < LV_TEX_COUNT; ++t) {
+        level_pass(f, t);
+    }
+    if (have_sky && f->sns) {
+        sky_pass(f, GV_SKY_FLAT, &hdr);
+        sky_pass(f, GV_SKY_TEX, &hdr_sky);
+    }
+    pvr_list_finish();
+    sh4der_pl4nar_target_end();
+    mirror_drawn = 1;
+    mirror_stats.verts = f->nv + f->snv;
+    mirror_stats.ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
+}
+
+/* See game_render.h. */
+void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx,
+             const gmi_layer_t *layer) {
+    const int lay = mirror_drawn && layer && layer->ns;
     pvr_wait_ready();
     const uint64_t t0 = timer_us_gettime64();
     nm_stats.cells = f->ncell;
@@ -433,13 +507,17 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
     pvr_prim(&hdr, sizeof(hdr));
     strips(gun->v, gun->strip_len, gun->ns);          /* after the level, own depth keys above it */
     pvr_list_finish();
-    if (f->ncell || fx->ns) {
+    if (f->ncell || fx->ns || lay) {
         pvr_list_begin(PVR_LIST_TR_POLY);
         for (int k = 0; k < GN_HEIGHTS * GN_MAPS && f->ncell; ++k) {
             grey_pass(f, k / GN_MAPS, k % GN_MAPS);
         }
         for (int t = LV_TEX_WALL; t < LV_TEX_COUNT && f->ncell; ++t) {
             apply_pass(f, t);
+        }
+        if (lay) {                                    /* over the puddles, under the effects */
+            pvr_prim(&hdr_layer, sizeof(hdr_layer));
+            strips(layer->v, layer->len, layer->ns);
         }
         if (fx->ns) {
             pvr_prim(&hdr_tr, sizeof(hdr_tr));

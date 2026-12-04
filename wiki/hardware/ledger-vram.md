@@ -37,9 +37,9 @@ The worst yard frame (about 80 KB of vertex data, plus about 16.5 KB for a mirro
 |---|---|---|
 | Level colour tiles, 8 x 64 x 64 RGB565, 8,192 B each, no mip levels | 65,536 B (before the wall detail: 3 tiles, 24,576 B) | FACT (format size) |
 | Relief grey maps, 5 heights x 2 maps x 4,096 B (8-bit, the minus copy drawn through an inverted palette bank) | 40,960 B (before the palette banks: 1 height x 4 maps, 16,384 B) | FACT |
-| Planar reflection target 128 x 64 x 2 | 16,384 B | FACT, planned |
+| Planar reflection target 128 x 64 x 2 (`gr_init`, printed as `mirror: target ...`) | 16,384 B | FACT |
 | Sky window tile (SKY.BIN, loaded by `load_sky`) | 8,192 B | FACT |
-| Planned total | 131,072 B | FACT |
+| Total | 131,072 B | FACT |
 
 Free after all of it: 5,658,368 B, against the 1,024 KB reserve (COMPUTED). Measured on the first boot that prints the line.
 
@@ -50,3 +50,5 @@ Main RAM of the view frame: strip vertices 2,048 x 24 B = 49,152 B, relief cells
 Yard puddles, wet patch and water tag (wiki/modules/game-puddles.md): ELF text +5,516 B (level tables +4,970, code +546), bss +480 B (lv_col of 118 more vertices), VRAM 0, sound RAM 0 (MEASURED, sh-elf-size, KOS build 2026-12-04, against the tree with the storm). The two soft puddles as patches over a whole floor replace the cut floor: ELF text 404,372 -> 407,832 B (+3,460), bss 116,844 -> 117,100 B (+256), VRAM 0, sound RAM 0, TA up to 5,824 B with both in view (MEASURED, sh-elf-size, KOS build 2026-12-04, against the tree with the sky light).
 
 Night sky loader and draw (wiki/modules/level-sky.md): ELF text +2,668 B, bss +6,348 B sky strip buffer (+6,432 B with alignment), heap 10,720 B (the mesh, kept), VRAM 8,192 B (the tile above), TA at most 6,496 B a yard frame (MEASURED: sh-elf-size, KOS build 2026-12-04, against the tree with the puddles; TA from a host sweep of 576 yard views). The load buffer of the tile (8,192 B) is freed after upload. Main RAM in all: about 19.8 KB, about 3.8 KB over the estimate of about 16 KB made before the code (the estimate left out the code and counted a smaller strip buffer).
+
+Puddle reflection (wiki/modules/game-puddles.md): ELF text 407,832 -> 412,636 B (+4,804), bss 117,100 -> 128,268 B (+11,168, the layer buffer of 448 vertices: 1.25 x the worst 354 measured), VRAM 16,384 B (the target), sound RAM 0 (MEASURED, sh-elf-size, KOS build 2026-12-04, against the tree with the mirror-layer dials). TA on frames with a puddle in view: the target scene at most 13,760 B + headers, the layer at most 11,360 B (MEASURED, host sweep of 512 yard views); each scene fills its own vertex buffer. bss is 11,168 B over the estimate of 0 B made before the code (the estimate left out the layer buffer: the layer is built before the reflection pass decides to run, so it needs its own).

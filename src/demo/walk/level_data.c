@@ -6120,6 +6120,7 @@ const lv_blend_t lv_blend[732] = {   /* cut points of panel walls, by vertex: th
     { 4057, {4052,4058,4053}, {0,128,127} },
 };
 const lv_wet_t lv_wet = { 0.62f, 0.45f, {25,32,58} };   /* the wet floor at depth 1: colour x scale, then share of the way to the tint */
+const lv_layer_t lv_layer = { 0.01f, 8.0f, 140, 0.60f, 4.0f, 0.20f, 1, 0.50f };   /* the reflection layer: patch lift, gain, tint, alpha cap, smear, ripple strip depth, ripple texels, alpha share at the outline */
 const int lv_wet_count = 182;
 const lv_wet_vert_t lv_wet_vert[182] = {   /* puddle patch vertices: vertex, puddle, strength (255 full wet) */
     { 3728, 0, 255 }, { 3729, 0, 255 }, { 3730, 0, 255 }, { 3731, 0, 255 }, { 3732, 0, 255 }, { 3733, 0, 255 },

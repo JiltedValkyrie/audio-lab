@@ -63,6 +63,9 @@ ifeq ($(APP),game_app)
 OBJS += build/game_move.o build/game_view.o build/game_render.o build/game_gun.o build/gun_data.o build/level_data.o build/al_mbox.o
 CFLAGS_ALL += -I$(SH4DER)/include   # game_nmap.c calls the pinned sh4der_normalmap.h (header only: no library to link)
 OBJS += build/game_nmap.o build/game_ao.o build/game_storm.o
+# the puddles' reflection: SH4DER-PVR's pl4nar target and its pvrx scene end only (not the whole library); this KallistiOS has pvr_scene_begin_rtt
+OBJS += build/game_mirror.o build/lib/sh4der/sh4der_pl4nar.o build/lib/sh4der/sh4der_pvrx.o
+CFLAGS_ALL += -DSH4DER_PL4NAR_HAVE_RTT
 GAME_AUDIO ?= 1
 ifeq ($(GAME_AUDIO),1)
 CFLAGS_ALL += -DGAME_AUDIO
