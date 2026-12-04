@@ -32,6 +32,7 @@ One frame: pad -> movement and collision ([game_move](game-move.md)) -> room id 
 | Stick left / right | turn (left = +yaw, counter-clockwise positive); joyx negative to the left | FACT (code), ASSUMPTION (joyx sign, boot check with joyy) |
 | Stick up / down | look; joyy negative up (the same reading the old stick-forward layout used) | FACT (code), ASSUMPTION (joyy sign) |
 | D-pad up, press | torch on / off, starts off; built only with GAME_TORCH ([game-torch](game-torch.md)) | FACT (code) |
+| D-pad left, press | reload ([game-gun](game-gun.md)); refused when full or running | FACT (code) |
 | D-pad down, held | crouch ([game-move](game-move.md)); the D-pad no longer turns or looks (stick only) | FACT (code) |
 | R trigger past 128 | fire (on the press) | FACT (code) |
 | L trigger past 128 | the echo rings show (diagnostic, [game-echo](game-echo.md)) | FACT (code) |

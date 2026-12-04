@@ -3,8 +3,8 @@
  * Walks the Blender level in first person: pad -> movement and collision (game_move) -> room
  * id and visibility -> al_mbox listener and events for the audio thread (single producer: this
  * thread) -> view build (game_view) -> PVR (game_render). Pad: Y forward, A back, X / B strafe,
- * stick turn and look, D-pad up torch (GAME_TORCH), D-pad down held crouch, R fire, L held echo
- * rings, START quit.
+ * stick turn and look, D-pad up torch (GAME_TORCH), D-pad left reload, D-pad down held crouch,
+ * R fire, L held echo rings, START quit.
  *
  * Use: the walk demo's main; build with GAME_AUDIO for sound.
  */
@@ -174,6 +174,9 @@ int main(void) {
             al_mbox_post(&e);
         }
 #endif
+        if ((b & CONT_DPAD_LEFT) && !(prev_buttons & CONT_DPAD_LEFT)) {
+            gg_reload(&gun);
+        }
         prev_buttons = b;
         gm_input_t in = { 0, 0, 0, 0, 0 };
         if (st) {
@@ -203,10 +206,34 @@ int main(void) {
         }
         int fire = st && st->rtrig > 128;
         const int diag = st && st->ltrig > DIAG_TRIG;
-        if (fire && !prev_fire) {
+        if (gun.cues) {                         /* the reload's sounds, at the muzzle */
+            float m[3];
+            gg_muzzle(&s, m);
+            static const struct {
+                unsigned cue;
+                uint8_t id;
+            } reload_snd[] = {
+                { GG_CUE_MAG_OUT, WALK_SND_MAG_OUT },
+                { GG_CUE_MAG_IN, WALK_SND_MAG_IN },
+                { GG_CUE_SLIDE, WALK_SND_SLIDE },
+            };
+            for (unsigned i = 0; i < sizeof reload_snd / sizeof reload_snd[0]; ++i) {
+                if (gun.cues & reload_snd[i].cue) {
+                    al_event_t r = { AL_EV_ONESHOT, 0, reload_snd[i].id, m[0], m[1], m[2], now_ms };
+                    al_mbox_post(&r);
+                }
+            }
+        }
+        gg_shot_t shot;
+        const int pull = fire && !prev_fire;
+        if (pull && gun.rounds == 0 && !gun.reload) {   /* empty: the dry click, no shot */
+            float m[3];
+            gg_muzzle(&s, m);
+            al_event_t d = { AL_EV_ONESHOT, 0, WALK_SND_DRY, m[0], m[1], m[2], now_ms };
+            al_mbox_post(&d);
+        }
+        if (pull && gg_fire(&gun, &s, &shot)) {          /* trace, ricochet, kick, fx */
             ++fires;
-            gg_shot_t shot;
-            gg_fire(&gun, &s, &shot);           /* trace, ricochet, kick and effects */
             al_event_t e = { AL_EV_FIRE, 0, 0, shot.mx, shot.my, shot.mz, now_ms };
             al_mbox_post(&e);
             ge_source(&echo, shot.mx, shot.my, s.room, ex, ey, now_ms);

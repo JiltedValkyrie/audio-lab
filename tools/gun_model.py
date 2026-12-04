@@ -9,6 +9,8 @@ Own, from the look mock v2: the pose, the scale, the colours and the light weigh
           the kick lifts it 9 deg more and moves it 3.5 cm back and 1 cm up (pose 1). The runtime blends pose 0 and pose 1 by the kick amount.
   colour  rs_shade's three lights per face (key, ambient 0xaab4c4 x 0.55, rim x 0.12), gain GAIN; steel 0x3c4248, sights 0xff6a2b x 0.55 unlit.
   faces   only the faces that look toward the eye in pose 0 or pose 1 are kept (about half of the 48).
+  reload  the slide's and the magazine base's quad runs, and their moves in view space at rest: magazine MAG_DROP_M down the grip, slide SLIDE_BACK_M back;
+          the magazine base takes the grip's material x MAG_LIGHT (one step lighter, not the page's black).
 Deterministic (no randomness, no paths in the output). Plain python, no numpy.
 """
 import math, os, re, sys
@@ -21,6 +23,10 @@ YAW_IN, PITCH_UP, KICK_DEG = -5.0, -3.0, -9.0
 STEEL_NEUTRAL = 0x3c4248
 SIGHT_DIM = 0.55
 REAR_SIGHT = (0.006, 0.004, 0.006)           # mock v2's smaller rear sight (the page has 0.010 x 0.005 x 0.008)
+SLIDE_BOX, MAG_BOX = 0, 5                    # rs_model_p365 boxes: slide, magazine base (the reload moves them)
+MAG_DROP_M = 0.14                            # reload: the magazine falls this far down the grip, view metres (just out of frame, lifted)
+MAG_LIGHT = 1.3                              # the magazine base: the grip's material one step lighter, so it reads against the floor
+SLIDE_BACK_M = 0.020                         # empty: the slide locks back this far
 
 def vsub(a, b): return [a[i] - b[i] for i in range(3)]
 def dot(a, b): return sum(a[i] * b[i] for i in range(3))
@@ -94,6 +100,8 @@ def main():
         pv1 = f1[i][5]
         if mat == "RS_MAT_SIGHT":
             rgb = rgbs[ids["RS_MAT_SIGHT"]]; col = [int(((rgb >> 16) & 255) * SIGHT_DIM), int(((rgb >> 8) & 255) * SIGHT_DIM), int((rgb & 255) * SIGHT_DIM)]
+        elif pi == MAG_BOX:
+            col = [min(int(c * MAG_LIGHT), 255) for c in shade(rgbs[ids["RS_MAT_POLY"]], nm)]
         else:
             rgb = STEEL_NEUTRAL if mat == "RS_MAT_STEEL" else rgbs[ids[mat]]
             col = shade(rgb, nm)
@@ -102,6 +110,21 @@ def main():
         L.append("    { { %s }, { %s }, 0x%08xu }," % (flat(pv0), flat(pv1), argb))
     L.append("};")
     L.append("const int gun_quad_count = %d;" % len(keep))
+    def span(box):
+        idx = [n for n, i in enumerate(keep) if f0[i][0] == box]
+        if not idx or idx != list(range(idx[0], idx[-1] + 1)):
+            raise SystemExit("gun_model: box %d quads not in one run" % box)
+        return idx[0], len(idx)
+    M0 = pose(0.0)[0]
+    def axis_view(local, rx, dist):
+        q = to_view(mat_vec(M0, mat_vec(rot_x(-rx), local)))
+        return [q[i] * dist for i in range(3)]
+    L.append("/* the reload's moving parts: first quad and count of the slide and the magazine base */")
+    L.append("const int gun_slide_q[2] = { %d, %d };" % span(SLIDE_BOX))
+    L.append("const int gun_mag_q[2] = { %d, %d };" % span(MAG_BOX))
+    L.append("/* their moves, view space metres: the magazine out down the grip, the slide locked back */")
+    L.append("const float gun_mag_drop[3] = { %.5f, %.5f, %.5f };" % tuple(axis_view([0.0, -1.0, 0.0], prims[MAG_BOX][1][6], MAG_DROP_M)))
+    L.append("const float gun_slide_back[3] = { %.5f, %.5f, %.5f };" % tuple(axis_view([0.0, 0.0, -1.0], prims[SLIDE_BOX][1][6], SLIDE_BACK_M)))
     m0 = pose(0.0); m1 = pose(1.0)
     mz = [0.0, 0.090, 0.148]                         # the P365's muzzle in the model (the slide's front, rs_model_p365 slide: y 0.090, z 0.074 + 0.148 / 2)
     mz[2] = 0.074 + 0.148 / 2

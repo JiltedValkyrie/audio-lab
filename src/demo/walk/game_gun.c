@@ -96,10 +96,41 @@ void gg_init(gg_state_t *g) {
     g->ly = 0.0f;
     g->lz = 0.0f;
     g->lroom = -1;
+    g->rounds = GG_ROUNDS;
+    g->reload = 0;
+    g->reload_age = 0.0f;
+    g->cues = 0;
 }
 
-/* gg_step: ages everything by dt (s). Once a frame, before gg_fire; clears the flash frame. */
+/* crossed: 1 when the reload's clock passed t (s) in the step from a to b. */
+static int crossed(float a, float b, float t) {
+    return a < t && b >= t;
+}
+
+/* reload_step: runs g's reload by dt (s): cues the magazine and slide sounds as their times
+ * pass, fills the magazine at the end. */
+static void reload_step(gg_state_t *g, float dt) {
+    const float a = g->reload_age;
+    const float b = a + dt;
+    const int dry = g->reload == 2;
+
+    g->reload_age = b;
+    g->cues |= crossed(a, b, GG_MAG_OUT_S) ? GG_CUE_MAG_OUT : 0u;
+    g->cues |= crossed(a, b, GG_MAG_IN_S) ? GG_CUE_MAG_IN : 0u;
+    g->cues |= dry && crossed(a, b, GG_SLIDE_S) ? GG_CUE_SLIDE : 0u;
+    if (b >= (dry ? GG_RELOAD_DRY_S : GG_RELOAD_S)) {
+        g->rounds = GG_ROUNDS;
+        g->reload = 0;
+    }
+}
+
+/* gg_step: ages everything by dt (s). Once a frame, before gg_fire; clears the flash frame,
+ * runs the reload and sets cues. */
 void gg_step(gg_state_t *g, float dt) {
+    g->cues = 0;
+    if (g->reload) {
+        reload_step(g, dt);
+    }
     g->kick_age += dt;
     g->fx_age += dt;
     g->flash = 0;
@@ -310,10 +341,25 @@ static void basis(const gm_state_t *s, shz_vec3_t *r, shz_vec3_t *f, shz_vec3_t 
     u->z = cp;
 }
 
-/* gg_fire: the shot from the eye along the view. Traces the hit and the ricochet, owes the
- * ricochet's sound after a wall hit, lights the muzzle and starts the kick and the effects.
- * Copies the shot to *out when out is not NULL. */
-void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
+/* gg_muzzle: the muzzle at rest of a player in state s, world m, into out. No side effect. */
+void gg_muzzle(const gm_state_t *s, float out[3]) {
+    shz_vec3_t r;
+    shz_vec3_t f;
+    shz_vec3_t u;
+    basis(s, &r, &f, &u);
+    out[0] = s->x + r.x * gun_muzzle0[0] + f.x * gun_muzzle0[1] + u.x * gun_muzzle0[2];
+    out[1] = s->y + r.y * gun_muzzle0[0] + f.y * gun_muzzle0[1] + u.y * gun_muzzle0[2];
+    out[2] = s->z + s->eye + r.z * gun_muzzle0[0] + f.z * gun_muzzle0[1] + u.z * gun_muzzle0[2];
+}
+
+/* gg_fire: the shot from the eye along the view, when g has a round and no reload runs. Traces
+ * the hit and the ricochet, owes the ricochet's sound after a wall hit, lights the muzzle,
+ * starts the kick and the effects and takes the round. Copies the shot to *out when out is not
+ * NULL. Returns 1 when it fired, else 0 with g unchanged. */
+int gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
+    if (g->rounds <= 0 || g->reload) {
+        return 0;
+    }
     shz_vec3_t r;
     shz_vec3_t f;
     shz_vec3_t u;
@@ -355,9 +401,22 @@ void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
     g->fx_age = 0.0f;
     g->flash = 1;
     g->live = 1;
+    --g->rounds;
     if (out) {
         *out = *sh;
     }
+    return 1;
+}
+
+/* gg_reload: starts a reload of g unless its magazine is full or one runs; from empty it also
+ * runs the slide. Returns 1 when it started. */
+int gg_reload(gg_state_t *g) {
+    if (g->reload || g->rounds >= GG_ROUNDS) {
+        return 0;
+    }
+    g->reload = g->rounds > 0 ? 1 : 2;
+    g->reload_age = 0.0f;
+    return 1;
 }
 
 /* ---- screen builders ------------------------------------------------------------------------ */
@@ -493,15 +552,95 @@ static void tracer(gg_batch_tr_t *bt, const float a_in[3], const float b_in[3], 
     strip_tr(bt, q, TRI_VERTS, argb);
 }
 
-/* build_pistol: the pistol's quads into op, posed between rest and full kick and warmed by the
- * muzzle light. */
+/* ease_in: 0..1 to 0..1, slow start, fast end (a fall); t clamped first. */
+static float ease_in(float t) {
+    const float u = shz_saturatef(t);
+    return u * u;
+}
+
+/* ease_out: 0..1 to 0..1, fast start, slow end; t clamped first. */
+static float ease_out(float t) {
+    const float u = 1.0f - shz_saturatef(t);
+    return 1.0f - u * u;
+}
+
+/* mag_of: how far the magazine is out, 0 seated to 1 out of frame, from g's reload clock: it
+ * falls (ease_in), stays out, then the new one comes up and seats faster as it goes (ease_in). */
+static float mag_of(const gg_state_t *g) {
+    const float t = g->reload_age;
+
+    if (!g->reload || t < GG_MAG_OUT_S || t >= GG_MAG_IN_S) {
+        return 0.0f;
+    }
+    if (t < GG_MAG_UP_S) {
+        return ease_in((t - GG_MAG_OUT_S) * (1.0f / (GG_MAG_GONE_S - GG_MAG_OUT_S)));
+    }
+    return 1.0f - ease_in((t - GG_MAG_UP_S) * (1.0f / (GG_MAG_IN_S - GG_MAG_UP_S)));
+}
+
+/* slide_of: how far the slide is locked back, 0 home to 1: back while the magazine is empty,
+ * snapping home (ease_in) over GG_SLIDE_RUN_S once a reload from empty lets it go. */
+static float slide_of(const gg_state_t *g) {
+    if (g->rounds > 0) {
+        return 0.0f;
+    }
+    if (g->reload != 2 || g->reload_age < GG_SLIDE_S) {
+        return 1.0f;
+    }
+    return 1.0f - ease_in((g->reload_age - GG_SLIDE_S) * (1.0f / GG_SLIDE_RUN_S));
+}
+
+/* lift_of: how far the pistol is lifted for the reload, 0 held to 1: up over GG_LIFT_S from the
+ * start, down over GG_LIFT_S to exactly 0 at GG_LIFT_END_* (both ease_out). */
+static float lift_of(const gg_state_t *g) {
+    if (!g->reload) {
+        return 0.0f;
+    }
+    const float t = g->reload_age;
+    const float end = g->reload == 2 ? GG_LIFT_END_DRY_S : GG_LIFT_END_S;
+    const float down = ease_out((t - (end - GG_LIFT_S)) * (1.0f / GG_LIFT_S));
+    return ease_out(t * (1.0f / GG_LIFT_S)) * (1.0f - down);
+}
+
+/* bump_of: the seated magazine's bump, metres up: a hump of GG_BUMP_M over GG_BUMP_S from the
+ * seat, 0 otherwise. */
+static float bump_of(const gg_state_t *g) {
+    const float u = (g->reload_age - GG_MAG_IN_S) * (1.0f / GG_BUMP_S);
+
+    if (!g->reload || u <= 0.0f || u >= 1.0f) {
+        return 0.0f;
+    }
+    return 4.0f * GG_BUMP_M * u * (1.0f - u);
+}
+
+/* in_run: 1 when quad q is in the run r (first quad, count). */
+static int in_run(int q, const int r[2]) {
+    return q >= r[0] && q < r[0] + r[1];
+}
+
+/* build_pistol: the pistol's quads into op, posed between rest and full kick, lifted, the slide
+ * and the magazine moved by the reload, and warmed by the muzzle light. */
 static void build_pistol(const gg_state_t *g, gg_batch_op_t *op) {
     static const uint8_t ord[QUAD_VERTS] = { 0, 1, 3, 2 };     /* quad edge order to strip order */
     float k = kick_of(g);
+    const float mk = mag_of(g);
+    const float sk = slide_of(g);
+    const float lk = lift_of(g);
+    const float bk = bump_of(g);
 
     for (int q = 0; q < gun_quad_count && op->ns < GG_OP_STRIPS; ++q) {
         const gun_quad_t *c = &gun_quad[q];
         uint32_t cargb = c->argb;
+        float off[3] = { GG_LIFT_X * lk, 0.0f, GG_LIFT_Z * lk + bk };
+        if (in_run(q, gun_mag_q)) {
+            off[0] += gun_mag_drop[0] * mk;
+            off[1] += gun_mag_drop[1] * mk;
+            off[2] += gun_mag_drop[2] * mk;
+        } else if (in_run(q, gun_slide_q)) {
+            off[0] += gun_slide_back[0] * sk;
+            off[1] += gun_slide_back[1] * sk;
+            off[2] += gun_slide_back[2] * sk;
+        }
         /* the flash lights the pistol: each channel scaled by 1 + GG_LAMP_VIEW x lamp x the
          * light's colour, clamped to CHANNEL_MAX */
         if (g->lamp > 0.0f) {
@@ -519,9 +658,9 @@ static void build_pistol(const gg_state_t *g, gg_batch_op_t *op) {
         for (int i = 0; i < QUAD_VERTS; ++i) {
             const float *a = c->p0[ord[i]];
             const float *b = c->p1[ord[i]];
-            float x = shz_lerpf(a[0], b[0], k);
-            float y = shz_lerpf(a[1], b[1], k);
-            float z = shz_lerpf(a[2], b[2], k);
+            float x = shz_lerpf(a[0], b[0], k) + off[0];
+            float y = shz_lerpf(a[1], b[1], k) + off[1];
+            float z = shz_lerpf(a[2], b[2], k) + off[2];
             float iy = shz_invf_fsrra(y);     /* the model's y is its depth */
             gv_vert_t *o = &op->v[op->nv++];
             o->x = SCREEN_CX_PX + GUN_FOCAL * x * iy;
