@@ -542,12 +542,14 @@ def build_script():
 # ---------------------------------------------------------------- emit
 # Spike mode schedule: the self-timed measurement run the showcase build carries (pad combo, never the default path). Times are ms from the run's t = 0.
 # One capture start covers it all: three marker knocks open and close it, tools/spike_analyze.py finds them and reads every other time from SPIKE_INFO below.
-# Blocks: 1 timing (silent, no knock), 2 TL steps (AICA-052), 3 cutoff codes (AICA-062), 4 reverb per preset (model RT check), 5 end.
+# Blocks: 1 timing (silent, no knock), 2 TL steps (AICA-052) then DIPAN steps (AICA-050, same LEVEL word on screen), 3 cutoff codes (AICA-062), 4 reverb per preset (model RT check), 5 end.
+SPIKE_SOFT_TL = 0x20     # every spike knock 12 dB under the Knock demo's level (-12 dB at the working 0.375 dB a unit): the run is soft, announced by the gate screen
 SPIKE_TL = (0x00, 0x10, 0x20, 0x40, 0x80)
+SPIKE_PAN = (0x00, 0x04, 0x08, 0x0F, 0x14, 0x18, 0x1F)      # DIPAN codes at DISDL 15: centre, right 4 and 8 steps and full, left the same
 SPIKE_HZ = (250, 600, 2000, 5000)       # 5 kHz, not 16 kHz: the clips are 22,050 Hz mono, nothing above 11 kHz to measure with
 SPIKE_SLOT_MS = (1000, 1500, 3000, 2200, 2200, 2200, 2200)      # per preset: swap, knock 300 ms later, wait for the tail
 SPIKE_MARK_MS = (1000, 1500, 2000)
-SPIKE_INFO = []     # (t_ms, kind, value): kind 'mark', 'tl', 'hz', 'room'; value = marker index, TL code, Hz (0 = open), preset index
+SPIKE_INFO = []     # (t_ms, kind, value): kind 'mark', 'tl', 'pan', 'hz', 'room'; value = marker index, TL code, DIPAN code, Hz (0 = open), preset index
 SPIKE_BLOCKS = []   # (t_ms, block id) as the screen announces them
 
 def build_spike():
@@ -564,7 +566,10 @@ def build_spike():
     for tl in SPIKE_TL:
         knock(t, 0, tl=tl); SPIKE_INFO.append((t, "tl", tl)); t += 1000
     knock(t, 0, tl=0); SPIKE_INFO.append((t, "tl", 0))          # TL 0 again: drift check
-    t = 11000
+    t += 1000
+    for code in SPIKE_PAN:                                      # data only: the knock's direct voice with the DIPAN code as given
+        knock(t, 0); ACTS[-1]["v"][0].update(disdl=15, dipan=code); SPIKE_INFO.append((t, "pan", code)); t += 1000
+    t += 1000
     SPIKE_BLOCKS.append((t - 500, 3))
     for hz in SPIKE_HZ:
         knock(t, 0, flv_=flv(hz)); SPIKE_INFO.append((t, "hz", hz)); t += 1000
@@ -581,6 +586,11 @@ def build_spike():
         tt = t + d - SPIKE_MARK_MS[0]
         knock(tt, 0); SPIKE_INFO.append((tt, "mark", 3 + SPIKE_MARK_MS.index(d)))
     end(t + 4000)
+    for a in ACTS:                                              # soft cap: every voice of every spike knock SPIKE_SOFT_TL quieter (owner rule: no loud sound);
+        if a["op"] == OPS["KNOCK"]:                             # the analysis is relative (TL vs TL 0x00, R vs L, cutoff vs open, decay slope), so the offset cancels
+            for v in a["v"]:
+                if v["on"]:
+                    v["tl"] = min(255, v["tl"] + SPIKE_SOFT_TL)
     out = ACTS
     ACTS, CUES = sa, sc
     return out

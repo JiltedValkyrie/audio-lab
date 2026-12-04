@@ -61,9 +61,22 @@ ifeq ($(APP),knock_screen_app)
 OBJS += build/knock_screen.o
 endif
 ifeq ($(APP),knock)
-OBJS += build/aica_reg.o build/knock_dsp.o build/knock_data.o build/knock_screen.o
+OBJS += build/aica_reg.o build/knock_dsp.o build/knock_data.o build/knock_screen.o build/al_shadow.o build/al_mbox.o
+endif
+ifeq ($(APP),game_app)
+# the walkable level: movement, collision, view, PVR, mailbox producer. GAME_AUDIO=1 (default) links the audio thread (al_audio_start, al_audio_stop, al_spike_run: Senior); GAME_AUDIO=0 builds the silent walk.
+OBJS += build/game_move.o build/game_view.o build/game_render.o build/level_data.o build/al_mbox.o
+GAME_AUDIO ?= 1
+ifeq ($(GAME_AUDIO),1)
+CFLAGS_ALL += -DGAME_AUDIO
+OBJS += build/aica_reg.o build/al_shadow.o build/al_pool.o build/al_game.o build/al_rooms_data.o build/knock_lib.o build/knock_dsp.o build/knock_data.o build/knock_screen.o
+endif
 endif
 all: $(TARGET)
+# knock_lib.o: src/knock.c without its main and KOS init (KS_LIB): the walk demo takes al_spike_run from it
+build/knock_lib.o: src/knock.c
+	@mkdir -p build
+	kos-cc $(CFLAGS_ALL) -DKS_LIB -c $< -o $@
 build/%.o: src/%.c
 	@mkdir -p build
 	kos-cc $(CFLAGS_ALL) -c $< -o $@

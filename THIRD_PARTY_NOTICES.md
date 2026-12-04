@@ -12,6 +12,9 @@ Nothing from the source game's disc or files is in this repository. The owner su
 | mkdcdisc | builds the .cdi image | 2b98b0d | see its repository | external, `MKDCDISC` in `config/config.local` |
 | FFmpeg | decodes the owner's source audio and video at build time (tools/build_assets.py, example) | any recent build | LGPL / GPL by build | installed tool, not shipped |
 | Owner's sound-effects library | private audition and private test builds only; a disc image containing library sounds is never shared or released (the library cannot be redistributed with this project) | not versioned | the owner's licence; each pack has its own terms (not checked); never committed, never shipped | external, `SFX_DIR` in `config/config.local`, never vendored |
+| FesliyanStudios footstep sounds (via the sound-effects library above) | walk demo footstep clips | not versioned | licence not read (OPEN); private builds only | external, `SFX_DIR`, never vendored |
+| ProSFX Odyssey Design Elements, metal spike nail impact (via the sound-effects library above) | walk demo impact clip | not versioned | licence not read (OPEN); private builds only | external, `SFX_DIR`, never vendored |
+| Military weapon sound pack (a description only; pack identity not found) | walk demo gunshot clip | not versioned | EULA and purchase record not read (OPEN); private builds only; no video or disc is shared until both are read | external, `GUN_DIR`, never vendored |
 | <Reference port or reader, example line> | reading aid for how the source game loads, or a reader for the source's file format; no code copied into this repo unless named here | pin it: <commit or tag> | <its licence, e.g. GPL-3.0 or MIT> | external checkout (`SOURCE_READER` in `config/config.local`), never vendored |
 
 Delete the example line, or replace it with your own, before you publish the port. Any code you copy from another project keeps that project's licence and credit, and gets a row here.

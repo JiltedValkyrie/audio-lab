@@ -120,6 +120,8 @@ def bake(rooms, portals, model):
         open_a = 0.0
         door_a = 0.0
         for pt in by_room.get(rid, []):
+            if pt.get("transom_area_m2"):
+                surf.append((pt["transom_area_m2"], ALPHA[mats["wall"]]))
             if pt["door_state"] == "open":
                 open_a += pt["opening_area_m2"]
             else:
@@ -188,6 +190,11 @@ TAG_FLOOR = dict(concrete="concrete_smooth", plaster="plaster", wood="wood_floor
 TAG_WALL = dict(concrete="concrete_rough", plaster="plaster", wood="wood_panel", carpet="carpet_soft", tile="tile", metal="concrete_smooth")
 
 
+# A door portal's open area: True = width x the door leaf's top (doors[] part 'leaf', bounds_max z), the mesh hole above it is a fixed transom (ASSUMPTION, level author's,
+# owner to confirm); False = the full mesh hole (opening_area_m2). Table value, not a constant of the room.
+DOOR_OPEN_TO_LEAF = True
+
+
 def load_v2(d):
     """rooms with materials {floor, wall, ceiling}, and portals. floor tag = dominant floor face tag by area; wall tag = dominant wall segment tag by area;
     ceiling = the floor tag (stage 4 describes floor and ceiling as one material per room; ASSUMPTION). Open floor connections become open portals,
@@ -216,7 +223,19 @@ def load_v2(d):
                   wall_area_m2=r["area_m2"]["wall"], ceiling_area_m2=r["area_m2"]["ceiling"],
                   materials=dict(floor=TAG_FLOOR[ft], wall=TAG_WALL[wt], ceiling=TAG_FLOOR[ft]))
         rooms.append(rr)
-    portals = [dict(room_a=p["room_a"], room_b=p["room_b"], door_state=p["door_state"], opening_area_m2=p["opening_area_m2"]) for p in d["portals"]]
+    leaf_top = {x["portal_id"]: x["bounds_max"][2] for x in d.get("doors", []) if x.get("part") == "leaf"}
+    portals = []
+    for p in d["portals"]:
+        area = p["opening_area_m2"]                              # the hole in the mesh: full height
+        transom = 0.0
+        if DOOR_OPEN_TO_LEAF and ("open_area_m2" in p or p["id"] in leaf_top):
+            # v3 export carries open_area_m2 (one source of truth); v2: width x the leaf top from doors[]
+            area = p["open_area_m2"] if "open_area_m2" in p else p["width"] * (min(leaf_top[p["id"]], p["z_range"][1]) - p["z_range"][0])
+            transom = p["opening_area_m2"] - area                # the rest of the hole: no mesh wall there, counted as wall of both rooms in bake()
+            for rr in rooms:
+                if rr["id"] in (p["room_a"], p["room_b"]):
+                    rr["flags"].append("door %d open area %.1f m2, transom %.1f m2 as wall (ASSUMPTION: fixed transom above the leaf; full-height opening would be %.1f m2)" % (p["id"], area, transom, p["opening_area_m2"]))
+        portals.append(dict(room_a=p["room_a"], room_b=p["room_b"], door_state=p["door_state"], opening_area_m2=area, transom_area_m2=transom))
     for a in d["adjacency"]:
         if a["kind"] == "open_floor_connection":
             h = min(ht[a["rooms"][0]], ht[a["rooms"][1]])

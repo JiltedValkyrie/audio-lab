@@ -19,5 +19,9 @@ void ks_dsp_fade(void);                /* both outputs 15 -> 0, 15 steps, about 
 void ks_dsp_preset(unsigned preset);   /* gate is closed by the caller: stop program, sliced ring clear (about 64 ms), load COEF, MADRS and program, open outputs */
 void ks_dsp_gate(int open);            /* B mute: 0 = fade both outputs to 0 and keep them closed (presets respect it), 1 = open */
 void ks_dsp_stop(void);                /* zero MPRO, close outputs */
+/* Walk demo (al_game.c). tables: like ks_dsp_preset with any COEF (KS_STEPS) and MADRS (KS_MADRS) table: program stopped, sliced ring clear, load, restart.
+ * coef_live: COEF words first..first+n written while the program runs, no clear: only between rooms of one delay class (same MADRS). n words = n G2 writes. */
+void ks_dsp_tables(const uint16_t *coef, const uint16_t *madrs);
+void ks_dsp_coef_live(unsigned first, const uint16_t *v13, unsigned n);
 
 #endif

@@ -1,12 +1,12 @@
 /* The Knock demo engine: 90 s scripted audio on the AICA, with the screen from knock_screen.c.
- * Audio thread (thd_sleep(1); main calls thd_set_hz(1000) so a 1 ms sleep wakes within about 1 ms, KOS default is 100 Hz = 10 ms; wake jitter UNVERIFIED): per knock, voices are set up 120 ms early (KOS AICA_CMD_CHAN + AICA_CH_START_DELAY, not keyed), the AICA words are written
- * (aica_reg.c), then ONE KYONEX write keys the knock voice(s) and the reverb feed voice together. The knock's voices are keyed off together (sample length + 30 ms) after key-on: KYONB = 0 on each, one KYONEX (aica_keyoff_single; Q66: a finished
+ * Audio thread (thd_sleep(1); main calls thd_set_hz(1000) so a 1 ms sleep wakes within about 1 ms, KOS default is 100 Hz = 10 ms; wake jitter UNVERIFIED): per knock, voices are set up 120 ms early (KOS AICA_CMD_CHAN + AICA_CH_START_DELAY, not keyed), the AICA words go to the shadow
+ * registers and out in one write-only flush (al_shadow.c, no G2 read), then ONE KYONEX write keys the knock voice(s) and the reverb feed voice together. The knock's voices are keyed off together (sample length + 30 ms) after key-on: KYONB = 0 on each, one KYONEX (aica_keyoff_single; Q66: a finished
  * voice may keep KYONB = 1, and a KOS stop strobes KYONEX per voice). Draw thread (main): pad, screen frame, meters. No maths at run time: every register value is in ks_acts (tools/knockgen.py).
  * Pad: A = start the script, then A = encoder on / off for the next knocks (blind A/B), B = mute / unmute all audio (script clock and screen go on), X held = DIAG overlay (with X held: L trigger = chain off, R trigger = sample fades off), Y = blind on / off, both triggers + B while idle = spike mode (self-timed measurement run, A closes its results), START = quit (voices TL ramp 30 ms then stop, DSP outputs fade 75 ms, screen fades to black 1 s).
  * A to script t = 0: 500 ms (the screen fades its ticks in).
  * Samples: raw PCM16 mono 22050 Hz on the disc root, staged by the image build, never in git: KNOCK.PCM (the knock) and DOOR.PCM (door thunk).
  * Order in main: MPRO zero FIRST (before any snd_init), then the video, snd_init, the ring probe, samples.
- * Cost (ESTIMATE; KB = 1000 B, bytes in brackets): AICA RAM ring 65.5 KB (65,536 B) + samples 44.4 KB (44,416 B = 2 copies x (6,688 + 15,520 B); each allocation is file size + 64 B margin rounded up to 32 B: 6,616 B -> 6,688 B, 15,436 B -> 15,520 B; base and raw copy of the two library clips, sizes read from the files) + driver region 196.6 KB (196,608 B); free sound RAM after the samples 1790.6 KB (1,790,592 B, ledger AICA-094); AICA channels 3 of 64; SH-4 RAM: persistent about 7.3 KB (tables 6.1 KB in the ELF, 1.2 KB cue gains), transient peak at most 22.2 KB (22,208 B = both clips together, the real peak is the larger one, one file staged at a time, freed); DSP 44 of 128 steps. */
+ * Cost (ESTIMATE; KB = 1000 B, bytes in brackets): AICA RAM ring 65.5 KB (65,536 B) + samples 44.4 KB (44,416 B = 2 copies x (6,688 + 15,520 B); each allocation is file size + 64 B margin rounded up to 32 B: 6,616 B -> 6,688 B, 15,436 B -> 15,520 B; base and raw copy of the two library clips, sizes read from the files) + driver region 196.6 KB (196,608 B); free sound RAM after the samples 1790.6 KB (1,790,592 B, ledger AICA-094); AICA channels 3 of 64; SH-4 RAM: persistent about 8.3 KB (tables 6.1 KB in the ELF, 1.2 KB cue gains, shadow registers 1.0 KB (1,024 B, al_shadow.c)), transient peak at most 22.2 KB (22,208 B = both clips together, the real peak is the larger one, one file staged at a time, freed); DSP 44 of 128 steps. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,11 +19,14 @@
 #include <dc/spu.h>
 #include <dc/maple/controller.h>
 #include "aica_reg.h"
+#include "al_shadow.h"
 #include "knock_data.h"
 #include "knock_dsp.h"
 #include "knock_screen.h"
 
-KOS_INIT_FLAGS(INIT_DEFAULT);
+#ifndef KS_LIB
+KOS_INIT_FLAGS(INIT_DEFAULT);         /* KS_LIB (walk demo build, knock_lib.o): the game app owns init and main; this file gives al_spike_run */
+#endif
 
 #define MAX_SAMPLES  65534
 #define PREP_MS      120u           /* voices set up this long before the key-on */
@@ -130,6 +133,7 @@ static void voice_setup(int c, const smp_t *s, uint32_t freq) {
     ch->vol = 255;
     ch->pan = 128;
     snd_sh4_to_aica(tmp, cmd->size);
+    al_sh_kos_start(c);                                         /* KOS rewrites 0x24 / 0x28 / pitch at START: the shadow forgets them */
 }
 
 static bool voice_ready(int c, const smp_t *s) {
@@ -146,13 +150,13 @@ static bool wait_ready(int c, const smp_t *s) {
     return false;
 }
 
-/* filter cutoff envelope words 0x2C..0x3C (FLV0..FLV4) all the same, rates 0x40 / 0x44 zero: a static cutoff. UNVERIFIED on the chip (Corlett). */
+/* filter cutoff envelope words 0x2C..0x3C (FLV0..FLV4) all the same, rates 0x40 / 0x44 zero: a static cutoff. UNVERIFIED on the chip (Corlett).
+ * Shadow only (al_shadow.c): written by the next al_sh_flush. */
 static void voice_filter(int c, uint16_t flv) {
-    if (!flv) { aica_voice_lpf(c, 0, 0); return; }
-    aica_voice_lpf(c, 1, KS_LPF_Q);
-    for (uint32_t w = 0x2C; w <= 0x3C; w += 4) aica_wr(AICA_VOICE_OFF(c, w), flv);
-    aica_wr(AICA_VOICE_OFF(c, 0x40), 0);
-    aica_wr(AICA_VOICE_OFF(c, 0x44), 0);
+    if (!flv) { al_sh_lpf(c, 0, 0); return; }
+    al_sh_lpf(c, 1, KS_LPF_Q);
+    al_sh_flv(c, flv);
+    al_sh_rates(c, 0, 0);
 }
 
 static uint32_t stop_at[NVOICE];
@@ -187,13 +191,14 @@ static bool prepare(const ka_t *a) {
         if (!wait_ready(chn[v], s)) { printf("KS: voice %d setup did not land at %lu ms\n", v, (unsigned long)a->t_ms); continue; }
         bool rear = vv->isel >= KS_BUS_CS && vv->isel <= KS_BUS_RS;
         bool fold = rear && (!enc || !dsp);                     /* encoder off, or no DSP: the voice plays direct on its own side */
-        aica_voice_direct(chn[v], fold ? vv->adl : vv->disdl, fold ? vv->adp : vv->dipan);
-        aica_voice_send_raw(chn[v], fold ? 0u : (((uint32_t)vv->imxl << 4) | vv->isel));
-        aica_voice_tl(chn[v], vv->tl);
+        al_sh_direct(chn[v], fold ? vv->adl : vv->disdl, fold ? vv->adp : vv->dipan);
+        al_sh_send(chn[v], fold ? 0u : (uint16_t)(((uint32_t)vv->imxl << 4) | vv->isel));
+        al_sh_tl(chn[v], vv->tl);
         voice_filter(chn[v], vv->flv);
         chs[n++] = (uint8_t)chn[v];
         keyed[v] = 1;
     }
+    al_sh_flush();                                              /* all words of the prepared voices, writes only, 8 per g2_lock */
     nkey = n;
     pend_stop_ms = s->count * 1000u / (a->freq ? a->freq : 22050u) + STOP_GRACE_MS;
     pend_lt = enc && dsp ? a->m[0] : a->m[2];
@@ -226,14 +231,16 @@ static void voices_off(void) {
     static const uint8_t ramp[6] = { 0x18, 0x30, 0x50, 0x80, 0xC0, 0xFF };
     uint8_t all[NVOICE];
     for (int r = 0; r < 6; ++r) {
-        for (int v = 0; v < NVOICE; ++v) aica_voice_tl(chn[v], ramp[r]);
+        for (int v = 0; v < NVOICE; ++v) al_sh_tl(chn[v], ramp[r]);
+        al_sh_flush();
         thd_sleep(5);
     }
     for (int v = 0; v < NVOICE; ++v) { all[v] = (uint8_t)chn[v]; stop_at[v] = 0; keyed[v] = 0; }
     nkey = 0;
     aica_keyoff_single(all, NVOICE);
     thd_sleep(5);
-    for (int v = 0; v < NVOICE; ++v) aica_voice_tl(chn[v], 0);
+    for (int v = 0; v < NVOICE; ++v) al_sh_tl(chn[v], 0);
+    al_sh_flush();
 }
 
 /* DSP outputs open only while not muted (B) and the chain is on (DIAG L trigger). Audio thread only; ks_dsp_start leaves them open, so a run starts from 1.
@@ -389,6 +396,68 @@ static void *audio_main(void *unused) {
     return NULL;
 }
 
+#ifdef KS_LIB
+/* Walk demo: after START, a gate screen offers the spike blocks (A = run, B / START / 10 s without a press = skip, silent). The caller has stopped its own audio
+ * (al_audio_stop) and drawn its last frame; PVR, video, snd_init and the DSP boot are done (al_audio_start). Only on A: voices 3 more of 64 and the two Knock clips
+ * (44.4 KB (44,416 B) sound RAM) are taken, kept until power off; every knock of the run is SPIKE_SOFT_TL (12 dB) under the demo level (tools/knockgen.py).
+ * Returns 0 when skipped, when A closes the results or on START, -1 if the setup failed. */
+#ifndef KS_SPIKE_GATE
+#define KS_SPIKE_GATE 6u                 /* ks_diag_t.spike value of the gate screen (knock_screen.c draws its text) */
+#endif
+#define GATE_MS 10000u                   /* gate screen without a press: skip */
+
+int al_spike_run(void) {
+    if (ks_screen_init(ks_cues, ks_cue_count) < 0) { printf("KS: screen init failed\n"); return -1; }
+    ks_diag_t diag;
+    memset(&diag, 0, sizeof(diag));
+    uint32_t prev = 0;
+    set_state(KS_WAITING);
+    {   /* gate: nothing sounds unless A. The screen says what comes (KS_SPIKE_GATE); B, START or GATE_MS without a press = skip, silent */
+        maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        cont_state_t *st = dev ? (cont_state_t *)maple_dev_status(dev) : NULL;
+        prev = st ? st->buttons : 0;                              /* a START still held from the walk is not a press here */
+        uint32_t t0 = wall_ms();
+        int go = 0;
+        diag.spike = KS_SPIKE_GATE;
+        while ((int32_t)(wall_ms() - (t0 + GATE_MS)) < 0) {
+            dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+            st = dev ? (cont_state_t *)maple_dev_status(dev) : NULL;
+            uint32_t now = st ? st->buttons : 0, down = now & ~prev;
+            prev = now;
+            if (down & CONT_A) { go = 1; break; }
+            if (down & (CONT_B | CONT_START)) break;
+            ks_screen_frame(0, wall_ms(), &diag);
+        }
+        if (!go) { printf("KS: spike skipped\n"); ks_screen_shutdown(); return 0; }
+    }
+    if (chn[0] < 0) {
+        for (int v = 0; v < NVOICE; ++v) { chn[v] = snd_sfx_chn_alloc(); al_sh_kos_start(chn[v]); }
+        if (chn[0] < 0 || chn[1] < 0 || chn[2] < 0 || !samples_load()) { printf("KS: spike setup failed\n"); ks_screen_shutdown(); return -1; }
+    }
+    req_quit = 0;
+    req_spike = 1;
+    kthread_t *th = thd_create(0, audio_main, NULL);
+    int seen = 0;
+    for (;;) {
+        maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        cont_state_t *st = dev ? (cont_state_t *)maple_dev_status(dev) : NULL;
+        uint32_t now = st ? st->buttons : 0;
+        uint32_t down = now & ~prev;
+        prev = now;
+        if (busy) seen = 1;
+        if (down & CONT_START) break;
+        if ((down & CONT_A) && seen && spike_block && !busy && !req_spike) break;      /* A closes the results */
+        diag.spike = spike_block;
+        for (int k = 0; k < 6; ++k) { diag.spike_num[k] = spike_res[k]; diag.spike_unit[k] = spike_unit[k]; }
+        ks_screen_frame(ks_now_ms(), wall_ms(), &diag);
+    }
+    req_quit = 1;
+    thd_join(th, NULL);
+    spike_block = 0;
+    ks_screen_shutdown();
+    return 0;
+}
+#else
 int main(void) {
     thd_set_hz(1000);                        /* KOS scheduler tick 1 ms (default 100 Hz): thd_sleep() wakes at tick boundaries */
     aica_dsp_mpro_zero();                    /* FIRST: a stale DSP program must not write sound RAM while the driver loads */
@@ -396,7 +465,7 @@ int main(void) {
     vid_set_mode(DM_640x480, PM_RGB565);
     if (snd_init() < 0) { printf("KS: snd_init failed\n"); return 1; }
     ks_dsp_boot();                           /* prints its own diagnostic lines; on failure reverb and encode stay off */
-    for (int v = 0; v < NVOICE; ++v) chn[v] = snd_sfx_chn_alloc();
+    for (int v = 0; v < NVOICE; ++v) { chn[v] = snd_sfx_chn_alloc(); al_sh_kos_start(chn[v]); }
     if (chn[0] < 0 || chn[1] < 0 || chn[2] < 0 || !samples_load()) { printf("KS: channel or sample setup failed, demo refused\n"); return 1; }
     printf("KS: sound RAM free %lu KB, voices %d %d %d\n", (unsigned long)(snd_mem_available() / 1024), chn[0], chn[1], chn[2]);
     if (ks_screen_init(ks_cues, ks_cue_count) < 0) { printf("KS: screen init failed\n"); return 1; }
@@ -449,3 +518,5 @@ int main(void) {
     ks_screen_shutdown();
     return 0;
 }
+
+#endif

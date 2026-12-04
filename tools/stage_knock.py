@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the two sample files of the Knock demo on the disc root: KNOCK.PCM and DOOR.PCM, raw PCM16 mono 22050 Hz little-endian.
+"""Stage the sample files on the disc root: KNOCK.PCM and DOOR.PCM (knock demo) plus the game clips STEP_C1..3, STEP_S1..3, SHOT, HIT (library picks only, an unpicked clip is left off), raw PCM16 mono 22050 Hz little-endian.
 
   python tools/stage_knock.py OUT_DIR [--replace]       OUT_DIR is the disc staging folder (build/disc)
 
@@ -16,6 +16,7 @@ import sampletool as st
 import cfg as cfgmod
 
 RATE = 22050
+GAME_CLIPS = ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.PCM", "STEP_S2.PCM", "STEP_S3.PCM", "SHOT.PCM", "HIT.PCM")   # game disc: library picks only, never synthetic
 MAX_SAMPLES = 65534           # knock.c limit per file
 PICKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knock_picks.cfg")
 
@@ -32,7 +33,7 @@ def picks():
             continue
         f = [c.strip() for c in line.split("|")]
         cand[f[0]] = (f[1], float(f[2]), float(f[3]), float(f[4]), float(f[5]))
-    for name in ("KNOCK.PCM", "DOOR.PCM"):
+    for name in ("KNOCK.PCM", "DOOR.PCM") + GAME_CLIPS:
         key = name + ":" + sel[name] if name in sel else name
         if key in cand:
             out[name] = cand[key] + (sel.get(name, ""),)
@@ -53,7 +54,14 @@ def read_any(path):
 def library(sfx_dir, pick):
     """Cut from the library file: mono average, fades on the cut, FFT resample to RATE, PCM16. No gain, no EQ. Returns (bytes, note) or None if missing."""
     rel, start, length, fin, fout, pid = pick
-    path = os.path.join(sfx_dir, *rel.split("/"))
+    if rel.startswith("GUN_DIR/"):                      # the gun pack lives outside SFX_DIR: config key GUN_DIR (or the environment), never a path in git
+        base = os.environ.get("GUN_DIR") or cfgmod.load().get("GUN_DIR", "")
+        rel = rel[len("GUN_DIR/"):]
+        if not base:
+            return None
+    else:
+        base = sfx_dir
+    path = os.path.join(base, *rel.split("/"))
     if not os.path.isfile(path):
         return None
     x, r = read_any(path)
@@ -90,6 +98,20 @@ def main(argv):
     pk = picks()
     synth_bytes = {"KNOCK.PCM": lambda: synth(st.gen_knock, -18.0, 1), "DOOR.PCM": lambda: synth(st.gen_door, -18.0, 0)}
     bad = 0
+    for name in GAME_CLIPS:      # owner rule: no tones, sweeps or noise on the disc. No pick or no library file = the clip is OPEN: left off, the event is silent
+        lib = library(sfx, pk[name]) if (sfx or name == "SHOT.PCM") and name in pk else None
+        path = os.path.join(out, name)
+        if not lib:
+            print("%s: OPEN (no pick or library file missing): not staged, that event is silent" % name)
+            continue
+        data, note = lib
+        n = len(data) // 2
+        ok = 0 < n <= MAX_SAMPLES
+        bad += not ok
+        if os.path.exists(path) and open(path, "rb").read() != data and not replace:
+            print("%s: exists with different content, left alone (pass --replace to overwrite); would be LIBRARY %s" % (name, note)); bad += 1; continue
+        open(path, "wb").write(data)
+        print("%s: LIBRARY %s: %d bytes (%d samples, sound RAM block %d B), limit %d samples: %s" % (name, note, len(data), n, (len(data) + 31) & ~31, MAX_SAMPLES, "ok" if ok else "TOO LONG"))
     for name in ("KNOCK.PCM", "DOOR.PCM"):
         lib = library(sfx, pk[name]) if sfx and name in pk else None
         if lib:

@@ -1,4 +1,4 @@
-"""Read a capture of the spike mode run and print what the chip did: TL step (AICA-052), cutoff corners (AICA-062), reverb time per preset against the model.
+"""Read a capture of the spike mode run and print what the chip did: TL step (AICA-052), DIPAN step (AICA-050), cutoff corners (AICA-062), reverb time per preset against the model.
 
 One capture, started before the spike run begins and stopped after it ends, no editing: the three marker knocks that open the run and the three that close it
 (tools/knockgen.py build_spike) are found on their own, and every other time comes from the same schedule. Only numbers are printed; no audio is written anywhere.
@@ -116,6 +116,22 @@ def analyse(x, fs):
         m = float(np.median(per16))
         print("  per 0x10: %.2f dB -> %s" % (m, "6 dB per 0x10 (0.375 dB a unit)" if abs(m - 6) < 1.2 else "3 dB per 0x10 (0.1875 dB a unit)" if abs(m - 3) < 0.8 else "neither: read the table"))
 
+    print("\nDIPAN steps (AICA-050). right minus left energy of each knock, DISDL 15; codes 0x01-0x0F turn the left side down, 0x11-0x1F the right:")
+    pan = [e for e in k.SPIKE_INFO if e[1] == "pan"]
+    per_step = []
+    for t, _, code in pan:
+        a, b = int(T(t) * fs), int((T(t) + 0.25) * fs)
+        el = float(np.mean(x[a:b, 0] ** 2)) + 1e-18
+        er = float(np.mean(x[a:b, 1] ** 2)) + 1e-18
+        d = 10 * math.log10(er / el)
+        steps = code & 0x0F
+        print("  DIPAN 0x%02X: R - L %+6.2f dB" % (code, d))
+        if 0 < steps < 15:
+            per_step.append(abs(d) / steps)
+    if per_step:
+        m = float(np.median(per_step))
+        print("  per step: %.2f dB -> %s" % (m, "3 dB a step (as the docs say)" if abs(m - 3) < 0.6 else "not 3 dB a step: read the table"))
+
     print("\ncutoff codes (AICA-062). -3 dB corner of each knock against the open-filter knock, Q 4 (0 dB):")
     hz = [e for e in k.SPIKE_INFO if e[1] == "hz"]
     open_t = [t for t, _, h in hz if h == 0][0]
@@ -151,8 +167,12 @@ def selftest():
     base = 1.0
     for t, kind, v in k.SPIKE_INFO:
         sig = knock.copy()
+        gl = gr = 1.0
         if kind == "tl":
             sig *= 10 ** (-6.0 * v / 16 / 20)
+        if kind == "pan" and v & 0x0F:
+            g = 0.0 if (v & 0x0F) == 15 else 10 ** (-3.0 * (v & 0x0F) / 20)
+            gl, gr = (g, 1.0) if v < 0x10 else (1.0, g)
         if kind == "hz" and v:
             a = 1 - math.exp(-2 * math.pi * v / fs)
             st = 0.0
@@ -165,8 +185,8 @@ def selftest():
             tail = rng.randn(n) * np.exp(-np.arange(n) * 6.9 / (rt * fs)) * 0.1
             sig = np.concatenate([sig, tail])
         a = int((base + t / 1000.0) * fs)
-        out[a:a + len(sig), 0] += sig
-        out[a:a + len(sig), 1] += sig
+        out[a:a + len(sig), 0] += sig * gl
+        out[a:a + len(sig), 1] += sig * gr
     out += rng.randn(*out.shape) * 1e-5
     analyse(out, fs)
 

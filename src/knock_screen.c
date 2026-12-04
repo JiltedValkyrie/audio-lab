@@ -228,7 +228,7 @@ static void draw_door(float t, float L) {
 }
 
 /* ---- DIAG: font atlas (5x7 glyphs in 8x8 cells, 64x64 PAL4 = 2 KB, 2048 B) ---- */
-static const char GLYPH_CHARS[] = " -?CDEFLNORtHAISTMGVU0123456789";
+static const char GLYPH_CHARS[] = " -?CDEFLNORtHAISTMGVU0123456789BKP=";
 static const char *const GLYPH_ROWS[][7] = {
     { ".....", ".....", ".....", ".....", ".....", ".....", "....." },   /* space */
     { ".....", ".....", ".....", "#####", ".....", ".....", "....." },   /* - */
@@ -261,6 +261,10 @@ static const char *const GLYPH_ROWS[][7] = {
     { "#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..." },   /* 7 */
     { ".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###." },   /* 8 */
     { ".###.", "#...#", "#...#", ".####", "....#", "....#", ".###." },   /* 9 */
+    { "####.", "#...#", "#...#", "####.", "#...#", "#...#", "####." },   /* B */
+    { "#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#" },   /* K */
+    { "####.", "#...#", "#...#", "####.", "#....", "#....", "#...." },   /* P */
+    { ".....", ".....", "#####", ".....", "#####", ".....", "....." },   /* = */
 };
 
 static int build_atlas(void) {
@@ -339,6 +343,17 @@ static void draw_spike(const ks_diag_t *d, float f) {
     static const char *const WORD[6] = { "", "TIMING", "LEVEL", "CUTOFF", "ROOMS", "END" };
     static const char *const UNIT[3] = { "NS", "US", "MS" };
     rgb_t c = mix(BG, SPIKE_COL, f);
+    if (d->spike == KS_SPIKE_GATE) {        /* the gate before the calibration blocks: three quiet lines, nothing moves, only the fade in */
+        static const char *const L[3] = { "CALIBRATION BLOCKS", "A = RUN   B = SKIP", "SOFT 47 S" };
+        static const int SC[3] = { 3, 2, 2 };
+        static const float Y[3] = { 180.0f, 252.0f, 300.0f };
+        for (int i = 0; i < 3; ++i) {
+            rgb_t ci = i == 2 ? mix(BG, SPIKE_COL, f * 0.6f) : c;       /* the duration line is dimmer */
+            float lw = 8.0f * (float)SC[i] * (float)strlen(L[i]);
+            text((640.0f - lw) * 0.5f, Y[i], SC[i], L[i], ci);
+        }
+        return;
+    }
     const char *w = WORD[d->spike > 5 ? 0 : d->spike];
     float wx = (640.0f - 32.0f * (float)strlen(w)) * 0.5f;
     text(wx, d->spike == 5 ? 50.0f : 224.0f, 4, w, c);

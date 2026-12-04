@@ -151,9 +151,13 @@ int ks_dsp_boot(void) {
 
 int ks_dsp_ok(void) { return dsp_good; }
 
+static void load_tables(const uint16_t *coef, const uint16_t *madrs) {
+    aica_dsp_coef_load(0, coef, KS_STEPS);
+    aica_dsp_madrs_load(0, madrs, KS_MADRS);
+}
+
 static void load_preset(unsigned p) {
-    aica_dsp_coef_load(0, ks_coef[p], KS_STEPS);
-    aica_dsp_madrs_load(0, ks_madrs[p], KS_MADRS);
+    load_tables(ks_coef[p], ks_madrs[p]);
 }
 
 static void outputs(unsigned level) {
@@ -196,6 +200,21 @@ void ks_dsp_preset(unsigned preset) {
     load_preset(preset);
     aica_dsp_mpro_load(ks_mpro, KS_STEPS);
     outputs(gate_open ? 15 : 0);
+}
+
+void ks_dsp_tables(const uint16_t *coef, const uint16_t *madrs) {
+    if (!dsp_good) return;
+    aica_dsp_mpro_zero();                    /* same order as ks_dsp_preset */
+    zero_ring_sliced();
+    clear_state();
+    load_tables(coef, madrs);
+    aica_dsp_mpro_load(ks_mpro, KS_STEPS);
+    outputs(gate_open ? 15 : 0);
+}
+
+void ks_dsp_coef_live(unsigned first, const uint16_t *v13, unsigned n) {
+    if (!dsp_good) return;
+    aica_dsp_coef_load(first, v13, n);
 }
 
 void ks_dsp_stop(void) {

@@ -1,0 +1,114 @@
+/* Game loop: walk the Blender level in first person. Input (maple pad) -> movement + collision (game_move) -> room id and visibility ->
+ * al_mbox listener and events for the audio thread (single producer: this thread) -> view build (game_view) -> PVR (game_render).
+ * Pad: stick = walk and strafe, D-pad left/right = turn, D-pad up/down = look, R trigger = fire, START = quit.
+ * Frame time: smoothed, one serial line every 2 s (about 160 B). */
+#include <kos.h>
+#include <dc/maple/controller.h>
+#include <stdio.h>
+#include <string.h>
+#include <sh4zam/shz_sh4zam.h>
+#include "al_mbox.h"
+#include "game_move.h"
+#include "game_view.h"
+#include "game_render.h"
+#include "level_data.h"
+#ifdef GAME_AUDIO
+extern void al_audio_start(void);       /* audio thread that consumes al_mbox (Senior) */
+extern void al_audio_stop(void);
+extern int al_spike_run(void);          /* after al_audio_stop: draws its own screen, returns 0 when closed, -1 if setup failed */
+#endif
+
+KOS_INIT_FLAGS(INIT_DEFAULT);
+
+#define SPAWN_X 0.0f
+#define SPAWN_Y -19.5f                  /* corridor S, far end, facing the hall (ESTIMATE, not checked against the plan view) */
+#define SPAWN_YAW 0.0f
+
+static gv_frame_t frame;
+
+static float axis(int v) {              /* signed 8-bit stick, 15 % dead zone */
+    float f = (float)v / 127.0f;
+    if (f > -0.15f && f < 0.15f) return 0.0f;
+    return f > 1.0f ? 1.0f : (f < -1.0f ? -1.0f : f);
+}
+
+static uint16_t room_u16(int room) { return (uint16_t)(room < 0 ? (int)AL_ROOM_NONE : room); }
+
+int main(void) {
+#ifdef GAME_AUDIO
+    thd_set_hz(1000);                   /* first: the audio thread needs 1 ms sleeps */
+#endif
+    pvr_init_defaults();
+    vid_set_mode(DM_640x480, PM_RGB565);
+    gr_init();
+    al_mbox_reset();
+    gm_state_t s; gm_init(&s, SPAWN_X, SPAWN_Y, SPAWN_YAW);
+    uint16_t fires = 0, prev_room = room_u16(s.room);
+#ifdef GAME_AUDIO
+    al_audio_start();
+#endif
+    uint32_t prev_buttons = 0; int prev_fire = 0;
+    uint64_t t_prev = timer_us_gettime64(), t_print = t_prev;
+    float ms_avg = 16.7f, ms_max = 0.0f, ms_build = 0.0f;
+    for (;;) {
+        uint64_t t0 = timer_us_gettime64();
+        float dt = (float)(t0 - t_prev) * 1e-6f; t_prev = t0;
+        if (dt > 0.05f) dt = 0.05f;
+        maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        cont_state_t *st = dev ? (cont_state_t *)maple_dev_status(dev) : NULL;
+        uint32_t b = st ? st->buttons : 0;
+        if ((b & CONT_START) && !(prev_buttons & CONT_START)) break;
+        prev_buttons = b;
+        gm_input_t in = { 0, 0, 0, 0 };
+        if (st) {
+            in.sx = axis(st->joyx); in.sy = -axis(st->joyy);                 /* stick up = joyy negative = forward */
+            in.turn = (b & CONT_DPAD_LEFT ? 1.0f : 0.0f) - (b & CONT_DPAD_RIGHT ? 1.0f : 0.0f);   /* yaw is counter-clockwise positive: left = +yaw */
+            in.look = (b & CONT_DPAD_UP ? 1.0f : 0.0f) - (b & CONT_DPAD_DOWN ? 1.0f : 0.0f);
+        }
+        gm_update(&s, &in, dt);
+        uint32_t now_ms = (uint32_t)(t0 / 1000u);
+        float ex = s.x, ey = s.y, ez = s.z + GM_EYE;
+        shz_sincos_t sc = shz_sincosf(s.yaw), pc = shz_sincosf(s.pitch);
+        float fdx = -sc.sin, fdy = sc.cos;                          /* facing on the floor plane */
+        if (s.stepped) {
+            s.stepped = 0;
+            al_event_t e = { AL_EV_STEP, (uint8_t)gm_floor_tag(s.x, s.y, s.room < 0 ? 0 : s.room), 0, s.x, s.y, s.z, now_ms };
+            al_mbox_post(&e);
+        }
+        int fire = st && st->rtrig > 128;
+        if (fire && !prev_fire) {
+            ++fires;
+            al_event_t e = { AL_EV_FIRE, 0, 0, ex + fdx * 0.5f, ey + fdy * 0.5f, ez - 0.1f, now_ms };
+            al_mbox_post(&e);
+            float cp = pc.cos, d; int tag;
+            if (gm_ray(ex, ey, fdx, fdy, 60.0f, &d, &tag)) {                  /* wall hit: the 2D distance, height from the pitch */
+                float hz = ez + pc.sin / (cp > 0.05f ? cp : 0.05f) * d;
+                if (hz > 0.0f && hz < 8.0f) { al_event_t h = { AL_EV_IMPACT, (uint8_t)tag, 0, ex + fdx * d, ey + fdy * d, hz, now_ms }; al_mbox_post(&h); }
+            }
+        }
+        prev_fire = fire;
+        if (room_u16(s.room) != prev_room) {
+            prev_room = room_u16(s.room);
+            printf("GAME: room %s\n", s.room < 0 ? "none" : lv_room[s.room].id);
+        }
+        al_listener_t l = { ex, ey, ez, s.yaw, room_u16(s.room), s.visible, fires, 0 };
+        al_mbox_set_listener(&l);
+        uint64_t tb = timer_us_gettime64();
+        gv_build(&frame, &s);
+        ms_build = 0.9f * ms_build + 0.1f * (float)(timer_us_gettime64() - tb) * 1e-3f;
+        gr_draw(&frame);
+        float ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
+        ms_avg = 0.95f * ms_avg + 0.05f * ms; if (ms > ms_max) ms_max = ms;
+        if (t0 - t_print >= 2000000u) {
+            t_print = t0;
+            printf("GAME: frame %.1f ms avg, %.1f max, build %.2f ms, strips %d verts %d (%lu B TA) drop %d, mailbox dropped %lu\n", (double)ms_avg, (double)ms_max, (double)ms_build,
+                   frame.ns, frame.nv, (unsigned long)(frame.nv * 32u + 32u), frame.dropped, (unsigned long)al_mbox_dropped());
+            ms_max = 0.0f;
+        }
+    }
+#ifdef GAME_AUDIO
+    al_audio_stop();                    /* about 120 ms: TL ramp, DSP fade, thread joined */
+    if (al_spike_run() < 0) printf("GAME: spike setup failed\n");   /* spike blocks, own screen, A or START returns */
+#endif
+    return 0;
+}

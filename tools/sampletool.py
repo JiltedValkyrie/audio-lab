@@ -88,11 +88,17 @@ def write_wav(path, pcm, rate):
         w.writeframes(np.asarray(pcm, dtype="<i2").tobytes())
 
 def read_wav_mix(path):
-    """Any channel count, 16-bit PCM: float mono mix and the rate."""
+    """Any channel count, 16-bit or 24-bit PCM: float mono mix on the 16-bit scale (+-32768) and the rate."""
     with wave.open(path, "rb") as w:
-        if w.getsampwidth() != 2:
-            sys.exit("%s: need 16-bit PCM" % path)
-        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, w.getnchannels()).astype(np.float64)
+        sw, ch, raw = w.getsampwidth(), w.getnchannels(), w.readframes(w.getnframes())
+        if sw == 2:
+            x = np.frombuffer(raw, dtype="<i2").reshape(-1, ch).astype(np.float64)
+        elif sw == 3:
+            b = np.frombuffer(raw[:len(raw) // 3 * 3], dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+            v = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
+            x = (np.where(v >= 1 << 23, v - (1 << 24), v) / 256.0).reshape(-1, ch)
+        else:
+            sys.exit("%s: need 16-bit or 24-bit PCM" % path)
         return x.mean(axis=1), w.getframerate()
 
 def resample(x, r_in, r_out):
