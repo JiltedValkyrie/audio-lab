@@ -41,8 +41,10 @@ Format: `path | title | tags | updated | summary`. `llms.txt` is the short guide
 
 ## modules
 
+- [modules/al-bed.md](modules/al-bed.md) | Ambient beds (al_bed) | module, aica, sh4 | 2026-12-04 | looping ambient beds: load, slew, placement, voice setup, cost
+- [modules/al-shadow.md](modules/al-shadow.md) | Shadow registers (al_shadow) | module, aica, sh4 | 2026-12-04 | per-voice AICA words kept in SH-4 RAM, dirty-word flush in batches of 8, cost
 - [modules/audio-wake.md](modules/audio-wake.md) | Audio thread wake (al_mbox_wait) | module, aica, sh4, threads | 2026-12-04 | what wakes the audio thread instead of a 1 ms sleep, its deadlines, cost and latency.
-- [modules/game-ao.md](modules/game-ao.md) | Level occlusion baked at start (game_ao) | module, walk-demo, sh4, graphics, lighting, tool | 2026-12-04 | how the console bakes the level's corner darkening at start from build-time boxes and light parts; cost, error against the PC bake, reasons.
+- [modules/game-ao.md](modules/game-ao.md) | Level occlusion baked at start (game_ao) | module, walk-demo, sh4, graphics, lighting, tool | 2026-12-04 | how the level's corner darkening is baked at start on the SH-4 from build-time boxes and light parts; cost, error against the PC bake, reasons.
 - [modules/game-nmap.md](modules/game-nmap.md) | Muzzle-flash relief on the walls (game_nmap) | module, walk-demo, sh4, pvr, graphics, lighting | 2026-12-04 | how the wall panels get relief from the flash: map axes, half vector per corner, cap, cost.
 - [modules/game-gun.md](modules/game-gun.md) | Pistol and shot (game_gun) | module, walk-demo, sh4, graphics | 2026-12-04 | what the pistol module owns, its call order, its numbers and why world_to_cam is written by hand.
 - [modules/level-sky.md](modules/level-sky.md) | Night sky and skyline of the yard (level_sky) | module, walk-demo, graphics, pvr, tool | 2026-12-04 | the yard's static night backdrop: parts, file format, PVR cost and the reason for each choice.
