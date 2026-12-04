@@ -16,6 +16,9 @@
 #include "game_mirror.h"
 #include "game_echo.h"
 #include "game_torch.h"
+#if GAME_BARREL
+#include "game_barrel.h"
+#endif
 
 /* The last scene's normal map numbers. */
 typedef struct {
@@ -58,6 +61,13 @@ typedef struct {
  * echo rings, effects), finish. No return. */
 void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t *fx,
              const gmi_layer_t *layer, const gt_mesh_t *torch, const gr_echo_t *echo);
+
+#if GAME_BARREL
+/* The barrels the next gr_draw scenes show, as seen from player state s (b NULL: none): bodies
+ * in the opaque list after the level, scorch as a multiply pass after the normal map passes and
+ * under the puddles' layer, fire with the additive effects. Keeps the pointers. No return. */
+void gr_barrels(const gb_state_t *b, const gm_state_t *s);
+#endif
 
 /* Vertices the last scene's echo rings sent (0: none drawn). */
 int gr_echo_verts(void);

@@ -28,6 +28,9 @@
 #include "game_flick.h"
 #include "game_torch.h"
 #include "walk_sounds.h"
+#if GAME_BARREL
+#include "game_barrel.h"
+#endif
 #ifdef GAME_AUDIO
 #include "al_rooms.h"
 extern void al_audio_start(void);       /* audio thread that consumes al_mbox */
@@ -116,6 +119,11 @@ int main(void) {
     gm_init(&s, SPAWN_X, SPAWN_Y, SPAWN_YAW);
     gg_state_t gun;
     gg_init(&gun);
+#if GAME_BARREL
+    gb_state_t barrels;
+    gb_init(&barrels);
+    gr_barrels(&barrels, &s);
+#endif
     int sky_room = -1;                  /* the open-top room, from the audio build's rooms */
 #ifdef GAME_AUDIO
     sky_room = al_out_room;
@@ -193,6 +201,10 @@ int main(void) {
         }
         gm_update(&s, &in, dt);
         gg_step(&gun, dt);
+#if GAME_BARREL
+        gb_push(&barrels, &s);
+        gb_step(&barrels, dt);
+#endif
         uint32_t now_ms = (uint32_t)(t0 / 1000u);
         float ex = s.x;
         float ey = s.y;
@@ -234,6 +246,14 @@ int main(void) {
         }
         if (pull && gg_fire(&gun, &s, &shot)) {          /* trace, ricochet, kick, fx */
             ++fires;
+#if GAME_BARREL
+            const int hit_b = gb_shot(&barrels, &shot, &shot.h1);
+            if (hit_b >= 0) {                  /* a barrel before the wall: no ricochet */
+                shot.h2.kind = GG_NONE;
+                gun.shot = shot;
+                gun.ping_wait = 0;
+            }
+#endif
             al_event_t e = { AL_EV_FIRE, 0, 0, shot.mx, shot.my, shot.mz, now_ms };
             al_mbox_post(&e);
             ge_source(&echo, shot.mx, shot.my, s.room, ex, ey, now_ms);
@@ -242,7 +262,22 @@ int main(void) {
                                  shot.h1.z, now_ms };
                 al_mbox_post(&h);
             }
+#if GAME_BARREL
+            if (hit_b >= 0) {
+                gb_blow(&barrels, hit_b);
+            }
+#endif
         }
+#if GAME_BARREL
+        for (int i = 0; i < GB_COUNT; ++i) {   /* each blast this frame, shot or chained */
+            if (barrels.blew & (1u << i)) {
+                float c[3];
+                gb_centre(&barrels, i, c);
+                al_event_t bl = { AL_EV_ONESHOT, 0, WALK_SND_BLAST, c[0], c[1], c[2], now_ms };
+                al_mbox_post(&bl);
+            }
+        }
+#endif
         gg_hit_t ph;
         if (gg_ping_due(&gun, &ph)) {   /* the ping: a second IMPACT, id 1 */
             al_event_t p = { AL_EV_IMPACT, (uint8_t)ph.tag, 1, ph.x, ph.y, ph.z, now_ms };
@@ -265,6 +300,9 @@ int main(void) {
         uint64_t tb = timer_us_gettime64();
         gv_light_t lamp;
         gg_light(&gun, &lamp);
+#if GAME_BARREL
+        gb_light(&barrels, &lamp);
+#endif
 #if GAME_TORCH
         lamp.torch = gt_near(&torch);
 #endif

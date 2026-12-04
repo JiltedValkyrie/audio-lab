@@ -60,6 +60,11 @@ static pvr_poly_hdr_t hdr_layer;
 #if GAME_TORCH
 static pvr_poly_hdr_t hdr_torch[2];  /* carve MULTIPLY, boost BOOST; depth over the level only */
 #endif
+#if GAME_BARREL
+static pvr_poly_hdr_t hdr_scorch;       /* multiply: DESTCOLOR, ZERO; no depth write */
+static const gb_state_t *barrel_b;
+static const gm_state_t *barrel_s;
+#endif
 static int have_mirror;
 static int mirror_drawn;                /* 1 once the target holds a reflection */
 static gr_mirror_stats_t mirror_stats;
@@ -319,6 +324,15 @@ void gr_init(void) {
 #if GAME_TORCH
     torch_headers();
 #endif
+#if GAME_BARREL
+    pvr_poly_cxt_col(&cxt, PVR_LIST_TR_POLY);     /* scorch: the floor times its colour */
+    cxt.gen.culling = PVR_CULLING_NONE;
+    cxt.gen.fog_type = PVR_FOG_DISABLE;
+    cxt.blend.src = PVR_BLEND_DESTCOLOR;
+    cxt.blend.dst = PVR_BLEND_ZERO;
+    cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
+    pvr_poly_compile(&hdr_scorch, &cxt);
+#endif
     have_tex = load_tiles();
     if (!have_tex) {
         printf("tex: %s missing or short, level draws untextured\n", TILE_FILE);
@@ -558,6 +572,11 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
 
     (void)torch;
 #endif
+#if GAME_BARREL
+    const int bt = barrel_b && gb_tr_due(barrel_b);
+#else
+    const int bt = 0;
+#endif
     const int lay = mirror_drawn && layer && layer->ns;
     echo_verts = 0;
     pvr_wait_ready();
@@ -582,9 +601,14 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
         }
     }
     pvr_prim(&hdr, sizeof(hdr));
+#if GAME_BARREL
+    if (barrel_b) {                                   /* plain opaque, the same header */
+        gb_draw_body(barrel_b, barrel_s, put);
+    }
+#endif
     strips(gun->v, gun->strip_len, gun->ns);          /* after the level, own depth keys above it */
     pvr_list_finish();
-    if (f->ncell || fx->ns || lay || lit || echo) {
+    if (f->ncell || fx->ns || lay || lit || echo || bt) {
         pvr_list_begin(PVR_LIST_TR_POLY);
         for (int k = 0; k < GN_HEIGHTS * GN_MAPS && f->ncell; ++k) {
             grey_pass(f, k / GN_MAPS, k % GN_MAPS);
@@ -592,6 +616,12 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
         for (int t = LV_TEX_WALL; t < LV_TEX_COUNT && f->ncell; ++t) {
             apply_pass(f, t);
         }
+#if GAME_BARREL
+        if (bt) {                                     /* on the floor, under the puddles' layer */
+            pvr_prim(&hdr_scorch, sizeof(hdr_scorch));
+            gb_draw_scorch(barrel_b, barrel_s, put);
+        }
+#endif
         if (lay) {                                    /* over the puddles, under the effects */
             pvr_prim(&hdr_layer, sizeof(hdr_layer));
             strips(layer->v, layer->len, layer->ns);
@@ -606,6 +636,12 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
             pvr_prim(&hdr_tr, sizeof(hdr_tr));
             echo_verts = ge_draw(echo->e, echo->s, echo->now_ms, put);
         }
+#if GAME_BARREL
+        if (bt) {                                     /* fire: additive, before the shot's fx */
+            pvr_prim(&hdr_tr, sizeof(hdr_tr));
+            gb_draw_fire(barrel_b, barrel_s, put);
+        }
+#endif
         if (fx->ns) {
             pvr_prim(&hdr_tr, sizeof(hdr_tr));
             strips(fx->v, fx->strip_len, fx->ns);
@@ -615,6 +651,14 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
     pvr_scene_finish();
     nm_stats.submit_ms = (float)(timer_us_gettime64() - t0) * 1e-3f;
 }
+
+#if GAME_BARREL
+/* See game_render.h. */
+void gr_barrels(const gb_state_t *b, const gm_state_t *s) {
+    barrel_b = b;
+    barrel_s = s;
+}
+#endif
 
 /* See game_render.h. */
 int gr_echo_verts(void) {

@@ -72,6 +72,12 @@ ifeq ($(GAME_TORCH),1)
 CFLAGS_ALL += -DGAME_TORCH=1
 OBJS += build/game_torch.o build/lib/sh4der/sh4der_torch.o
 endif
+# GAME_BARREL=1 (default): four barrels that blow up when shot (game_barrel.c); GAME_BARREL=0 builds without them
+GAME_BARREL ?= 1
+ifeq ($(GAME_BARREL),1)
+CFLAGS_ALL += -DGAME_BARREL=1
+OBJS += build/game_barrel.o
+endif
 GAME_AUDIO ?= 1
 # GAME_GUST=1 (default): the outdoor beds follow the baked gust schedule (walk_gust.c, gust_data.c).
 GAME_GUST ?= 1

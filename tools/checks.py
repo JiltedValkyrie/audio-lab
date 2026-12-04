@@ -38,6 +38,9 @@ HOST_CHECKS = [
     ("gust_check", ["-Isrc/core", "-Isrc/demo/walk"] + SH4ZAM,
      ["tools/gust_check.c", "src/demo/walk/walk_gust.c", "src/demo/walk/gust_data.c"] + SH4ZAM_SW,
      ["-lm"]),
+    ("barrel_check", ["-DGAME_BARREL=1", "-Isrc/demo/walk", "-Isrc/core"] + SH4ZAM,
+     ["tools/barrel_check.c", "src/demo/walk/game_barrel.c", "src/demo/walk/game_move.c",
+      "src/demo/walk/level_data.c"] + SH4ZAM_SW, ["-lm"]),
 ]
 
 
