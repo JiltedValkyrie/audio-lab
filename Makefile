@@ -62,7 +62,7 @@ ifeq ($(APP),game_app)
 # the walkable level: movement, collision, view, PVR, mailbox producer. GAME_AUDIO=1 (default) links the audio thread (al_audio_start, al_audio_stop, al_spike_run: Senior); GAME_AUDIO=0 builds the silent walk.
 OBJS += build/game_move.o build/game_view.o build/game_render.o build/game_gun.o build/gun_data.o build/level_data.o build/al_mbox.o
 CFLAGS_ALL += -I$(SH4DER)/include   # game_nmap.c calls the pinned sh4der_normalmap.h (header only: no library to link)
-OBJS += build/game_nmap.o
+OBJS += build/game_nmap.o build/game_ao.o
 GAME_AUDIO ?= 1
 ifeq ($(GAME_AUDIO),1)
 CFLAGS_ALL += -DGAME_AUDIO

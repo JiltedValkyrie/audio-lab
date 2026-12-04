@@ -14,7 +14,7 @@ occluder boxes and the occlusion settings; one RAM array, lv_col, the colours ga
 
 Occluder boxes: every face that lines up with an axis is a slab 0.01 m thick behind it; the faces of one plane (axis, coordinate, facing side) are
 covered by rectangles on their own coordinates, refined to a 0.25 m grid where a triangle leaves a slanted edge. A sloped face becomes stair treads
-behind it, no tread more than 0.1 m from the face. Rooms named by the cfg key  roof_open  give no box for their roof (normal z < -0.7, or wholly
+behind it, no tread more than 0.2 m from the face. Rooms named by the cfg key  roof_open  give no box for their roof (normal z < -0.7, or wholly
 above 3.9 m).
 Deterministic: no timestamps, no paths. The level is our own Blender work (not disc data), so the generated file may be committed.
 """
@@ -55,7 +55,7 @@ def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
 
 SLAB = 0.01          # metres: an occluder box's thickness behind its face (under the 0.02 m the game's rays start off a surface)
 GRID = 0.25          # metres: the refining grid of a plane whose faces have a slanted edge
-TREAD = 0.1          # metres: the most a stair tread lies behind its sloped face
+TREAD = 0.2          # metres: the most a stair tread lies behind its sloped face
 LOOKS = {1.0: 0, 2.0: 1, 4.0: 2}      # ao_strength -> SH4DER_AOLOOK_PLAIN / STRONG / DEEP (the share, squared, to the fourth)
 
 def read_ao_cfg(path):
@@ -70,7 +70,7 @@ def read_ao_cfg(path):
             if float(w[1]) not in LOOKS: raise SystemExit("ao_strength %s: only 1 (plain), 2 (strong) or 4 (deep)" % w[1])
             s["look"] = LOOKS[float(w[1])]
         elif w[0] == "roof_open": s["roof_open"] |= set(w[1:])
-    if not (0 < s["rays"] <= 256 and s["reach"] > 0): raise SystemExit("ao_rays / ao_reach out of range")
+    if not (0 < s["rays"] <= 64 and s["reach"] > 0): raise SystemExit("ao_rays 1..64 (game_ao.c GAO_RAYS_MAX), ao_reach above 0")
     return s
 
 def _inside(P, cx, cy):

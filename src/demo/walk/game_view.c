@@ -152,7 +152,8 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
                 const lv_vert_t *V = &lv_vert[R->v0 + F->v + k]; float o[3];
                 xm_tf(V->x, V->y, V->z, o);
                 p[k].x = o[0]; p[k].y = o[1]; p[k].z = o[2];
-                p[k].r = (float)((V->argb >> 16) & 255); p[k].g = (float)((V->argb >> 8) & 255); p[k].b = (float)(V->argb & 255);
+                const uint32_t col = lv_col[R->v0 + F->v + k];      /* baked at start by game_ao.c */
+                p[k].r = (float)((col >> 16) & 255); p[k].g = (float)((col >> 8) & 255); p[k].b = (float)(col & 255);
                 p[k].u = (float)V->u * (1.0f / 256.0f); p[k].v = (float)V->v * (1.0f / 256.0f);
                 if (lit) {                                           /* added to the baked colour: k (1 - d/R)^2 n.l, the face normal, no ray */
                     float dx = light->x - V->x, dy = light->y - V->y, dz = light->z - V->z, d2 = shz_mag_sqr3f(dx, dy, dz);

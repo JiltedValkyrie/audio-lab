@@ -13,6 +13,7 @@
 #include "game_view.h"
 #include "game_gun.h"
 #include "game_render.h"
+#include "game_ao.h"
 #include "level_data.h"
 #ifdef GAME_AUDIO
 extern void al_audio_start(void);       /* audio thread that consumes al_mbox */
@@ -52,6 +53,13 @@ int main(void) {
     vid_set_mode(DM_640x480, PM_RGB565);
     vid_set_dithering(true);            /* 565 is 5-6 bits a channel: dim walls band without it (KOS sets it with the mode; explicit here) */
     gr_init();
+    {
+        gao_stats_t ao;
+        const uint64_t t_ao = timer_us_gettime64();
+        gao_bake(&ao, NULL);                /* the level's occlusion and vertex colours, once, before the first frame */
+        printf("AO: %u verts %u boxes %lu box tests %u ms (near max %u, over cap %u, second try %u)\n", ao.verts, ao.boxes, ao.tests,
+               (unsigned)((timer_us_gettime64() - t_ao) / 1000u), ao.near_max, ao.overflow, ao.deep);
+    }
     printf("GAME: VRAM free %lu KB (%lu B) at start\n", (unsigned long)(pvr_mem_available() / 1000u), (unsigned long)pvr_mem_available());
     al_mbox_reset();
     gm_state_t s; gm_init(&s, SPAWN_X, SPAWN_Y, SPAWN_YAW);
