@@ -1,10 +1,13 @@
-/* First-person view of the baked level: room cull, back-face cull, near-plane clip, projection
- * to 640x480. Pure maths, no PVR (builds on a PC on SH4ZAM's portable C path).
- * Output: convex strips (zig-zag order, vertex colour, texture coordinates, one LV_TEX_* id a
- * strip) and the muzzle-lit normal map cells (game_nmap.h).
- * Use: gv_build once a frame with the player state and the muzzle light (or NULL), then
- * game_render.c copies the strips into the PVR opaque list, one header a texture, and draws
- * the cells. Sizes and timing: wiki/modules/game-nmap.md. */
+/* game_view.h: first-person view of the baked level.
+ *
+ * Room cull, back-face cull, near-plane clip, projection to 640x480; pure maths, no PVR (builds
+ * on a PC on SH4ZAM's portable C path). Output: convex strips (zig-zag order, vertex colour,
+ * texture coordinates, one LV_TEX_* id a strip), the muzzle-lit normal map cells (game_nmap.h)
+ * and the sky strips.
+ *
+ * Use: gv_sky_mesh once; gv_build once a frame with the player state, the muzzle light and the
+ * sky flash (either NULL); game_render.c draws the frame.
+ */
 #ifndef GAME_VIEW_H
 #define GAME_VIEW_H
 #include <stdint.h>
@@ -13,27 +16,50 @@
 
 #define GV_MAX_VERTS  2048     /* cap for strip vertices a frame */
 #define GV_MAX_STRIPS 512
-#define GV_NEAR       0.15f
-#define GV_TANX       0.80f       /* side planes, slightly wider than the 75 degree view (tan 37.5 = 0.77, 320/417) */
-#define GV_TANY       0.60f       /* 240/417 = 0.575 */
+#define GV_NEAR       0.15f       /* near plane, m */
+#define GV_TANX       0.80f       /* side planes, a little wider than the view */
+#define GV_TANY       0.60f
 #define GV_FOCAL      417.0f      /* pixels: 75 degrees horizontal on 640 px */
 
-typedef struct { float x, y, z; uint32_t argb; float u, v; } gv_vert_t;    /* x,y screen pixels, z = 1/depth (PVR depth), u,v in repeats (0 when untextured), 24 B */
-/* The muzzle light of a shot: a point light, reach per room (no ray): the muzzle's room whole, rooms through an open edge x GV_LIGHT_NEAR. k = peak x decay (0 = off). */
+/* A strip vertex. */
+typedef struct {
+    float x;                 /* screen pixels */
+    float y;
+    float z;                 /* 1 / depth (PVR depth) */
+    uint32_t argb;
+    float u;                 /* tile repeats, 0 when untextured */
+    float v;
+} gv_vert_t;
+/* The muzzle light of a shot: a point light, reach per room (no ray): the muzzle's room whole,
+ * rooms through an open edge x GV_LIGHT_NEAR. k = peak x decay (0 = off). */
 #define GV_LIGHT_NEAR 0.4f
 #define GV_LIGHT_R    8.0f                 /* metres */
 #define GV_LIGHT_R_C  1.00f                /* colour: warm, a powder flash */
 #define GV_LIGHT_G_C  0.72f
 #define GV_LIGHT_B_C  0.38f
-typedef struct { float x, y, z, k; int room; } gv_light_t;
+typedef struct {
+    float x;                 /* muzzle, world m */
+    float y;
+    float z;
+    float k;
+    int room;
+} gv_light_t;
 #define GV_LIGHT_PEAK 1.6f                 /* k at the shot (game_gun.h GG_LAMP_PEAK is this) */
 
-/* Normal map cells (game_nmap.h): the faces of the muzzle's room whose tile has a height (lv_tex_height), within GV_LIGHT_R of the muzzle, while the light is on and the
- * maps are in video memory. A cell is NOT also in the strips: game_render.c draws it as a flat level (opaque), the grey passes, then its tile. Vertices are the face's, in order round the edge
- * (24 B each, the layout of sh4der_normalmap_vert_t: x, y, z = 1/depth, u, v, argb = the lit picture colour). */
+/* Normal map cells (game_nmap.h): the faces of the muzzle's room whose tile has a height, within
+ * GV_LIGHT_R of the muzzle, while the light is on and the maps are in video memory. A cell is
+ * NOT also in the strips. Vertices are the face's, in order round the edge, in the layout of
+ * sh4der_normalmap_vert_t. */
 #define GV_NM_CELLS  55                   /* cap for lit cells a frame */
 #define GV_NM_VERTS  6
-typedef struct { float x, y, z, u, v; uint32_t argb; } gv_cvert_t;
+typedef struct {
+    float x;                 /* screen pixels */
+    float y;
+    float z;                 /* 1 / depth */
+    float u;
+    float v;
+    uint32_t argb;           /* the lit picture colour */
+} gv_cvert_t;
 /* n corners; tex its LV_TEX_* tile, hgt that tile's height in HEIGHT.BIN; np grey passes:
  * map[p] the GN_* map, g[p][k] its vertex grey at corner k; flat[k] the flat level's grey */
 typedef struct {
@@ -50,8 +76,19 @@ typedef struct {
 /* The night sky round the open-top room (tools/sky_pack.py, SKY.BIN): world-fixed quads in strip
  * order (bottom left, bottom right, top left, top right, seen from the yard) and star triangles,
  * metres in level axes. Flat quads and stars carry a colour, textured quads u v in tile repeats. */
-typedef struct { float x, y, z; uint32_t argb; } gv_sky_cv_t;
-typedef struct { float x, y, z, u, v; } gv_sky_tv_t;
+typedef struct {
+    float x;
+    float y;
+    float z;
+    uint32_t argb;
+} gv_sky_cv_t;
+typedef struct {
+    float x;
+    float y;
+    float z;
+    float u;
+    float v;
+} gv_sky_tv_t;
 typedef struct {
     int nflat;
     int ntex;
@@ -66,16 +103,26 @@ typedef struct {
 #define GV_SKY_TEX    1
 
 typedef struct {
-    gv_vert_t v[GV_MAX_VERTS]; uint16_t strip_len[GV_MAX_STRIPS]; uint8_t strip_tex[GV_MAX_STRIPS];
+    gv_vert_t v[GV_MAX_VERTS];
+    uint16_t strip_len[GV_MAX_STRIPS];
+    uint8_t strip_tex[GV_MAX_STRIPS];
     gv_vert_t sv[GV_SKY_VERTS];
     uint16_t sky_len[GV_SKY_STRIPS];
     uint8_t sky_kind[GV_SKY_STRIPS];
     int snv;
     int sns;
     int sky_dropped;
-    gv_cell_t cell[GV_NM_CELLS]; int ncell, cells_dropped;
-    int nv, ns;
-    int faces_in, faces_back, faces_clip, faces_side, rooms_drawn, dropped;     /* stats of the last build */
+    gv_cell_t cell[GV_NM_CELLS];
+    int ncell;
+    int cells_dropped;
+    int nv;
+    int ns;
+    int faces_in;            /* stats of the last build */
+    int faces_back;
+    int faces_clip;
+    int faces_side;
+    int rooms_drawn;
+    int dropped;
 } gv_frame_t;
 
 /* The sky flash of a lightning strike (game_storm.h): the open-top room whole, rooms through

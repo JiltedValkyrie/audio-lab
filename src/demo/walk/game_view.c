@@ -1,17 +1,49 @@
-/* First-person view build (game_view.h): culls rooms and faces, clips at the near plane, lights
- * and projects the level into strips, and turns muzzle-lit wall faces into normal map cells.
- * Pure maths on SH4ZAM; no PVR, so it also builds on a PC.
- * Use: gv_build once a frame; game_render.c draws the result. */
+/* game_view.c: first-person view build (see game_view.h).
+ *
+ * Culls rooms and faces, clips at the near plane, lights and projects the level into strips,
+ * turns muzzle-lit wall faces into normal map cells and adds the sky strips. Pure maths on
+ * SH4ZAM; no PVR, so it also builds on a PC.
+ *
+ * Use: gv_build once a frame; game_render.c draws the result.
+ */
 #include "game_view.h"
 #include "game_nmap.h"
 #include "level_data.h"
 #include <sh4zam/shz_sh4zam.h>
 static shz_mat4x4_t g_mat;
-static void xm_set(const float *m) { for (int i = 0; i < 16; ++i) g_mat.elem[i] = m[i]; shz_xmtrx_load_4x4(&g_mat); }
-static void xm_tf(float x, float y, float z, float *o) { shz_vec4_t r = shz_xmtrx_transform_vec4(shz_vec4_init(x, y, z, 1.0f)); o[0] = r.x; o[1] = r.y; o[2] = r.z; }
-static void sincos_(float a, float *s, float *c) { shz_sincos_t r = shz_sincosf(a); *s = r.sin; *c = r.cos; }
-static float inv_(float x) { return shz_invf_fsrra(x); }
-static float inv_sqrt_(float x) { return shz_inv_sqrtf_fsrra(x); }  /* FSRRA: 1 / sqrt(x) (shz_invf_fsrra is 1 / x) */
+
+/* Loads the 16 floats m (column-major) into XMTRX. */
+static void xm_set(const float *m) {
+    for (int i = 0; i < 16; ++i) {
+        g_mat.elem[i] = m[i];
+    }
+    shz_xmtrx_load_4x4(&g_mat);
+}
+
+/* Point (x, y, z) through XMTRX into o[0..2]. */
+static void xm_tf(float x, float y, float z, float *o) {
+    shz_vec4_t r = shz_xmtrx_transform_vec4(shz_vec4_init(x, y, z, 1.0f));
+    o[0] = r.x;
+    o[1] = r.y;
+    o[2] = r.z;
+}
+
+/* Sine and cosine of a radians into *s and *c. */
+static void sincos_(float a, float *s, float *c) {
+    shz_sincos_t r = shz_sincosf(a);
+    *s = r.sin;
+    *c = r.cos;
+}
+
+/* 1 / x (FSRRA). */
+static float inv_(float x) {
+    return shz_invf_fsrra(x);
+}
+
+/* 1 / sqrt(x) (FSRRA). */
+static float inv_sqrt_(float x) {
+    return shz_inv_sqrtf_fsrra(x);
+}
 
 /* camera space + colour + texture coordinates + world position */
 typedef struct {
@@ -30,9 +62,15 @@ typedef struct {
 
 /* The point a share t (0..1) of the way from a to b, every field interpolated. */
 static cv_t lerp_cv(const cv_t *a, const cv_t *b, float t) {
-    cv_t o; o.x = shz_lerpf(a->x, b->x, t); o.y = shz_lerpf(a->y, b->y, t); o.z = shz_lerpf(a->z, b->z, t);
-    o.r = shz_lerpf(a->r, b->r, t); o.g = shz_lerpf(a->g, b->g, t); o.b = shz_lerpf(a->b, b->b, t);
-    o.u = shz_lerpf(a->u, b->u, t); o.v = shz_lerpf(a->v, b->v, t);
+    cv_t o;
+    o.x = shz_lerpf(a->x, b->x, t);
+    o.y = shz_lerpf(a->y, b->y, t);
+    o.z = shz_lerpf(a->z, b->z, t);
+    o.r = shz_lerpf(a->r, b->r, t);
+    o.g = shz_lerpf(a->g, b->g, t);
+    o.b = shz_lerpf(a->b, b->b, t);
+    o.u = shz_lerpf(a->u, b->u, t);
+    o.v = shz_lerpf(a->v, b->v, t);
     o.wx = shz_lerpf(a->wx, b->wx, t);
     o.wy = shz_lerpf(a->wy, b->wy, t);
     o.wz = shz_lerpf(a->wz, b->wz, t);
@@ -47,20 +85,37 @@ static uint8_t grey_byte_(float g) {
 /* Projects convex polygon p (n corners round the edge, camera space, n <= 8) into out as one
  * strip in zig-zag order 0, 1, n-1, 2, ... */
 static void zigzag_(gv_vert_t *out, const cv_t *p, int n) {
-    int i = 1, j = n - 1, k = 0;
-    int order[8]; order[k++] = 0;
-    while (k < n) { order[k++] = i++; if (k < n) order[k++] = j--; }
+    int i = 1;
+    int j = n - 1;
+    int k = 0;
+    int order[8];
+    order[k++] = 0;
+    while (k < n) {
+        order[k++] = i++;
+        if (k < n) {
+            order[k++] = j--;
+        }
+    }
     for (k = 0; k < n; ++k) {
-        const cv_t *c = &p[order[k]]; float iz = inv_(c->z);
+        const cv_t *c = &p[order[k]];
+        float iz = inv_(c->z);
         gv_vert_t *o = &out[k];
-        o->x = 320.0f + GV_FOCAL * c->x * iz; o->y = 240.0f - GV_FOCAL * c->y * iz; o->z = iz;
+        o->x = 320.0f + GV_FOCAL * c->x * iz;
+        o->y = 240.0f - GV_FOCAL * c->y * iz;
+        o->z = iz;
         o->argb = 0xFF000000u | ((uint32_t)c->r << 16) | ((uint32_t)c->g << 8) | (uint32_t)c->b;
-        o->u = c->u; o->v = c->v;
+        o->u = c->u;
+        o->v = c->v;
     }
 }
 
+/* Polygon p (n corners) as one strip of texture id tex into f; dropped and counted when a cap
+ * is full. */
 static void emit(gv_frame_t *f, const cv_t *p, int n, int tex) {
-    if (f->nv + n > GV_MAX_VERTS || f->ns >= GV_MAX_STRIPS) { ++f->dropped; return; }
+    if (f->nv + n > GV_MAX_VERTS || f->ns >= GV_MAX_STRIPS) {
+        ++f->dropped;
+        return;
+    }
     zigzag_(&f->v[f->nv], p, n);
     f->nv += n;
     f->strip_tex[f->ns] = (uint8_t)tex;
@@ -350,42 +405,81 @@ static void sky_build_(gv_frame_t *f, const float *rect) {
     }
 }
 
+/* See game_view.h. */
 void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const gv_sky_t *sky) {
-    f->nv = f->ns = 0; f->faces_in = f->faces_back = f->faces_clip = f->faces_side = f->rooms_drawn = f->dropped = 0;
+    f->nv = f->ns = 0;
+    f->faces_in = f->faces_back = f->faces_clip = f->faces_side = f->rooms_drawn = f->dropped
+        = 0;
     f->ncell = f->cells_dropped = 0;
     f->snv = 0;
     f->sns = 0;
     f->sky_dropped = 0;
-    if (s->room < 0) return;
-    float sy, cy, sp, cp; sincos_(s->yaw, &sy, &cy); sincos_(s->pitch, &sp, &cp);
-    float ex = s->x, ey = s->y, ez = s->z + GM_EYE;
-    float rx = cy, ry = sy, rz = 0.0f;                          /* right */
-    float fx = -sy * cp, fy = cy * cp, fz = sp;                 /* forward */
-    float ux = sy * sp, uy = -cy * sp, uz = cp;                 /* up */
+    if (s->room < 0) {
+        return;
+    }
+    float sy;
+    float cy;
+    float sp;
+    float cp;
+    sincos_(s->yaw, &sy, &cy);
+    sincos_(s->pitch, &sp, &cp);
+    float ex = s->x;
+    float ey = s->y;
+    float ez = s->z + GM_EYE;
+    float rx = cy;                                              /* right */
+    float ry = sy;
+    float rz = 0.0f;
+    float fx = -sy * cp;                                        /* forward */
+    float fy = cy * cp;
+    float fz = sp;
+    float ux = sy * sp;                                         /* up */
+    float uy = -cy * sp;
+    float uz = cp;
     /* column-major view matrix: camera x = r.(p-e), y = u.(p-e), z = f.(p-e) */
     float m[16] = { rx, ux, fx, 0, ry, uy, fy, 0, rz, uz, fz, 0,
-                    -shz_dot6f(rx, ry, rz, ex, ey, ez), -shz_dot6f(ux, uy, uz, ex, ey, ez), -shz_dot6f(fx, fy, fz, ex, ey, ez), 1 };
+                    -shz_dot6f(rx, ry, rz, ex, ey, ez), -shz_dot6f(ux, uy, uz, ex, ey, ez),
+                    -shz_dot6f(fx, fy, fz, ex, ey, ez), 1 };
     xm_set(m);
-    /* Portal narrowing: screen rectangle per room, grown through the open edges. The room the player is in sees the whole screen; a neighbour only sees
-     * the screen box of the opening between them (clipped by the rectangle of the room it is entered from). An opening that cannot be projected
-     * (a corner behind the near plane) passes the rectangle on whole. */
-    float rr[16][4]; uint16_t vis = 0;
-    rr[s->room][0] = 0.0f; rr[s->room][1] = 0.0f; rr[s->room][2] = 640.0f; rr[s->room][3] = 480.0f; vis = (uint16_t)(1u << s->room);
+    /* Portal narrowing: a screen rectangle a room, grown through the open edges; the player's
+     * room sees the whole screen, a neighbour the box of the opening between them. */
+    float rr[16][4];
+    uint16_t vis = 0;
+    rr[s->room][0] = 0.0f;
+    rr[s->room][1] = 0.0f;
+    rr[s->room][2] = 640.0f;
+    rr[s->room][3] = 480.0f;
+    vis = (uint16_t)(1u << s->room);
     for (int pass = 0; pass < 4; ++pass) {
         int grown = 0;
         for (int e = 0; e < lv_edge_count; ++e) {
             const lv_edge_t *E = &lv_edge[e];
-            if (!E->open) continue;
+            if (!E->open) {
+                continue;
+            }
             for (int dir = 0; dir < 2; ++dir) {
-                int from = dir ? E->b : E->a, to = dir ? E->a : E->b;
-                if (!(vis & (1u << from))) continue;
+                int from = dir ? E->b : E->a;
+                int to = dir ? E->a : E->b;
+                if (!(vis & (1u << from))) {
+                    continue;
+                }
                 float nr[4] = { rr[from][0], rr[from][1], rr[from][2], rr[from][3] };
-                float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f; int ok = 1, behind = 0;
+                float bx0 = 1e9f;
+                float by0 = 1e9f;
+                float bx1 = -1e9f;
+                float by1 = -1e9f;
+                int ok = 1;
+                int behind = 0;
                 for (int c = 0; c < 4; ++c) {
                     float o[3];
-                    xm_tf((c & 1) ? E->x1 : E->x0, (c & 1) ? E->y1 : E->y0, (c & 2) ? E->h : 0.0f, o);
-                    if (o[2] < GV_NEAR) { behind = 1; continue; }
-                    float iz = inv_(o[2]), px = 320.0f + GV_FOCAL * o[0] * iz, py = 240.0f - GV_FOCAL * o[1] * iz;
+                    xm_tf((c & 1) ? E->x1 : E->x0, (c & 1) ? E->y1 : E->y0, (c & 2) ? E->h : 0.0f,
+                          o);
+                    if (o[2] < GV_NEAR) {
+                        behind = 1;
+                        continue;
+                    }
+                    float iz = inv_(o[2]);
+                    float px = 320.0f + GV_FOCAL * o[0] * iz;
+                    float py = 240.0f - GV_FOCAL * o[1] * iz;
                     bx0 = shz_fminf(px, bx0);
                     bx1 = shz_fmaxf(px, bx1);
                     by0 = shz_fminf(py, by0);
@@ -398,32 +492,62 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
                     nr[3] = shz_fminf(by1, nr[3]);
                     ok = nr[0] < nr[2] && nr[1] < nr[3];
                 }
-                if (!ok) continue;
-                if (!(vis & (1u << to))) { for (int k = 0; k < 4; ++k) rr[to][k] = nr[k]; vis |= (uint16_t)(1u << to); grown = 1; }
-                else {
-                    if (nr[0] < rr[to][0]) { rr[to][0] = nr[0]; grown = 1; }
-                    if (nr[1] < rr[to][1]) { rr[to][1] = nr[1]; grown = 1; }
-                    if (nr[2] > rr[to][2]) { rr[to][2] = nr[2]; grown = 1; }
-                    if (nr[3] > rr[to][3]) { rr[to][3] = nr[3]; grown = 1; }
+                if (!ok) {
+                    continue;
+                }
+                if (!(vis & (1u << to))) {
+                    for (int k = 0; k < 4; ++k) {
+                        rr[to][k] = nr[k];
+                    }
+                    vis |= (uint16_t)(1u << to);
+                    grown = 1;
+                } else {
+                    if (nr[0] < rr[to][0]) {
+                        rr[to][0] = nr[0];
+                        grown = 1;
+                    }
+                    if (nr[1] < rr[to][1]) {
+                        rr[to][1] = nr[1];
+                        grown = 1;
+                    }
+                    if (nr[2] > rr[to][2]) {
+                        rr[to][2] = nr[2];
+                        grown = 1;
+                    }
+                    if (nr[3] > rr[to][3]) {
+                        rr[to][3] = nr[3];
+                        grown = 1;
+                    }
                 }
             }
         }
-        if (!grown) break;
+        if (!grown) {
+            break;
+        }
     }
     if (g_sky && sky && sky->room >= 0 && (vis & (1u << sky->room))) {
         sky_build_(f, rr[sky->room]);
     }
-    uint16_t nbr = 0;                                          /* rooms joined to the muzzle's room by an open edge: lit at GV_LIGHT_NEAR */
-    if (light && light->k > 0.0f && light->room >= 0)
+    uint16_t nbr = 0;                          /* rooms an open edge from the muzzle's: dimmer */
+    if (light && light->k > 0.0f && light->room >= 0) {
         for (int e = 0; e < lv_edge_count; ++e) {
-            if (!lv_edge[e].open) continue;
-            if (lv_edge[e].a == light->room) nbr |= (uint16_t)(1u << lv_edge[e].b);
-            if (lv_edge[e].b == light->room) nbr |= (uint16_t)(1u << lv_edge[e].a);
+            if (!lv_edge[e].open) {
+                continue;
+            }
+            if (lv_edge[e].a == light->room) {
+                nbr |= (uint16_t)(1u << lv_edge[e].b);
+            }
+            if (lv_edge[e].b == light->room) {
+                nbr |= (uint16_t)(1u << lv_edge[e].a);
+            }
         }
+    }
     const int sky_on = sky && sky->k > 0.0f && sky->room >= 0;
     const uint16_t sky_nbr = sky_on ? sky_neighbours_(sky->room) : 0;
     for (int ri = 0; ri < lv_room_count; ++ri) {
-        if (!(vis & (1u << ri))) continue;
+        if (!(vis & (1u << ri))) {
+            continue;
+        }
         float sk = 0.0f;                                            /* the sky flash in this room */
         if (sky_on && ri == sky->room) {
             sk = sky->k;
@@ -431,37 +555,71 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
             sk = sky->k * GV_SKY_NEAR;
         }
         const lv_room_t *R = &lv_room[ri];
-        /* room behind the near plane is skipped whole: forward . (centre - eye) + box half-extent sum (>= radius, conservative) */
-        float cx = (R->bmin[0] + R->bmax[0]) * 0.5f - ex, cyy = (R->bmin[1] + R->bmax[1]) * 0.5f - ey, cz = (R->bmin[2] + R->bmax[2]) * 0.5f - ez;
-        float rad = (R->bmax[0] - R->bmin[0] + R->bmax[1] - R->bmin[1] + R->bmax[2] - R->bmin[2]) * 0.5f;
-        if (shz_dot6f(fx, fy, fz, cx, cyy, cz) + rad < GV_NEAR) continue;
+        /* behind the near plane: skipped whole (box half-extent sum, at least the radius) */
+        float cx = (R->bmin[0] + R->bmax[0]) * 0.5f - ex;
+        float cyy = (R->bmin[1] + R->bmax[1]) * 0.5f - ey;
+        float cz = (R->bmin[2] + R->bmax[2]) * 0.5f - ez;
+        float rad = (R->bmax[0] - R->bmin[0] + R->bmax[1] - R->bmin[1] + R->bmax[2] - R->bmin[2])
+                    * 0.5f;
+        if (shz_dot6f(fx, fy, fz, cx, cyy, cz) + rad < GV_NEAR) {
+            continue;
+        }
         ++f->rooms_drawn;
-        const float lk = !light || light->k <= 0.0f ? 0.0f : light->room == ri ? light->k : (nbr & (1u << ri)) ? light->k * GV_LIGHT_NEAR : 0.0f;   /* its own room whole, the rooms through open edges less, no ray */
+        /* its own room whole, the rooms through open edges less, no ray */
+        const float lk = !light || light->k <= 0.0f ? 0.0f
+                         : light->room == ri ? light->k
+                         : (nbr & (1u << ri)) ? light->k * GV_LIGHT_NEAR : 0.0f;
         const int lit = lk > 0.0f;
-        const int nm = lit && light->room == ri && gn_ready();             /* normal map cells: the muzzle's own room */
-        float lc[3] = { 0.0f, 0.0f, 0.0f }, lw[3] = { 0.0f, 0.0f, 0.0f }, ew[3] = { ex, ey, ez };
-        if (nm) { xm_tf(light->x, light->y, light->z, lc); lw[0] = light->x; lw[1] = light->y; lw[2] = light->z; }
+        const int nm = lit && light->room == ri && gn_ready();   /* cells: the muzzle's own room */
+        float lc[3] = { 0.0f, 0.0f, 0.0f };
+        float lw[3] = { 0.0f, 0.0f, 0.0f };
+        float ew[3] = { ex, ey, ez };
+        if (nm) {
+            xm_tf(light->x, light->y, light->z, lc);
+            lw[0] = light->x;
+            lw[1] = light->y;
+            lw[2] = light->z;
+        }
         for (int fi = R->f0; fi < R->f0 + R->fn; ++fi) {
-            const lv_face_t *F = &lv_face[fi]; ++f->faces_in;
-            if (shz_dot6f(F->nx, F->ny, F->nz, ex, ey, ez) + F->d <= 0.0f) { ++f->faces_back; continue; }
-            cv_t p[4]; int behind = 0; unsigned all = 15;
+            const lv_face_t *F = &lv_face[fi];
+            ++f->faces_in;
+            if (shz_dot6f(F->nx, F->ny, F->nz, ex, ey, ez) + F->d <= 0.0f) {
+                ++f->faces_back;
+                continue;
+            }
+            cv_t p[4];
+            int behind = 0;
+            unsigned all = 15;
             for (int k = 0; k < F->n; ++k) {
-                const lv_vert_t *V = &lv_vert[R->v0 + F->v + k]; float o[3];
+                const lv_vert_t *V = &lv_vert[R->v0 + F->v + k];
+                float o[3];
                 xm_tf(V->x, V->y, V->z, o);
-                p[k].x = o[0]; p[k].y = o[1]; p[k].z = o[2];
+                p[k].x = o[0];
+                p[k].y = o[1];
+                p[k].z = o[2];
                 p[k].wx = V->x;
                 p[k].wy = V->y;
                 p[k].wz = V->z;
-                const uint32_t col = lv_col[R->v0 + F->v + k];      /* baked at start by game_ao.c */
-                p[k].r = (float)((col >> 16) & 255); p[k].g = (float)((col >> 8) & 255); p[k].b = (float)(col & 255);
-                p[k].u = (float)V->u * (1.0f / 256.0f); p[k].v = (float)V->v * (1.0f / 256.0f);
-                if (lit) {                                           /* added to the baked colour: k (1 - d/R)^2 n.l, the face normal, no ray */
-                    float dx = light->x - V->x, dy = light->y - V->y, dz = light->z - V->z, d2 = shz_mag_sqr3f(dx, dy, dz);
+                const uint32_t col = lv_col[R->v0 + F->v + k];      /* baked at start (game_ao.c) */
+                p[k].r = (float)((col >> 16) & 255);
+                p[k].g = (float)((col >> 8) & 255);
+                p[k].b = (float)(col & 255);
+                p[k].u = (float)V->u * (1.0f / 256.0f);
+                p[k].v = (float)V->v * (1.0f / 256.0f);
+                if (lit) {                       /* added to the baked colour: k (1 - d/R)^2 n.l */
+                    float dx = light->x - V->x;
+                    float dy = light->y - V->y;
+                    float dz = light->z - V->z;
+                    float d2 = shz_mag_sqr3f(dx, dy, dz);
                     if (d2 < GV_LIGHT_R * GV_LIGHT_R && d2 > 1e-4f) {
-                        float iv = inv_sqrt_(d2), nl = shz_dot6f(F->nx, F->ny, F->nz, dx, dy, dz) * iv, fall = 1.0f - d2 * iv * (1.0f / GV_LIGHT_R);
+                        float iv = inv_sqrt_(d2);
+                        float nl = shz_dot6f(F->nx, F->ny, F->nz, dx, dy, dz) * iv;
+                        float fall = 1.0f - d2 * iv * (1.0f / GV_LIGHT_R);
                         if (nl > 0.0f) {
                             float w = 255.0f * lk * fall * fall * nl;
-                            p[k].r += w * GV_LIGHT_R_C; p[k].g += w * GV_LIGHT_G_C; p[k].b += w * GV_LIGHT_B_C;
+                            p[k].r += w * GV_LIGHT_R_C;
+                            p[k].g += w * GV_LIGHT_G_C;
+                            p[k].b += w * GV_LIGHT_B_C;
                             p[k].r = shz_fminf(255.0f, p[k].r);
                             p[k].g = shz_fminf(255.0f, p[k].g);
                             p[k].b = shz_fminf(255.0f, p[k].b);
@@ -472,31 +630,59 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const
                     add_sky_(&p[k], F->nz, sk);
                 }
                 behind += o[2] < GV_NEAR;
-                all &= (o[0] > GV_TANX * o[2] ? 1u : 0u) | (o[0] < -GV_TANX * o[2] ? 2u : 0u) | (o[1] > GV_TANY * o[2] ? 4u : 0u) | (o[1] < -GV_TANY * o[2] ? 8u : 0u);
+                all &= (o[0] > GV_TANX * o[2] ? 1u : 0u) | (o[0] < -GV_TANX * o[2] ? 2u : 0u)
+                       | (o[1] > GV_TANY * o[2] ? 4u : 0u) | (o[1] < -GV_TANY * o[2] ? 8u : 0u);
             }
-            if (behind == F->n) continue;
-            if (all) { ++f->faces_side; continue; }                  /* wholly outside one side plane */
+            if (behind == F->n) {
+                continue;
+            }
+            if (all) {                                           /* wholly outside one side plane */
+                ++f->faces_side;
+                continue;
+            }
             if (!behind) {
-                float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;      /* screen box of the face against the room's portal rectangle */
+                float x0 = 1e9f;                     /* the face's screen box against the room's */
+                float y0 = 1e9f;
+                float x1 = -1e9f;
+                float y1 = -1e9f;
                 for (int k = 0; k < F->n; ++k) {
-                    float iz = inv_(p[k].z), px = 320.0f + GV_FOCAL * p[k].x * iz, py = 240.0f - GV_FOCAL * p[k].y * iz;
+                    float iz = inv_(p[k].z);
+                    float px = 320.0f + GV_FOCAL * p[k].x * iz;
+                    float py = 240.0f - GV_FOCAL * p[k].y * iz;
                     x0 = shz_fminf(px, x0);
                     x1 = shz_fmaxf(px, x1);
                     y0 = shz_fminf(py, y0);
                     y1 = shz_fmaxf(py, y1);
                 }
-                if (x1 < rr[ri][0] || x0 > rr[ri][2] || y1 < rr[ri][1] || y0 > rr[ri][3]) { ++f->faces_side; continue; }
-                if (!(nm && add_cell(f, p, F->n, F, &lv_vert[R->v0 + F->v], lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, p, F->n, F->tex);
+                if (x1 < rr[ri][0] || x0 > rr[ri][2] || y1 < rr[ri][1] || y0 > rr[ri][3]) {
+                    ++f->faces_side;
+                    continue;
+                }
+                if (!(nm && add_cell(f, p, F->n, F, &lv_vert[R->v0 + F->v], lc,
+                                     light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) {
+                    emit(f, p, F->n, F->tex);
+                }
                 continue;
             }
-            cv_t q[8]; int nq = 0; ++f->faces_clip;             /* clip against z = GV_NEAR */
+            cv_t q[8];                                          /* clip against z = GV_NEAR */
+            int nq = 0;
+            ++f->faces_clip;
             for (int k = 0; k < F->n; ++k) {
-                const cv_t *a = &p[k], *b = &p[(k + 1) % F->n];
-                int ia = a->z >= GV_NEAR, ib = b->z >= GV_NEAR;
-                if (ia) q[nq++] = *a;
-                if (ia != ib) q[nq++] = lerp_cv(a, b, (GV_NEAR - a->z) / (b->z - a->z));
+                const cv_t *a = &p[k];
+                const cv_t *b = &p[(k + 1) % F->n];
+                int ia = a->z >= GV_NEAR;
+                int ib = b->z >= GV_NEAR;
+                if (ia) {
+                    q[nq++] = *a;
+                }
+                if (ia != ib) {
+                    q[nq++] = lerp_cv(a, b, (GV_NEAR - a->z) / (b->z - a->z));
+                }
             }
-            if (nq >= 3 && !(nm && add_cell(f, q, nq, F, &lv_vert[R->v0 + F->v], lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, q, nq, F->tex);
+            if (nq >= 3 && !(nm && add_cell(f, q, nq, F, &lv_vert[R->v0 + F->v], lc,
+                                            light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) {
+                emit(f, q, nq, F->tex);
+            }
         }
     }
 }

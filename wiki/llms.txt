@@ -36,6 +36,7 @@
 - [Muzzle-flash relief on the walls](modules/game-nmap.md): game_nmap, wall relief from the muzzle flash; axes, per-corner half vector, cap, cost
 - [Level drawing on the PVR](modules/game-render.md): game_render, headers, tiles, relief maps, list order, VRAM and TA cost, KOS path
 - [The Knock demo](modules/knock.md): cue table, engine actions, presets, screen states and cost, preview app
+- [First-person view build](modules/game-view.md): game_view, culling, portal rectangles, near clip, muzzle light, sky flash, normal map cells, caps
 - [Movement and collision](modules/game-move.md): game_move, walk, collision, footstep, room, floor tag, rays, cost
 - [Pistol and shot](modules/game-gun.md): game_gun, the walk demo's pistol, shot trace, ricochet and effects
 - [Night sky and skyline of the yard](modules/level-sky.md): level_sky, the generator of the yard's static night backdrop; format, cost, reasons
