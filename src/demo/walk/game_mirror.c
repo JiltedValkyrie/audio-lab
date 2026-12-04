@@ -1,9 +1,10 @@
 /* game_mirror.c: the puddles' reflection layer and mirrored state (see game_mirror.h).
  *
  * Each puddle is a fan from its centre to its outline (lv_puddle), cut in camera space into
- * slabs of view depth lv_layer.ripple_m: a slab is one ripple strip and keeps the depth ratio
- * across it small, so the screen-spot lookup holds; a slab still too deep is halved
- * (sh4der_pl4nar_tri_split). Pure maths on SH4ZAM, no PVR, so it also builds on a PC.
+ * slabs lv_layer.ripple_m deep along the floor, counted from the puddle's centre, so they stay
+ * put while walking: a slab is one ripple strip and keeps the depth ratio across it small, so
+ * the screen-spot lookup holds; a slab still too deep is halved (sh4der_pl4nar_tri_split).
+ * Pure maths on SH4ZAM, no PVR, so it also builds on a PC.
  *
  * Use: gmi_layer_build once a frame, then gmi_mirror_state for the reflection pass.
  */
@@ -13,6 +14,7 @@
 #include <sh4zam/shz_sh4zam.h>
 
 #define GMI_POLY_MAX 8              /* corners of a clipped slab piece */
+#define GMI_BAND_MIN 0.05f          /* least view depth of a strip, looking nearly straight down */
 
 /* a corner in camera space (x right, y up, w view depth, metres) with its alpha share */
 typedef struct {
@@ -32,6 +34,8 @@ typedef struct {
     float vc;                       /* the target row of the puddle's centre, 0..1 */
     float smear;                    /* 1 / stretch down the puddle */
     float shift;                    /* u step of the odd ripple strips */
+    float w0;                       /* view depth of the puddle's centre: strips count from it */
+    float band;                     /* view depth across one ripple strip */
     uint32_t tint;
 } gmi_cam_t;
 
@@ -161,14 +165,16 @@ static void fan_tri_(gmi_layer_t *L, const gmi_cam_t *c, const gmi_pt_t *t) {
     if (out || hi < GV_NEAR) {
         return;
     }
-    const float band = lv_layer.ripple_m;
-    const int j0 = (int)shz_floorf(shz_fmaxf(lo, GV_NEAR) / band);
-    const int j1 = (int)shz_floorf(hi / band);
+    const float inv = shz_invf_fsrra(c->band);
+    const int j0 = (int)shz_floorf((shz_fmaxf(lo, GV_NEAR) - c->w0) * inv);
+    const int j1 = (int)shz_floorf((hi - c->w0) * inv);
     for (int j = j0; j <= j1; ++j) {
         gmi_pt_t a[GMI_POLY_MAX];
         gmi_pt_t b[GMI_POLY_MAX];
-        const int na = clip_w_(t, 3, a, shz_fmaxf((float)j * band, GV_NEAR), 1);
-        const int nb = na >= 3 ? clip_w_(a, na, b, (float)(j + 1) * band, 0) : 0;
+        const float lim0 = shz_fmaxf(shz_fmaf((float)j, c->band, c->w0), GV_NEAR);
+        const float lim1 = shz_fmaf((float)(j + 1), c->band, c->w0);
+        const int na = clip_w_(t, 3, a, lim0, 1);
+        const int nb = na >= 3 ? clip_w_(a, na, b, lim1, 0) : 0;
         if (nb >= 3) {
             piece_(L, c, b, nb, j & 1);
         }
@@ -210,11 +216,13 @@ int gmi_layer_build(gmi_layer_t *L, const gm_state_t *s) {
     c.height = c.e[2] - z;
     c.shift = (float)lv_layer.ripple_texels * (1.0f / (float)GMI_TEX_W);
     c.tint = (g << 16) | (g << 8) | g;
+    c.band = shz_fmaxf(lv_layer.ripple_m * pt.cos, GMI_BAND_MIN);
     for (int i = 0; i < lv_puddle_count; ++i) {
         const lv_puddle_t *P = &lv_puddle[i];
         const gmi_pt_t mid = to_cam_(&c, P->c[0], P->c[1], z, 1.0f);
         c.vc = 0.0f;
         c.smear = 1.0f;
+        c.w0 = mid.w;
         if (mid.w > GV_NEAR) {
             c.vc = 1.0f - (240.0f - GV_FOCAL * mid.y * shz_invf_fsrra(mid.w)) * (1.0f / 480.0f);
             c.smear = shz_invf_fsrra(lv_layer.smear);

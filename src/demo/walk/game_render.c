@@ -45,6 +45,7 @@ static pvr_poly_hdr_t hdr_apply[LV_TEX_COUNT];
 static pvr_ptr_t tile_mem[LV_TEX_COUNT];
 static pvr_ptr_t grey_mem[GN_HEIGHTS][GN_TEXS];
 static int have_tex;
+static uint8_t tile_tone[LV_TEX_COUNT][3];   /* mean colour of each tile: the reflection's walls */
 static gr_nm_stats_t nm_stats;
 static pvr_poly_hdr_t hdr_sky;          /* the sky's window tile, point sampled, repeat */
 static pvr_ptr_t sky_mem;
@@ -56,6 +57,22 @@ static pvr_poly_hdr_t hdr_layer;
 static int have_mirror;
 static int mirror_drawn;                /* 1 once the target holds a reflection */
 static gr_mirror_stats_t mirror_stats;
+
+/* Writes the mean colour of one RGB565 tile of TILE_BYTES at px into out (0..255 a channel). */
+static void tone_of(const uint16_t *px, uint8_t out[3]) {
+    const unsigned n = TILE_BYTES / 2u;
+    uint32_t r = 0;
+    uint32_t g = 0;
+    uint32_t b = 0;
+    for (unsigned i = 0; i < n; ++i) {
+        r += (px[i] >> 11) & 31u;
+        g += (px[i] >> 5) & 63u;
+        b += px[i] & 31u;
+    }
+    out[0] = (uint8_t)((r * 255u / 31u + n / 2u) / n);
+    out[1] = (uint8_t)((g * 255u / 63u + n / 2u) / n);
+    out[2] = (uint8_t)((b * 255u / 31u + n / 2u) / n);
+}
 
 /* Loads TILES.BIN into video memory, a tile and an opaque header each texture id.
  * Returns 1 when every tile is in; 0 (file missing, short or no memory) draws untextured. */
@@ -82,6 +99,7 @@ static int load_tiles(void) {
             }
             tile_mem[t] = p;
             pvr_txr_load(buf + (t - 1) * TILE_BYTES, p, TILE_BYTES);
+            tone_of((const uint16_t *)(buf + (t - 1) * TILE_BYTES), tile_tone[t]);
             pvr_poly_cxt_t c;
             pvr_poly_cxt_txr(&c, PVR_LIST_OP_POLY, PVR_TXRFMT_RGB565 | PVR_TXRFMT_TWIDDLED, 64, 64,
                              p, PVR_FILTER_BILINEAR);                   /* no mipmap, no bias */
@@ -442,6 +460,25 @@ static void to_target(gv_vert_t *v, int n) {
     }
 }
 
+/* Multiplies the colour of every textured strip of f by its tile's mean colour, so the
+ * reflection's walls draw untextured at about the tone the screen shows. No return. */
+static void tone_strips(gv_frame_t *f) {
+    int o = 0;
+    for (int s = 0; s < f->ns; ++s) {
+        const int n = f->strip_len[s];
+        const int t = have_tex ? f->strip_tex[s] : LV_TEX_NONE;
+        const uint8_t *k = tile_tone[t];
+        for (int i = 0; i < n && t != LV_TEX_NONE; ++i) {
+            const uint32_t c = f->v[o + i].argb;
+            const uint32_t r = ((c >> 16) & 255u) * k[0] / 255u;
+            const uint32_t g = ((c >> 8) & 255u) * k[1] / 255u;
+            const uint32_t b = (c & 255u) * k[2] / 255u;
+            f->v[o + i].argb = 0xFF000000u | (r << 16) | (g << 8) | b;
+        }
+        o += n;
+    }
+}
+
 /* See game_render.h. */
 void gr_mirror(gv_frame_t *f, const gm_state_t *s, const gv_sky_t *sky) {
     mirror_stats.verts = 0;
@@ -460,13 +497,15 @@ void gr_mirror(gv_frame_t *f, const gm_state_t *s, const gv_sky_t *sky) {
     }
     to_target(f->v, f->nv);
     to_target(f->sv, f->snv);
+    tone_strips(f);
     pvr_wait_ready();
     if (!sh4der_pl4nar_target_begin(&mirror_tgt)) {
         return;
     }
     pvr_list_begin(PVR_LIST_OP_POLY);
-    for (int t = LV_TEX_NONE; t < LV_TEX_COUNT; ++t) {
-        level_pass(f, t);
+    if (f->ns) {                                      /* the level untextured: no speckle */
+        pvr_prim(&hdr, sizeof(hdr));
+        strips(f->v, f->strip_len, f->ns);
     }
     if (have_sky && f->sns) {
         sky_pass(f, GV_SKY_FLAT, &hdr);

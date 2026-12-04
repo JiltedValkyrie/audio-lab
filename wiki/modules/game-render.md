@@ -22,7 +22,7 @@ sources: [src/demo/walk/game_render.c, src/demo/walk/game_render.h, src/demo/wal
 | Header settings | the normal map headers copy SH4DER-PVR's torch walk demo (demo/torchwalk_ab.c ab_header / ab_header_apply2) | FACT (code) |
 | Order | the translucent list is drawn in the order sent: game_app.c starts the PVR with autosort off, because the normal map's passes must keep their order | FACT (code) |
 | Pistol | after the level in the opaque list; its own depth keys put it above | FACT (code) |
-| Reflection | `gr_mirror` builds the view mirrored in the water plane into the same frame buffer (the frame's own build comes after), scales it to the 128 x 64 target and sends the level and sky strips (no rings, no stars) in an opaque list of a render-to-texture scene; the layer header is SH4DER-PVR's (`sh4der_pl4nar_layer_header`: bilinear, clamped, texel x vertex colour, vertex alpha, depth greater-or-equal, no depth write, blended) | FACT (code) |
+| Reflection | `gr_mirror` builds the view mirrored in the water plane into the same frame buffer (the frame's own build comes after), scales it to the 128 x 64 target and sends the level strips untextured (vertex colour x the tile's mean colour, worked out at load) and the sky strips (no rings, no stars) in an opaque list of a render-to-texture scene; the layer header is SH4DER-PVR's (`sh4der_pl4nar_layer_header`: bilinear, clamped, texel x vertex colour, vertex alpha, depth greater-or-equal, no depth write, blended) | FACT (code) |
 | Clear colour | 8, 8, 8 | FACT (code) |
 
 ## Cost

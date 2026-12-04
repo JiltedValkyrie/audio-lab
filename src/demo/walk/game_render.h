@@ -36,7 +36,8 @@ typedef struct {
 
 /* The reflection pass: builds the view of player state s mirrored in the puddles' water plane
  * into f (no muzzle light, the sky flash sky, no sky rings or stars: the background colour
- * stands in) and draws it into the reflection target in its own scene. Overwrites f. Does
+ * stands in) and draws it into the reflection target in its own scene, the level untextured
+ * at each tile's mean colour, the skyline with its window tile. Overwrites f. Does
  * nothing when the target is not in video memory. No return. */
 void gr_mirror(gv_frame_t *f, const gm_state_t *s, const gv_sky_t *sky);
 
