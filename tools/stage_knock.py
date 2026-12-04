@@ -18,7 +18,7 @@ import cfg as cfgmod
 RATE = 22050
 BED_RATE = 11025
 BED_CLIPS = ("BED_HALL.PCM", "BED_CORR.PCM", "BED_SMALL.PCM")   # ambient loops: whole file is the loop, seam crossfade baked here, no edge fade in the engine
-GAME_CLIPS = BED_CLIPS + ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.PCM", "STEP_S2.PCM", "STEP_S3.PCM", "SHOT.PCM", "HIT.PCM")   # game disc: library picks only, never synthetic
+GAME_CLIPS = BED_CLIPS + ("STEP_C1.PCM", "STEP_C2.PCM", "STEP_C3.PCM", "STEP_S1.PCM", "STEP_S2.PCM", "STEP_S3.PCM", "SHOT.PCM", "HIT.PCM", "PING.PCM")   # game disc: library picks only, never synthetic
 MAX_SAMPLES = 65534           # knock.c limit per file
 PICKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knock_picks.cfg")
 

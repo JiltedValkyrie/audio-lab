@@ -19,6 +19,7 @@
 #define GG_FX_S      0.10f      /* tracer, bounce and sparks fade out in this time */
 #define GG_RANGE_M   60.0f
 #define GG_BOUNCE_M  12.0f
+#define GG_PING_S    0.060f     /* the ping (second IMPACT, id 1) follows the first impact by this long, so the two read as two sounds */
 
 typedef struct { gv_vert_t v[GG_OP_VERTS]; uint16_t strip_len[GG_OP_STRIPS]; int nv, ns; } gg_batch_op_t;
 typedef struct { gv_vert_t v[GG_TR_VERTS]; uint16_t strip_len[GG_TR_STRIPS]; int nv, ns; } gg_batch_tr_t;
@@ -32,10 +33,12 @@ typedef struct {
     float fx_age;
     int flash;                  /* 1 for the frame of the shot */
     gg_shot_t shot; int live;
+    int ping_wait; float ping_age;   /* a ping owed: set by gg_fire after a wall hit with a ricochet, due when ping_age reaches GG_PING_S */
 } gg_state_t;
 
 void gg_init(gg_state_t *g);
 void gg_step(gg_state_t *g, float dt);                              /* once a frame, before gg_fire */
+int gg_ping_due(gg_state_t *g, gg_hit_t *out);                      /* once a frame after gg_step: 1 (once) when the owed ping is due, with the ricochet's landing in out */
 void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out);   /* the shot from the eye along the view; starts the effects */
 void gg_build(const gg_state_t *g, const gm_state_t *s, gg_batch_op_t *op, gg_batch_tr_t *tr);
 #endif

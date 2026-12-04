@@ -22,13 +22,21 @@ static float inv_(float x) { return shz_invf_fsrra(x); }
 typedef struct { float x, y, z; } v3_t;
 
 void gg_init(gg_state_t *g) {
-    g->kick_age = 99.0f; g->fx_age = 99.0f; g->flash = 0; g->live = 0;
+    g->kick_age = 99.0f; g->fx_age = 99.0f; g->flash = 0; g->live = 0; g->ping_wait = 0; g->ping_age = 0.0f;
 }
 
 void gg_step(gg_state_t *g, float dt) {
     g->kick_age += dt; g->fx_age += dt; g->flash = 0;
     if (g->kick_age > 99.0f) g->kick_age = 99.0f;
     if (g->fx_age > 99.0f) g->fx_age = 99.0f;
+    if (g->ping_wait) g->ping_age += dt;
+}
+
+int gg_ping_due(gg_state_t *g, gg_hit_t *out) {
+    if (!g->ping_wait || g->ping_age < GG_PING_S) return 0;
+    g->ping_wait = 0;
+    if (out) *out = g->shot.h2;
+    return 1;
 }
 
 static float kick_of(const gg_state_t *g) {
@@ -81,6 +89,7 @@ void gg_fire(gg_state_t *g, const gm_state_t *s, gg_shot_t *out) {
         float rd[3] = { d[0] - 2.0f * dn * h->nx, d[1] - 2.0f * dn * h->ny, d[2] - 2.0f * dn * h->nz };
         trace(h->x + h->nx * 0.02f, h->y + h->ny * 0.02f, h->z + h->nz * 0.02f, rd, GG_BOUNCE_M, H, s->room, &sh->h2);
     }
+    g->ping_wait = sh->h1.kind == GG_WALL && sh->h2.kind != GG_NONE; g->ping_age = 0.0f;     /* a shot inside the 60 ms of the last one takes over its ping */
     g->kick_age = 0.0f; g->fx_age = 0.0f; g->flash = 1; g->live = 1;
     if (out) *out = *sh;
 }
@@ -93,7 +102,7 @@ static uint32_t argb_a(float a, uint32_t rgb) {
 }
 
 static void put_tr(gg_batch_tr_t *b, float x, float y, float w, uint32_t argb) {
-    gv_vert_t *o = &b->v[b->nv++]; o->x = x; o->y = y; o->z = w; o->argb = argb;
+    gv_vert_t *o = &b->v[b->nv++]; o->x = x; o->y = y; o->z = w; o->argb = argb; o->u = o->v = 0.0f;
 }
 
 /* a 3-vertex strip, or 4 for a quad listed round its edge (0, 1, 2, 3) sent in strip order */
@@ -161,7 +170,7 @@ void gg_build(const gg_state_t *g, const gm_state_t *s, gg_batch_op_t *op, gg_ba
             float x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k, z = a[2] + (b[2] - a[2]) * k;
             float iy = inv_(y);
             gv_vert_t *o = &op->v[op->nv++];
-            o->x = 320.0f + GUN_FOCAL * x * iy; o->y = 240.0f - GUN_FOCAL * z * iy; o->z = iy + GUN_DEPTH; o->argb = c->argb;
+            o->x = 320.0f + GUN_FOCAL * x * iy; o->y = 240.0f - GUN_FOCAL * z * iy; o->z = iy + GUN_DEPTH; o->argb = c->argb; o->u = o->v = 0.0f;
         }
         op->strip_len[op->ns++] = 4;
     }

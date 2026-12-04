@@ -102,9 +102,10 @@ int main(void) {
             al_event_t e = { AL_EV_FIRE, 0, 0, shot.mx, shot.my, shot.mz, now_ms };
             al_mbox_post(&e);
             if (shot.h1.kind == GG_WALL) { al_event_t h = { AL_EV_IMPACT, (uint8_t)shot.h1.tag, 0, shot.h1.x, shot.h1.y, shot.h1.z, now_ms }; al_mbox_post(&h); }
-            if (shot.h1.kind == GG_WALL && shot.h2.kind != GG_NONE) {   /* the ping: a second IMPACT where the ricochet lands, id 1 marks it (ASSUMPTION: the consumer plays the nail hit for every IMPACT until it reads id) */
-                al_event_t p = { AL_EV_IMPACT, (uint8_t)shot.h2.tag, 1, shot.h2.x, shot.h2.y, shot.h2.z, now_ms }; al_mbox_post(&p);
-            }
+        }
+        gg_hit_t ph;
+        if (gg_ping_due(&gun, &ph)) {   /* the ping: a second IMPACT where the ricochet lands, id 1 marks it (walk_audio.c plays PING.PCM for it), 60 ms after the first impact */
+            al_event_t p = { AL_EV_IMPACT, (uint8_t)ph.tag, 1, ph.x, ph.y, ph.z, now_ms }; al_mbox_post(&p);
         }
         prev_fire = fire;
         if (room_u16(s.room) != prev_room) {

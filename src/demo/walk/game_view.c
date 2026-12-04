@@ -18,14 +18,15 @@ static void sincos_(float a, float *s, float *c) { shz_sincos_t r = shz_sincosf(
 static float inv_(float x) { return shz_invf_fsrra(x); }
 #endif
 
-typedef struct { float x, y, z; float r, g, b; } cv_t;       /* camera space + colour */
+typedef struct { float x, y, z; float r, g, b; float u, v; } cv_t;       /* camera space + colour + texture coordinates */
 
 static cv_t lerp_cv(const cv_t *a, const cv_t *b, float t) {
     cv_t o; o.x = a->x + (b->x - a->x) * t; o.y = a->y + (b->y - a->y) * t; o.z = a->z + (b->z - a->z) * t;
-    o.r = a->r + (b->r - a->r) * t; o.g = a->g + (b->g - a->g) * t; o.b = a->b + (b->b - a->b) * t; return o;
+    o.r = a->r + (b->r - a->r) * t; o.g = a->g + (b->g - a->g) * t; o.b = a->b + (b->b - a->b) * t;
+    o.u = a->u + (b->u - a->u) * t; o.v = a->v + (b->v - a->v) * t; return o;
 }
 
-static void emit(gv_frame_t *f, const cv_t *p, int n) {
+static void emit(gv_frame_t *f, const cv_t *p, int n, int tex) {
     if (f->nv + n > GV_MAX_VERTS || f->ns >= GV_MAX_STRIPS) { ++f->dropped; return; }
     int i = 1, j = n - 1, k = 0;
     int order[8]; order[k++] = 0;
@@ -35,7 +36,9 @@ static void emit(gv_frame_t *f, const cv_t *p, int n) {
         gv_vert_t *o = &f->v[f->nv++];
         o->x = 320.0f + GV_FOCAL * c->x * iz; o->y = 240.0f - GV_FOCAL * c->y * iz; o->z = iz;
         o->argb = 0xFF000000u | ((uint32_t)c->r << 16) | ((uint32_t)c->g << 8) | (uint32_t)c->b;
+        o->u = c->u; o->v = c->v;
     }
+    f->strip_tex[f->ns] = (uint8_t)tex;
     f->strip_len[f->ns++] = (uint16_t)n;
 }
 
@@ -112,6 +115,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s) {
                 xm_tf(V->x, V->y, V->z, o);
                 p[k].x = o[0]; p[k].y = o[1]; p[k].z = o[2];
                 p[k].r = (float)((V->argb >> 16) & 255); p[k].g = (float)((V->argb >> 8) & 255); p[k].b = (float)(V->argb & 255);
+                p[k].u = (float)V->u * (1.0f / 256.0f); p[k].v = (float)V->v * (1.0f / 256.0f);
                 behind += o[2] < GV_NEAR;
                 all &= (o[0] > GV_TANX * o[2] ? 1u : 0u) | (o[0] < -GV_TANX * o[2] ? 2u : 0u) | (o[1] > GV_TANY * o[2] ? 4u : 0u) | (o[1] < -GV_TANY * o[2] ? 8u : 0u);
             }
@@ -127,7 +131,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s) {
                     if (py > y1) y1 = py;
                 }
                 if (x1 < rr[ri][0] || x0 > rr[ri][2] || y1 < rr[ri][1] || y0 > rr[ri][3]) { ++f->faces_side; continue; }
-                emit(f, p, F->n);
+                emit(f, p, F->n, F->tex);
                 continue;
             }
             cv_t q[8]; int nq = 0; ++f->faces_clip;             /* clip against z = GV_NEAR */
@@ -137,7 +141,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s) {
                 if (ia) q[nq++] = *a;
                 if (ia != ib) q[nq++] = lerp_cv(a, b, (GV_NEAR - a->z) / (b->z - a->z));
             }
-            if (nq >= 3) emit(f, q, nq);
+            if (nq >= 3) emit(f, q, nq, F->tex);
         }
     }
 }

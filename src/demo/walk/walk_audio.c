@@ -32,11 +32,12 @@
 #define SOFT_TL       6u            /* soft floor with the hard clips: a further -2.25 dB */
 #define SOFT_FLV      0x1DFCu       /* 2 kHz cutoff code (tools/knockgen.py flv(2000), the spike CUTOFF block measures it) */
 #define HIT_TL        8u
+#define PING_TL       13u           /* PING peak 1.8 dB over HIT in the file: +5 TL (1.9 dB) over HIT, same peak as the nail hit (ESTIMATE, the TL figure is DISPUTED) */
 #define PRIO_STEP     1u
 #define PRIO_HIT      2u
 #define PRIO_SHOT     3u
 
-static al_clip_t step_h[3], step_s[3], shot, hit;
+static al_clip_t step_h[3], step_s[3], shot, hit, ping;
 static int soft_own;                     /* 1 = STEP_S clips on the disc */
 static unsigned step_next;
 
@@ -94,7 +95,8 @@ static void event(const al_event_t *e, uint32_t now) {
         break;
     }
     case AL_EV_FIRE:   al_pool_play(&shot, PRIO_SHOT, e->x, e->y, e->z, 0, 0, now); break;
-    case AL_EV_IMPACT: al_pool_play(&hit, PRIO_HIT, e->x, e->y, e->z, HIT_TL, 0, now); break;
+    case AL_EV_IMPACT:                                                 /* id 1 = the ricochet landing: PING.PCM, the nail hit when it is missing */
+        al_pool_play(e->id == 1 && ping.base ? &ping : &hit, PRIO_HIT, e->x, e->y, e->z, e->id == 1 && ping.base ? PING_TL : HIT_TL, 0, now); break;
     default: break;                                                    /* DOOR, ONESHOT: no clip on this disc */
     }
 }
@@ -136,6 +138,7 @@ void al_audio_start(void) {
     if (!soft_own) printf("AL: no soft step clips, soft floors reuse the hard set (TL +%u, 2 kHz cutoff)\n", SOFT_TL);
     if (al_clip_load(&shot, "/cd/SHOT.PCM", FS_CLIP) < 0) printf("AL: SHOT.PCM missing, shots silent\n");
     if (al_clip_load(&hit, "/cd/HIT.PCM", FS_CLIP) < 0) printf("AL: HIT.PCM missing, impacts silent\n");
+    if (al_clip_load(&ping, "/cd/PING.PCM", FS_CLIP) < 0) printf("AL: PING.PCM missing, ricochet landing uses the nail hit\n");
     static const char *const bp[AL_BEDS] = { "/cd/BED_HALL.PCM", "/cd/BED_CORR.PCM", "/cd/BED_SMALL.PCM" };   /* index = al_bed_rooms bed */
     for (unsigned i = 0; i < AL_BEDS; ++i) al_bed_load(i, bp[i], FS_BED);
     printf("AL: sound RAM free %lu KB after the clips\n", (unsigned long)(snd_mem_available() / 1024));

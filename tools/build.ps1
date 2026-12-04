@@ -25,6 +25,14 @@ if ($App -eq "knock" -or $App -eq "game_app") {   # the Knock demo reads KNOCK.P
     & python (Join-Path $root "tools\stage_knock.py") $stage 2>&1 | Tee-Object -FilePath $log -Append
     if ($LASTEXITCODE) { throw "stage_knock failed, see build\build.log" }
 }
+if ($App -eq "game_app") {   # the level's detail tiles: made by level_tiles.py, packed by level_tex.py into TILES.BIN (twiddled RGB565 + mips) on the staging folder, never in git
+    $tiles = Join-Path $root "build\tiles"
+    New-Item -ItemType Directory -Force $tiles | Out-Null
+    & python (Join-Path $root "tools\level_tiles.py") $tiles 2>&1 | Tee-Object -FilePath $log -Append
+    if ($LASTEXITCODE) { throw "level_tiles failed, see build\build.log" }
+    & python (Join-Path $root "tools\level_tex.py") $tiles (Join-Path $stage "TILES.BIN") 2>&1 | Tee-Object -FilePath $log -Append
+    if ($LASTEXITCODE) { throw "level_tex failed, see build\build.log" }
+}
 $dcout = $cfg["DC_OUT"]; New-Item -ItemType Directory -Force $dcout | Out-Null
 if (-not $Out) { $Out = Join-Path $dcout "dc-$name-test.cdi" }
 & $cfg["MKDCDISC"] -e (Join-Path $root "build\$name.elf") -D $stage -o $Out -n $cfg["DC_TITLE"] -s $cfg["DC_VOLUME_ID"] -N --allow-overwrite *>> $log   # -N: no padding to a full CD (images run from a GDemu SD card, small file)

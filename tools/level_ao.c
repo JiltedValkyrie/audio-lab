@@ -53,7 +53,7 @@ static int read_cfg(const char *path, float amb[3], float *gain, float *strength
 int main(int argc, char **argv) {
     FILE *fi, *fo;
     uint32_t V, T, i, k, j;
-    float *vd, (*tri)[3][3], amb[3], gain, strength, ao_min = 1e30f;
+    float *vd, (*tri)[3][3], amb[3], gain, strength, ao_min = 1e30f; unsigned clipped = 0;
     double ao_sum = 0.0;
     lamp_t lamps[MAX_LAMPS];
     int nl;
@@ -110,13 +110,14 @@ int main(int argc, char **argv) {
         }
         for (k = 0; k < 3; k++) {
             float c = base[k] * gain * light[k];
+            if (c > 255.0f) clipped++;
             out[i * 3 + k] = (uint8_t)(c < 0.0f ? 0.0f : c > 255.0f ? 255.0f : floorf(c + 0.5f));
         }
     }
     fo = fopen(argv[3], "wb");
     if (!fo || fwrite(out, 3, V, fo) != V) { fprintf(stderr, "level_ao: cannot write %s\n", argv[3]); return 2; }
     fclose(fo);
-    printf("ao_min %.4f ao_mean %.4f vertices %u triangles %u lamps %d\n", (double)ao_min, ao_sum / V, V, T, nl);
+    printf("ao_min %.4f ao_mean %.4f vertices %u triangles %u lamps %d clipped_channels %u\n", (double)ao_min, ao_sum / V, V, T, nl, clipped);
     aob_free(&b);
     return 0;
 }

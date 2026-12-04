@@ -44,6 +44,25 @@ def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
     print("light baked (C, pinned core): " + r.stdout.strip())
     return np.frombuffer(open(outp, "rb").read(), np.uint8).reshape(-1, 3).copy()      # the working folder stays (small, rewritten every run): only the owner deletes
 
+REPEAT_M = {1: 2.0, 2: 2.0, 3: 0.6}      # metres a texture repeat: wall tile, floor tile, room E's tile (tools/level_tiles.py)
+
+def face_tex(matname, n, p):
+    """Texture id and the vertices' texture coordinates (int, 8.8 fixed, one tile = 256). Rules from Cortana's set B: material 'tile' takes the 0.6 m tile on every
+    surface of its room but the ceiling; otherwise a floor (normal z > 0.7) the floor tile, a wall the wall tile, a ceiling none. Box projection in world metres: the face's dominant
+    normal axis picks the plane (z: x,y; x: y,z; y: x,z), uv = metres / repeat; row 0 of the tile is v = 0. A whole number of tiles is taken off each face so the numbers stay small."""
+    if n[2] < -0.7 or min(q[2] for q in p) > 3.9: tex = 0     # a ceiling, or any face wholly above 3.9 m (the sloped roof of room E): flat, one rule for the level
+    elif matname == "tile": tex = 3
+    elif n[2] > 0.7: tex = 2
+    else: tex = 1
+    if tex == 0:
+        return 0, [(0, 0)] * len(p)
+    ax = max(range(3), key=lambda k: abs(n[k]))
+    a, b = {2: (0, 1), 0: (1, 2), 1: (0, 2)}[ax]
+    r = REPEAT_M[tex]
+    us = [q[a] / r for q in p]; vs = [q[b] / r for q in p]
+    ou, ov = math.floor(min(us)), math.floor(min(vs))
+    return tex, [(int(round((u - ou) * 256)), int(round((v - ov) * 256))) for u, v in zip(us, vs)]
+
 def main(a):
     flat = "--flat" in a
     a = [x for x in a if x != "--flat"] + (["--flat"] if flat else [])
@@ -59,7 +78,7 @@ def main(a):
     w('#include "level_data.h"')
     w("const int lv_room_count = %d;" % len(rooms))
     w("const lv_room_t lv_room[%d] = {" % len(rooms))
-    verts, faces, rinfo = [], [], []
+    verts, faces, rinfo, uvs = [], [], [], []
     for r in rooms:
         m = r["mesh"]; v0 = len(verts); f0 = len(faces)
         cx = [(r["bounds_min"][k] + r["bounds_max"][k]) / 2 for k in range(3)]
@@ -81,10 +100,12 @@ def main(a):
                 n = [-c for c in n]
             dd = -sum(n[k] * p[0][k] for k in range(3))
             base = len(verts) - v0
-            for i in ids:
+            tex, uv = face_tex(d["materials"][f["mat"]]["name"], n, p)
+            for k, i in enumerate(ids):
                 c = m["colors"][i]
                 verts.append((m["vertices"][i], 0xFF000000 | (c[0] << 16) | (c[1] << 8) | c[2]))
-            faces.append((len(verts) - f["n"] - v0, f["n"], n, dd))
+                uvs.append(uv[k])
+            faces.append((len(verts) - f["n"] - v0, f["n"], n, dd, tex))
         rinfo.append((v0, len(verts) - v0, f0, len(faces) - f0))
     lights = os.environ.get("LEVEL_LIGHTS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "level_lights.cfg")   # LEVEL_LIGHTS: a trial cfg elsewhere
     if os.path.exists(lights) and "--flat" not in a:      # step 1 of the level look: light and AO baked into the vertex colours (tools/level_ao.c)
@@ -93,7 +114,7 @@ def main(a):
         for ri, r in enumerate(rooms):
             fi0, fn = rinfo[ri][2], rinfo[ri][3]
             for fi in range(fi0, fi0 + fn):
-                rel, cnt, nn, dd = faces[fi]; g = rinfo[ri][0] + rel
+                rel, cnt, nn, dd, _ = faces[fi]; g = rinfo[ri][0] + rel
                 nrm[g:g + cnt] = nn
                 pp = [verts[g + k][0] for k in range(cnt)]
                 mid[g:g + cnt] = np.mean(pp, axis=0)
@@ -143,13 +164,13 @@ def main(a):
     w("};")
     w("const int lv_vert_count = %d;" % len(verts))
     w("const lv_vert_t lv_vert[%d] = {" % len(verts))
-    for (x, y, z), c in verts:
-        w("    { %g, %g, %g, 0x%08xu }," % (x, y, z, c))
+    for ((x, y, z), c), (u, v) in zip(verts, uvs):
+        w("    { %g, %g, %g, 0x%08xu, %d, %d }," % (x, y, z, c, u, v))
     w("};")
     w("const int lv_face_count = %d;" % len(faces))
-    w("const lv_face_t lv_face[%d] = {   /* first vertex (room-relative), count, plane normal xyz and d (inward) */" % len(faces))
-    for v, n, nn, dd in faces:
-        w("    { %d, %d, %.5f, %.5f, %.5f, %.4f }," % (v, n, *nn, dd))
+    w("const lv_face_t lv_face[%d] = {   /* first vertex (room-relative), count, texture (0 none, 1 wall, 2 floor, 3 tile), plane normal xyz and d (inward) */" % len(faces))
+    for v, n, nn, dd, tex in faces:
+        w("    { %d, %d, %d, %.5f, %.5f, %.5f, %.4f }," % (v, n, tex, *nn, dd))
     w("};")
     open(out, "w", encoding="utf-8", newline="\n").write("\n".join(L) + "\n")
     print("rooms %d segs %d (of %d) edges %d verts %d faces %d" % (len(rooms), len(segs), len(d["walls_2d"]), len(adj), len(verts), len(faces)))
