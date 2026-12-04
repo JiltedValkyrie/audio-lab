@@ -1,4 +1,6 @@
-# <project> Dreamcast port. Needs the KOS environment (tools/build.ps1 sets it up from config/config.local). No literal paths here.
+# Audio Lab: Dreamcast audio demo and test programs; APP picks one (main, t0_lock, knock,
+# knock_screen_app, game_app). Build with tools/build.ps1, which sets up the KOS environment from
+# config/config.local. No literal paths here.
 # Dependencies: python tools/fresh_deps.py --ensure clones SH4ZAM, SH4DER-PVR, KATAM4RI at their pins into third_party/ (git-ignored).
 # KOSMOS Maths (third_party/kosmaths, header only, MATHFLAGS adds its include) is not cloned by fresh_deps: it comes from git submodule update --init third_party/kosmaths.
 # PROJECT names the ELF (build/$(PROJECT).elf). build.ps1 passes PORT_NAME from config/config.local.
@@ -42,7 +44,7 @@ SH4DER_SRCS = $(wildcard $(SH4DER)/src/*.c)
 LIBS += build/libsh4der_pvr.a
 endif
 TARGET = build/$(PROJECT).elf
-# APP picks the program: main (title screen skeleton, default) or t0_lock (F-AUD-T0 lock null test). tools/build.ps1 -App t0_lock.
+# APP picks the program: main (disc streaming check, default) or t0_lock (lock null test). tools/build.ps1 -App t0_lock.
 APP ?= main
 OBJS = build/$(APP).o
 ifeq ($(APP),t0_lock)

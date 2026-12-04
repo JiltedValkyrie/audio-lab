@@ -38,6 +38,11 @@ Format: `path | title | tags | updated | summary`. `llms.txt` is the short guide
 - [methods/address-offsets.md](methods/address-offsets.md) | Address offsets | method, address | 2026-12-03 | store offsets only; the SH-4 and ARM bases.
 - [methods/benchmarking.md](methods/benchmarking.md) | Benchmarking | method, benchmark | 2026-12-03 | one line a number; never mix MEASURED and ESTIMATE.
 
+## modules
+
+- [modules/game-gun.md](modules/game-gun.md) | Pistol and shot (game_gun) | module, walk-demo, sh4, graphics | 2026-12-04 | what the pistol module owns, its call order, its numbers and why world_to_cam is written by hand.
+- [modules/main.md](modules/main.md) | Disc streaming check (main) | module, app, sh4, streaming, aica | 2026-12-04 | the default program: a VQ still and a looping ADPCM stream fed from a RAM read-ahead ring; call order, KOS path, costs.
+
 ## research
 
 - [research/README.md](research/README.md) | Research notes | research, index | 2026-12-03 | what each research note covers and what it settled.

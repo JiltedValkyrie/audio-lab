@@ -25,6 +25,7 @@ wiki/
   status/maturity.md      one row a part: PROTOTYPE, ALPHA, BETA, STABLE, with its evidence
   hardware/ledger-aica.md the ledger: one row a fact, stable IDs
   methods/                host test first; the maths rule; DSP probe safety; address offsets; benchmarking
+  modules/                one page a source module: what it owns, its call order, its numbers, design reasons
   research/               research notes: the Pro Logic II plan, the room demo script, decoder options
   errata/README.md        one entry a conflict: the claims, who says what, the rule we follow
 ```

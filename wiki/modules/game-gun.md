@@ -1,0 +1,53 @@
+---
+title: Pistol and shot (game_gun)
+tags: [module, walk-demo, sh4, graphics]
+updated: 2026-12-04
+sources: [src/demo/walk/game_gun.c and game_gun.h at commit 968aba6; src/demo/walk/game_view.h; src/demo/walk/game_app.c]
+---
+# Pistol and shot (game_gun)
+
+**What you will learn:** what the walk demo's pistol module owns, the numbers it runs on, why some lines are written the way they are, and what it costs.
+**For:** anyone changing the pistol, the shot trace, the tracer and spark effects, or the ricochet sound timing.
+
+The module traces each shot from the eye along the view to the first wall, floor or ceiling, mirrors it once off that surface (the ricochet), ages the kick, the effects and the muzzle light every frame, and builds two batches of screen-space strips: the opaque pistol and the additive tracer, sparks and muzzle flash. It does no drawing and calls no KOS function; the walk demo's renderer draws the batches.
+
+## What it owns
+
+- One `gg_state_t` per pistol, held by the caller: kick and effect ages (s), the last shot (hit, ricochet landing, muzzle position), the muzzle light (strength, position, room) and the pending ricochet sound.
+- No globals. The two batches (`gg_batch_op_t`, `gg_batch_tr_t`) are the caller's.
+
+## Calls it makes
+
+- SH4ZAM: `shz_sincosf`, `shz_sqrtf`, `shz_invf_fsrra` (FSRRA reciprocal), `shz_lerpf`, `shz_dot6f`, `shz_vec2_magnitude_sqr`, `shz_fminf`, `shz_fmaxf`.
+- Walk demo: `gm_ray_n` and `gm_floor_tag` (game_move) for the wall and floor tests.
+
+## Call order
+
+`gg_init` once. Each frame: `gg_step(dt)`; `gg_fire` when the trigger is pressed; `gg_ping_due`, and when it returns 1 post the second impact sound at the ricochet's landing; `gg_light` into `gv_build`; `gg_build`, then draw the opaque batch after the level and the additive batch in the translucent list (source: game_app.c, the frame loop).
+
+## Claims
+
+| Claim | Status | Evidence | Source |
+|---|---|---|---|
+| The pistol is projected with a 70 degree horizontal field (focal 457 px), not the level's 75 degrees (focal 417 px), because the model was posed at 70 degrees. | FACT | constants in code | game_gun.c GUN_FOCAL; game_view.h GV_FOCAL |
+| The pistol's depth key is 1 / y + 7.0 and the flash's 1 / y + 7.2; the level never passes 1 / 0.15 m = 6.7 (near plane), so no wall covers the pistol. | FACT | constants in code | game_gun.c GUN_DEPTH, FLASH_DEPTH; game_view.h GV_NEAR |
+| The kick settles in 0.07 s (4 frames at 60 Hz); the tracer, ricochet tracer and sparks fade over 0.10 s. | FACT | constants in code | game_gun.h GG_KICK_S, GG_FX_S |
+| Shot range 60 m, ricochet range 12 m; the ricochet starts 0.02 m off the surface. | FACT | constants in code | game_gun.h GG_RANGE_M, GG_BOUNCE_M; game_gun.c BOUNCE_LIFT_M |
+| The muzzle light starts at 1.6, is multiplied by 0.55 each frame (per frame, not per second) and is cut at 0.12 s; 0.55 to the 7th is about 1.5 %. | ESTIMATE | 0.12 s at 60 Hz is 7.2 frames; the decay figure is arithmetic | game_gun.h GG_LAMP_PEAK, GG_LAMP_DECAY, GG_LAMP_S |
+| The flash brightens the pistol by x (1 + 0.5 x light). | ESTIMATE | the 0.5 was set by eye; no look test recorded | game_gun.h GG_LAMP_VIEW |
+| The ricochet's landing sound (second impact, id 1) is due 0.060 s after the first impact, so the two read as two sounds. | FACT | constant in code | game_gun.h GG_PING_S |
+| The tracer is a camera-facing triangle 0.12 m wide at the head, its far end cut at the near plane, after KATAM4RI's P365 tracer (rs_tracer, rs_draw_tracers). | FACT | code | game_gun.c tracer(); game_gun.h header |
+| `world_to_cam` keeps its three dot products written by hand: with `shz_dot6f` the compiler stopped inlining it at its 5 call sites and fused a different product, which moves the tracer and sparks by the last bit. | FACT | SH-4 disassembly of the old and new objects, 2026-12-04 | maths pass review, commit 968aba6 |
+| Batches: pistol 24 quads, 96 vertices (3,072 B of TA data); effects at most 40 vertices in 16 strips. | FACT | array sizes in code | game_gun.h GG_OP_VERTS, GG_TR_VERTS |
+| Fire frame at the spawn pose: level 25,280 B + pistol 3,072 B + effects 736 B + 64 B headers = 29,152 B of TA data. | ESTIMATE | host sweep of the view and pistol code, 2026-12-04 (a host run, not the console) | host sweep, 272,448 poses |
+| RAM: state about 128 B; batches 1,584 B (pistol) and 672 B (effects); VRAM 0 B. | ESTIMATE | struct sizes | game_gun.h |
+| Code: game_gun.o text 4,215 B after the style pass (4,227 B before); 2,400 B of pistol model constants in gun_data. | FACT | object size from the SH-4 build, 2026-12-04 | build of src/demo/walk/game_gun.c |
+
+## Open
+
+- The flash's brightening factor (0.5) has no recorded look test. Test: a side-by-side still of the pistol at the fire frame with 0.25, 0.5 and 0.75.
+
+## Related
+
+- [The maths rule](../methods/maths-rule.md)
+- [Host test first](../methods/host-test-first.md)

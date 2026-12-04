@@ -20,6 +20,11 @@
 - [Address offsets](methods/address-offsets.md): store offsets only
 - [Benchmarking](methods/benchmarking.md): one line a number; never mix MEASURED and ESTIMATE
 
+## Modules
+
+- [Pistol and shot](modules/game-gun.md): game_gun, the walk demo's pistol, shot trace, ricochet and effects
+- [Disc streaming check](modules/main.md): main, the default program; disc music through a RAM read-ahead ring into snd_stream
+
 ## Research
 
 - [The Pro Logic II plan](research/prologic2-plan.md): encode, budgets, presets, rear levels, risks

@@ -1,7 +1,12 @@
-/* <Game> on Dreamcast, title screen skeleton: a VQ still and the title music (AICA ADPCM, streamed from disc).
- * Assets come from tools/build_assets.py (the owner's own disc); nothing from the disc is in this repo.
- * Cost (example numbers from a reference title screen; measure yours): RAM ~144 KB (128 KB read-ahead ring + 16 KB stage), AICA ~64 KB (2 x 32 KB ring), VRAM ~130 KB (1024x512 VQ), disc 4.4 MB + 130 KB.
- * KOS path: PVR direct poly submit (one textured quad, pvr_prim), snd_stream with ADPCM (hardware decode, KOS DMA split), controller via maple. */
+/* main.c: Audio Lab's default program (APP=main), a disc streaming check.
+ *
+ * Shows one VQ still and loops one ADPCM stereo music file from the disc. A reader thread does
+ * every disc read into a RAM read-ahead ring; the snd_stream fill callback only copies from the
+ * ring, so a slow read shows up as an underrun count, never as a stall in the stream poll.
+ *
+ * Use: tools/build.ps1 builds it (APP defaults to main); tools/build_assets.py makes
+ * /cd/TITLE.DT and /cd/TITLE.ADP. Press START to quit; the underrun count prints on exit.
+ */
 #include <kos.h>
 #include <dc/sound/stream.h>
 #include <dc/sound/sound.h>
@@ -14,20 +19,23 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #define STILL_PATH   "/cd/TITLE.DT"
 #define MUSIC_RATE   48000
 #define STAGE_BYTES  (16 * 1024)        /* one disc read; CD sector multiple */
-#define RING_BYTES   (SND_STREAM_BUFFER_MAX_ADPCM)   /* per channel in AICA RAM, 32 KB - 64 */
+#define RING_BYTES   (SND_STREAM_BUFFER_MAX_ADPCM)   /* per channel, in sound RAM */
 
 static file_t music_fd = FILEHND_INVALID;
-static uint8_t *stage;                          /* what the fill callback hands to snd_stream (copy of ring bytes, never a disc read) */
+static uint8_t *stage;                          /* fill callback output: ring bytes */
 static volatile int quit;
 
-/* Read-ahead ring (Halo lesson, docs/AUDIO.md): a reader thread owns every disc read, the snd_stream poll only copies from RAM.
- * Single producer (reader) / single consumer (poll thread): the block counters are the only shared state. */
-#define RING_BLOCKS 8                           /* 8 x 16 KB = 128 KB RAM = 0.7 s of 48 kHz stereo ADPCM */
+/* Read-ahead ring: a reader thread owns every disc read, the snd_stream poll only copies from RAM.
+ * Single producer (reader) / single consumer (poll thread): the block counters are the only
+ * shared state. */
+#define RING_BLOCKS 8                           /* blocks of STAGE_BYTES */
 static uint8_t *ring;
 static volatile uint32_t blk_wr, blk_rd;        /* blocks produced / fully consumed */
-static uint32_t cons_off;                       /* bytes already taken from block blk_rd (consumer only) */
+static uint32_t cons_off;                       /* bytes taken from block blk_rd */
 static volatile uint32_t underruns;
 
+/* Reader thread: fills free ring blocks from the music file, wrapping to its start at the end.
+ * arg unused. Returns NULL when quit is set or the file cannot seek. Advances blk_wr. */
 static void *reader_thread(void *arg) {
     (void)arg;
     while (!quit) {
@@ -37,7 +45,7 @@ static void *reader_thread(void *arg) {
         while (have < STAGE_BYTES) {
             ssize_t n = fs_read(music_fd, dst + have, STAGE_BYTES - have);
             if (n <= 0) {
-                if (fs_seek(music_fd, 0, SEEK_SET) < 0) return NULL;   /* wrap: the loop point is the file start */
+                if (fs_seek(music_fd, 0, SEEK_SET) < 0) return NULL; /* loop to start */
                 continue;
             }
             have += (uint32_t)n;
@@ -48,7 +56,9 @@ static void *reader_thread(void *arg) {
     return NULL;
 }
 
-/* fill callback: ADPCM stereo interleaved, bytes asked for both channels. Copies from the ring only. */
+/* snd_stream fill callback: copies up to req bytes (ADPCM stereo interleaved, both channels)
+ * from the ring into stage. Sets *got to the bytes copied; counts an underrun when short.
+ * Returns stage. Advances blk_rd. */
 static void *music_fill(snd_stream_hnd_t hnd, int req, int *got) {
     (void)hnd;
     if (req > STAGE_BYTES) req = STAGE_BYTES;
@@ -61,12 +71,13 @@ static void *music_fill(snd_stream_hnd_t hnd, int req, int *got) {
         cons_off += take;
         if (cons_off == STAGE_BYTES) { cons_off = 0; __sync_synchronize(); blk_rd = blk_rd + 1; }
     }
-    if (have < req) ++underruns;                /* ring ran dry: the stream gets fewer bytes (the rest is silence) */
+    if (have < req) ++underruns;                /* ring dry: rest is silence */
     *got = have;
     return stage;
 }
 
-/* The stream poll runs on its own thread; it never touches the disc. */
+/* Poll thread: runs snd_stream_poll every 20 ms until quit. arg points at the stream handle.
+ * Never touches the disc. Returns NULL. */
 static void *music_thread(void *arg) {
     snd_stream_hnd_t h = *(snd_stream_hnd_t *)arg;
     while (!quit) {
@@ -76,7 +87,10 @@ static void *music_thread(void *arg) {
     return NULL;
 }
 
-/* DT file (tools/build_assets.py, pvrtex): 32-byte header (header_size at +9, codebook+index data after it), see KOS utils/pvrtex/file_dctex.h */
+/* Loads the DT still (32-byte header, header size in 32-byte units at +9, then codebook and
+ * index data; KOS utils/pvrtex/file_dctex.h) into VRAM. Writes the texture mode word to *mode.
+ * Returns the VRAM pointer, or NULL if the file is missing, the buffer allocation or the read
+ * fails, or VRAM is short. */
 static pvr_ptr_t still_load(uint32_t *mode) {
     file_t f = fs_open(STILL_PATH, O_RDONLY);
     if (f < 0) return NULL;
@@ -92,6 +106,7 @@ static pvr_ptr_t still_load(uint32_t *mode) {
     return tex;
 }
 
+/* Submits one textured quad (x0, y0)-(x1, y1) in screen pixels, colour argb, with hdr. */
 static void quad(pvr_poly_hdr_t *hdr, float x0, float y0, float x1, float y1, uint32_t argb) {
     pvr_prim(hdr, sizeof(*hdr));
     pvr_vertex_t v = { .flags = PVR_CMD_VERTEX, .z = 1.0f, .argb = argb, .oargb = 0 };
@@ -102,6 +117,7 @@ static void quad(pvr_poly_hdr_t *hdr, float x0, float y0, float x1, float y1, ui
     v.x = x1; v.y = y1; v.u = 1.0f; v.v = 1.0f; pvr_prim(&v, sizeof(v));
 }
 
+/* Sets up the still and the stream, draws until START, then tears the stream down. Returns 0. */
 int main(void) {
     pvr_init_defaults();
     vid_set_mode(DM_640x480, PM_RGB565);
@@ -121,7 +137,7 @@ int main(void) {
     stage = memalign(32, STAGE_BYTES);
     ring = memalign(32, RING_BLOCKS * STAGE_BYTES);
     music_fd = fs_open(MUSIC_PATH, O_RDONLY);
-    if (stage && ring && music_fd >= 0) {          /* prime the ring before the stream starts: its first fill must not wait on the disc */
+    if (stage && ring && music_fd >= 0) {          /* fill the ring first: no first fill waits */
         thd_create(true, reader_thread, NULL);
         while (blk_wr < RING_BLOCKS && !quit) thd_sleep(5);
     }
@@ -148,7 +164,7 @@ int main(void) {
         pvr_wait_ready();
         pvr_scene_begin();
         pvr_list_begin(PVR_LIST_OP_POLY);
-        if (tex) quad(&hdr, 0.0f, 60.0f, 640.0f, 420.0f, argb);   /* 16:9 still, letterboxed on 640x480 */
+        if (tex) quad(&hdr, 0.0f, 60.0f, 640.0f, 420.0f, argb);   /* 16:9, letterboxed */
         pvr_list_finish();
         pvr_scene_finish();
         ++frame;
