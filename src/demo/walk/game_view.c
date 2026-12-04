@@ -1,3 +1,7 @@
+/* First-person view build (game_view.h): culls rooms and faces, clips at the near plane, lights
+ * and projects the level into strips, and turns muzzle-lit wall faces into normal map cells.
+ * Pure maths on SH4ZAM; no PVR, so it also builds on a PC.
+ * Use: gv_build once a frame; game_render.c draws the result. */
 #include "game_view.h"
 #include "game_nmap.h"
 #include "level_data.h"
@@ -9,12 +13,35 @@ static void sincos_(float a, float *s, float *c) { shz_sincos_t r = shz_sincosf(
 static float inv_(float x) { return shz_invf_fsrra(x); }
 static float inv_sqrt_(float x) { return shz_inv_sqrtf_fsrra(x); }  /* FSRRA: 1 / sqrt(x) (shz_invf_fsrra is 1 / x) */
 
-typedef struct { float x, y, z; float r, g, b; float u, v; } cv_t;       /* camera space + colour + texture coordinates */
+/* camera space + colour + texture coordinates + world position */
+typedef struct {
+    float x;
+    float y;
+    float z;
+    float r;
+    float g;
+    float b;
+    float u;
+    float v;
+    float wx;
+    float wy;
+    float wz;
+} cv_t;
 
+/* The point a share t (0..1) of the way from a to b, every field interpolated. */
 static cv_t lerp_cv(const cv_t *a, const cv_t *b, float t) {
     cv_t o; o.x = shz_lerpf(a->x, b->x, t); o.y = shz_lerpf(a->y, b->y, t); o.z = shz_lerpf(a->z, b->z, t);
     o.r = shz_lerpf(a->r, b->r, t); o.g = shz_lerpf(a->g, b->g, t); o.b = shz_lerpf(a->b, b->b, t);
-    o.u = shz_lerpf(a->u, b->u, t); o.v = shz_lerpf(a->v, b->v, t); return o;
+    o.u = shz_lerpf(a->u, b->u, t); o.v = shz_lerpf(a->v, b->v, t);
+    o.wx = shz_lerpf(a->wx, b->wx, t);
+    o.wy = shz_lerpf(a->wy, b->wy, t);
+    o.wz = shz_lerpf(a->wz, b->wz, t);
+    return o;
+}
+
+/* A grey level 0..1 as a vertex colour byte, rounded; out of range is clamped. */
+static uint8_t grey_byte_(float g) {
+    return (uint8_t)(shz_saturatef(g) * 255.0f + 0.5f);
 }
 
 static void emit(gv_frame_t *f, const cv_t *p, int n, int tex) {
@@ -33,38 +60,95 @@ static void emit(gv_frame_t *f, const cv_t *p, int n, int tex) {
     f->strip_len[f->ns++] = (uint16_t)n;
 }
 
-/* A wall face of the muzzle's room becomes a normal map cell (game_nmap.h) instead of a strip: its screen polygon (p, n corners, in order round the edge, camera space with the
- * baked + muzzle colour), the strength at each corner from the corner's distance to the muzzle (lc, camera space), the passes from the face's light and eye (world). 0 = not a cell
- * (nothing near enough, no pass would change a byte, or the cell list is full): the caller draws the face as a strip as before. */
-static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, const lv_room_t *R, const float lc[3], float strength, const float lw[3], const float ew[3]) {
-    if (n > GV_NM_VERTS) return 0;
-    float sv[GV_NM_VERTS], vmax = 0.0f;
-    for (int k = 0; k < n; ++k) {
-        const float dx = p[k].x - lc[0], dy = p[k].y - lc[1], dz = p[k].z - lc[2], d2 = shz_mag_sqr3f(dx, dy, dz);
-        const float fall = d2 < GV_LIGHT_R * GV_LIGHT_R && d2 > 1e-6f ? 1.0f - d2 * inv_sqrt_(d2) * (1.0f / GV_LIGHT_R) : 1.0f;
-        sv[k] = d2 < GV_LIGHT_R * GV_LIGHT_R ? strength * fall * fall : 0.0f;
-        vmax = shz_fmaxf(sv[k], vmax);
+/* The face_tex argmax of a face normal: 0 x, 1 y, 2 z, the first of x, y, z on a tie. */
+static int face_axis_(const lv_face_t *F) {
+    const float x = F->nx * F->nx;
+    const float y = F->ny * F->ny;
+    const float z = F->nz * F->nz;
+    if (x >= y && x >= z) {
+        return 0;
     }
-    if (vmax < 0.004f) return 0;
-    float c[3] = { 0.0f, 0.0f, 0.0f };
-    for (int k = 0; k < F->n; ++k) { const lv_vert_t *V = &lv_vert[R->v0 + F->v + k]; c[0] += V->x; c[1] += V->y; c[2] += V->z; }
-    for (int k = 0; k < 3; ++k) c[k] *= 1.0f / (float)F->n;
+    return y >= z ? 1 : 2;
+}
+
+/* The muzzle strength 0..1 at a corner: strength x (1 - d / GV_LIGHT_R)^2, d its distance to the
+ * muzzle lc (both camera space, metres); 0 beyond GV_LIGHT_R. */
+static float corner_strength_(const cv_t *c, const float lc[3], float strength) {
+    const float d2 = shz_mag_sqr3f(c->x - lc[0], c->y - lc[1], c->z - lc[2]);
+    if (d2 >= GV_LIGHT_R * GV_LIGHT_R) {
+        return 0.0f;
+    }
+    float fall = 1.0f;
+    if (d2 > 1e-6f) {
+        fall = 1.0f - d2 * inv_sqrt_(d2) * (1.0f / GV_LIGHT_R);
+    }
+    return strength * fall * fall;
+}
+
+/* A wall face of the muzzle's room becomes a normal map cell (game_nmap.h) instead of a strip.
+ * p, n: its polygon, corners in order round the edge (camera space, baked + muzzle colour, world
+ * position); lc: the muzzle, camera space; strength: the light 0..1; lw, ew: muzzle and eye, world.
+ * Each corner takes its own strength and map weights, the sum held to GN_CAP at that corner.
+ * Returns 1 when the cell was added; 0 (nothing would change a byte, or the cell list is full)
+ * leaves the face to the caller as a strip. */
+static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, const float lc[3],
+                    float strength, const float lw[3], const float ew[3]) {
+    if (n > GV_NM_VERTS) {
+        return 0;
+    }
     const float nrm[3] = { F->nx, F->ny, F->nz };
-    gn_pass_t gp;
-    gn_cell_passes(gn_scale(), c, ew, lw, (F->nx * F->nx >= F->ny * F->ny && F->nx * F->nx >= F->nz * F->nz) ? 0 : F->ny * F->ny >= F->nz * F->nz ? 1 : 2, nrm, &gp);   /* face_tex's argmax: first of x, y, z on a tie */
-    if (!gp.np) return 0;
-    if (f->ncell >= GV_NM_CELLS) { ++f->cells_dropped; return 0; }
-    const float hold = vmax * gp.k > GN_CAP ? shz_divf(GN_CAP, vmax * gp.k) : 1.0f;   /* the brightest texel: 2 x level = 1 + strength x k, held to 1 + GN_CAP */
+    const int ax = face_axis_(F);
+    uint8_t g[GN_MAPS][GV_NM_VERTS];
+    unsigned used = 0;
+    for (int k = 0; k < n; ++k) {
+        const float sv = corner_strength_(&p[k], lc, strength);
+        const float pt[3] = { p[k].wx, p[k].wy, p[k].wz };
+        float w[GN_MAPS];
+        gn_point_weights(gn_scale(), pt, ew, lw, ax, nrm, w);
+        const float sum = sv * (w[GN_XZP] + w[GN_XZN] + w[GN_YZP] + w[GN_YZN]);
+        /* the brightest texel at this corner: 2 x level = 1 + sum, held to 1 + GN_CAP */
+        const float hold = sum > GN_CAP ? shz_divf(GN_CAP, sum) : 1.0f;
+        for (int m = 0; m < GN_MAPS; ++m) {
+            g[m][k] = grey_byte_(sv * w[m] * hold);
+            used |= g[m][k] ? 1u << m : 0u;
+        }
+    }
+    if (!used) {
+        return 0;
+    }
+    if (f->ncell >= GV_NM_CELLS) {
+        ++f->cells_dropped;
+        return 0;
+    }
     gv_cell_t *cl = &f->cell[f->ncell++];
+    cl->n = (uint8_t)n;
+    cl->np = 0;
+    for (int m = 0; m < GN_MAPS; ++m) {
+        if (!(used & (1u << m))) {
+            continue;
+        }
+        cl->map[cl->np] = (uint8_t)m;
+        for (int k = 0; k < n; ++k) {
+            cl->g[cl->np][k] = g[m][k];
+        }
+        ++cl->np;
+    }
     for (int k = 0; k < n; ++k) {
         const float iz = inv_(p[k].z);
-        cl->v[k].x = 320.0f + GV_FOCAL * p[k].x * iz; cl->v[k].y = 240.0f - GV_FOCAL * p[k].y * iz; cl->v[k].z = iz;
-        cl->v[k].u = p[k].u; cl->v[k].v = p[k].v;
-        cl->v[k].argb = 0xFF000000u | ((uint32_t)p[k].r << 16) | ((uint32_t)p[k].g << 8) | (uint32_t)p[k].b;
-        cl->sv[k] = sv[k] * hold;
+        cl->v[k].x = 320.0f + GV_FOCAL * p[k].x * iz;
+        cl->v[k].y = 240.0f - GV_FOCAL * p[k].y * iz;
+        cl->v[k].z = iz;
+        cl->v[k].u = p[k].u;
+        cl->v[k].v = p[k].v;
+        cl->v[k].argb = 0xFF000000u | ((uint32_t)p[k].r << 16) | ((uint32_t)p[k].g << 8)
+                        | (uint32_t)p[k].b;
+        unsigned s = 0;
+        for (int i = 0; i < cl->np; ++i) {
+            s += cl->g[i][k];
+        }
+        /* half less half the passes' greys: on a flat texel (map grey half) they add it back */
+        cl->flat[k] = grey_byte_(0.5f - (float)s * (0.5f / 255.0f));
     }
-    cl->n = (uint8_t)n; cl->np = gp.np; cl->k = gp.k;
-    for (int i = 0; i < GV_NM_PASSES; ++i) { cl->map[i] = gp.map[i]; cl->w[i] = gp.w[i]; }
     return 1;
 }
 
@@ -153,6 +237,9 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
                 const lv_vert_t *V = &lv_vert[R->v0 + F->v + k]; float o[3];
                 xm_tf(V->x, V->y, V->z, o);
                 p[k].x = o[0]; p[k].y = o[1]; p[k].z = o[2];
+                p[k].wx = V->x;
+                p[k].wy = V->y;
+                p[k].wz = V->z;
                 const uint32_t col = lv_col[R->v0 + F->v + k];      /* baked at start by game_ao.c */
                 p[k].r = (float)((col >> 16) & 255); p[k].g = (float)((col >> 8) & 255); p[k].b = (float)(col & 255);
                 p[k].u = (float)V->u * (1.0f / 256.0f); p[k].v = (float)V->v * (1.0f / 256.0f);
@@ -184,7 +271,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
                     y1 = shz_fmaxf(py, y1);
                 }
                 if (x1 < rr[ri][0] || x0 > rr[ri][2] || y1 < rr[ri][1] || y0 > rr[ri][3]) { ++f->faces_side; continue; }
-                if (!(nm && F->tex == LV_TEX_WALL && add_cell(f, p, F->n, F, R, lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, p, F->n, F->tex);
+                if (!(nm && F->tex == LV_TEX_WALL && add_cell(f, p, F->n, F, lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, p, F->n, F->tex);
                 continue;
             }
             cv_t q[8]; int nq = 0; ++f->faces_clip;             /* clip against z = GV_NEAR */
@@ -194,7 +281,7 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
                 if (ia) q[nq++] = *a;
                 if (ia != ib) q[nq++] = lerp_cv(a, b, (GV_NEAR - a->z) / (b->z - a->z));
             }
-            if (nq >= 3 && !(nm && F->tex == LV_TEX_WALL && add_cell(f, q, nq, F, R, lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, q, nq, F->tex);
+            if (nq >= 3 && !(nm && F->tex == LV_TEX_WALL && add_cell(f, q, nq, F, lc, light->k * (1.0f / GV_LIGHT_PEAK), lw, ew))) emit(f, q, nq, F->tex);
         }
     }
 }

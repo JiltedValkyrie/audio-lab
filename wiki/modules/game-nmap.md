@@ -1,0 +1,70 @@
+---
+title: Muzzle-flash relief on the walls (game_nmap)
+tags: [module, walk-demo, sh4, pvr, graphics, lighting]
+updated: 2026-12-04
+sources: [src/demo/walk/game_nmap.c/.h; src/demo/walk/game_view.c add_cell; src/demo/walk/game_render.c; third_party/sh4der-pvr/include/sh4der_normalmap.h; host stills and sweeps]
+---
+# Muzzle-flash relief on the walls (game_nmap)
+
+**What you will learn:** how the wall panels get relief when the pistol fires, which way the maps' axes run, why the half vector is taken at every corner, how the highlight cap works, and what it costs.
+**For:** anyone changing the wall height tile, the relief look values, or the cell drawing.
+
+## Method
+
+SH4DER-PVR's highlight-power-2 method with two grey terms, N.x N.z and N.y N.z. Each term has a + and a - copy (four 8-bit grey maps, half grey = 0). A lit wall face becomes a cell: a flat level (opaque, grey), the grey maps added (translucent, ONE x ONE), then the wall tile with DESTCOLOR. A flat texel stays the picture; a slope facing the half vector H of the eye and the muzzle goes up to twice it.
+
+## Axes
+
+- u runs along the face's texture u, v along its texture v, as `tools/level_bake.py face_tex` lays them (wall: v = z, row 0 of a tile = v 0, the bottom of a panel).
+- `sh4der_normalmap_from_height` gives Nx = -dh/du but Ny = +dh/dv (image rows). The surface normal's v part is therefore -Ny on every face. `gn_point_weights` takes the minus sign once, as a constant.
+- No per-face handedness flip. The weights are dot products of H with world axes, so a mirrored frame needs no flip. The earlier per-face `frame_flip` sign lit the +x and -x walls from opposite sides.
+
+## H at every corner
+
+The weights come from H at each corner, not at the face centre.
+
+- **Why:** the 4 m walls are split at the 2 m joint. With H at the face centre, the lower face (centre 1 m) and the upper face (centre 3 m) saw the muzzle on opposite sides. They took opposite map copies, so the joint lit as a symmetric groove, and coplanar faces stepped at their shared edge.
+- **Now:** corners at the same place give the same bytes, so a shared edge cannot step.
+- **Sign changes:** where a term changes sign inside a face, both copies are drawn. Each gets its positive part per corner, and only on the cells where that happens.
+
+## Cap
+
+`GN_CAP` holds the highlight at a corner: the sum of the four weights x strength there is at most `GN_CAP`, so the brightest texel is at most 1 + `GN_CAP` times the lit picture. It is applied per corner, so it cannot step at an edge either. At `GN_GAIN` 1.5 no corner reaches it; at 4.5 it acts near the muzzle.
+
+**Not done: a cap under white.** Near a bright wall (the hall, baked up to 205 a channel) the lit picture is close to white before the relief, so the relief highlight clips into a bright band. Holding each corner under white (the brightest baked colour of the corners on that point plus the flash) removes the band, but it also removes most of the relief there, and a floor under it brings the band back (host, hall view at (-0.25, 18.25): newly clipped pixels 18,555 at the 0.85 cap, 0 under white, 11,993 with a 0.3 floor). The look keeps the band.
+
+## Numbers (host, MEASURED, 2026-12-04)
+
+The sweep covers the whole level: muzzle poses every 0.25 m, 16 yaws, flash 0.02 s after the shot, 146,768 poses.
+
+| | face-centre H (b8, gain 1.5) | corner H, gain 1.5 | corner H, gain 4.5 |
+|---|---|---|---|
+| Lit frames | 102,175 | 101,231 | 103,125 |
+| Cells | 874,964 (max 36 a frame) | 832,805 (max 33) | 880,904 (max 36) |
+| Grey passes a cell | 1.99 | 2.42 | 2.48 |
+| Relief TA a lit frame, mean | 4,121 B | 4,425 B | 4,655 B |
+| Relief TA a lit frame, max | 15,520 B | 14,400 B | 16,448 B |
+| Most draws a frame | 144 | 132 | 150 |
+| Coplanar shared corners, step over 1 LSB | worst highlight step 0.226 | 0 of 2,753,831 | 0 of 2,934,089 |
+
+- **Cell size:** 184 -> 180 B (bytes per corner replace floats), 45 cells = 8,100 B.
+- **CPU:** one half vector per corner instead of per face (ESTIMATE).
+- **VRAM:** 4 grey maps x 4,096 B = 16,384 B (8-bit twiddled, one grey palette bank; the palette is palette RAM, not VRAM).
+- **RAM at load:** temporary peak 40,960 B, freed after the upload: height 4,096 + four grey maps 16,384 + the 16-bit normal map 8,192 + the decoded normals 12,288. Resident 0.
+- **Cell cap:** `GV_NM_CELLS` 45 = the worst lit cells of a frame, 36 (host sweep at 8 m, 4,416 muzzle poses; 36 again on the 146,768-pose sweep), x 1.25.
+- **Draws:** a cell costs the flat level, one grey pass a map it uses (two, three or four), and the picture.
+- **Joint, ON minus OFF:** measured 0-125 mm either side of the 2 m joint, 1 m from the wall, gain 1.5. Above the joint +3.9 / +3.8 grey and below it -3.7 / -4.0, on the +x / -x wall. The same side is lit on both walls: the muzzle is below the joint, so the chamfer facing down lights.
+- **Strength:** corner H gives about a third of the b8 relief at gain 1.5, because the face-centre H overstated it. Gain 4.5 gives the same overall strength as b8: mean |ON - OFF| 5.3 / 4.2 against 5.0 / 3.9. At gain 4.5 the joint bands are +11.5 / -12.4 and +11.2 / -12.6 grey.
+
+## The view frame (game_view.h)
+
+The strips and the cells live in one `gv_frame_t`, built once a frame by `gv_build`.
+
+- **RAM:** strip vertices 1,536 x 24 B = 36,864 B + strip lengths 1,024 B + strip textures 512 B = 38,400 B; cells 45 x 180 B = 8,100 B (COMPUTED from the types).
+- **Vertex cap:** `GV_MAX_VERTS` 1,536 = the worst view of the whole level, 1,206 vertices (host sweep, 136,224 poses), x 1.25, rounded up to 256 (MEASURED on host).
+- **ELF code:** about 1.5 KB (ESTIMATE).
+- **CPU:** about 0.4 ms a frame with the hall in view, one FTRV a vertex (ESTIMATE).
+
+## Look values
+
+`GN_RELIEF`, `GN_GAIN` and `GN_CAP` are look values; see [tuning-decisions.md](tuning-decisions.md) TD-28 to TD-30.

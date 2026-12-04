@@ -1,3 +1,7 @@
+/* Level drawing on the PVR (game_render.h): loads the level tiles and the relief maps into video
+ * memory, then each frame sends the view's strips to the opaque list and the normal map cells
+ * (flat level, grey passes, wall tile) through KOS pvr_prim.
+ * Use: gr_init once after pvr_init, then gr_draw once a frame (it runs the whole scene). */
 #include <kos.h>
 #include <dc/pvr.h>
 #include <stdio.h>
@@ -7,7 +11,7 @@
 #include "level_data.h"
 #include "sh4der_normalmap.h"
 
-#define TILE_BYTES 8192u                            /* one 64 x 64 16-bit twiddled tile, no mip levels (single-pass trilinear mips band): 8,192 B */
+#define TILE_BYTES 8192u                            /* one 64 x 64 16-bit twiddled tile, no mip levels (single-pass trilinear mips band) */
 #define TILE_FILE  "/cd/TILES.BIN"                   /* wall, floor, tile in LV_TEX order, written by tools/level_tex.py at disc build */
 #define HEIGHT_FILE "/cd/HEIGHT.BIN"                 /* the wall tile's height, 64 x 64 bytes, row 0 = v 0 (the bottom of the panel), the same rows as the picture (tools/level_tex.py) */
 #define GREY_BYTES (GN_SIDE * GN_SIDE)
@@ -143,17 +147,24 @@ static void level_pass(const gv_frame_t *f, int tex) {
     }
 }
 
-static uint32_t grey(float g) {
-    const int v = (int)(shz_saturatef(g) * 255.0f + 0.5f);
+/* An opaque grey vertex colour from one byte. */
+static uint32_t grey(uint8_t v) {
     return 0xFF000000u | ((uint32_t)v << 16) | ((uint32_t)v << 8) | (uint32_t)v;
 }
 
-/* One cell of a pass as a fan: the cell's corners with the colour `col(k)` (strength per corner). which: -1 flat level, 0..GV_NM_PASSES-1 a grey pass, GV_NM_PASSES the picture. */
+/* One cell of a pass as a fan, each corner with that pass's colour. which: -1 flat level,
+ * 0..np-1 a grey pass, np the picture. Returns the vertices sent. */
 static unsigned send_cell(const gv_cell_t *c, int which) {
     sh4der_normalmap_vert_t t[GV_NM_VERTS];
     for (int k = 0; k < c->n; ++k) {
         t[k].x = c->v[k].x; t[k].y = c->v[k].y; t[k].z = c->v[k].z; t[k].u = c->v[k].u; t[k].v = c->v[k].v;
-        t[k].argb = which < 0 ? grey(0.5f * shz_fmaf(-c->sv[k], c->k, 1.0f)) : which < GV_NM_PASSES ? grey(c->w[which] * c->sv[k]) : c->v[k].argb;
+        if (which < 0) {
+            t[k].argb = grey(c->flat[k]);
+        } else if (which < c->np) {
+            t[k].argb = grey(c->g[which][k]);
+        } else {
+            t[k].argb = c->v[k].argb;
+        }
     }
     return sh4der_normalmap_send_fan(t, c->n);
 }
@@ -189,7 +200,11 @@ void gr_draw(const gv_frame_t *f, const gg_batch_op_t *gun, const gg_batch_tr_t 
         }
         if (f->ncell && sh4der_normalmap_send_header(&hdr_apply)) {   /* last: the wall tile, DESTCOLOR x its colour */
             nm_stats.ta_bytes += 32;
-            for (int i = 0; i < f->ncell; ++i) { nm_stats.ta_bytes += 32 * send_cell(&f->cell[i], GV_NM_PASSES); ++nm_stats.draws; }
+            for (int i = 0; i < f->ncell; ++i) {
+                const gv_cell_t *c = &f->cell[i];
+                nm_stats.ta_bytes += 32 * send_cell(c, c->np);
+                ++nm_stats.draws;
+            }
         }
         if (fx->ns) {
             pvr_prim(&hdr_tr, sizeof(hdr_tr));

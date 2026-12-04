@@ -1,12 +1,17 @@
-/* First-person view of the baked level: room cull, back-face cull, near-plane clip, projection to 640x480. Pure math, no PVR (builds on a PC on SH4ZAM's portable C path).
- * Output is a list of convex strips (vertex order already zig-zag, vertex colour, texture coordinates, one texture id a strip: LV_TEX_*) that game_render.c copies into the PVR opaque list, one header a texture.
- * Cost: RAM 38.4 KB (vertex buffer 1536 x 24 B = 36,864 B + strip lengths 1,024 B + strip textures 512 B); ELF code about 1.5 KB; per frame about 0.4 ms for the hall in view (ESTIMATE, FTRV per vertex). */
+/* First-person view of the baked level: room cull, back-face cull, near-plane clip, projection
+ * to 640x480. Pure maths, no PVR (builds on a PC on SH4ZAM's portable C path).
+ * Output: convex strips (zig-zag order, vertex colour, texture coordinates, one LV_TEX_* id a
+ * strip) and the muzzle-lit normal map cells (game_nmap.h).
+ * Use: gv_build once a frame with the player state and the muzzle light (or NULL), then
+ * game_render.c copies the strips into the PVR opaque list, one header a texture, and draws
+ * the cells. Sizes and timing: wiki/modules/game-nmap.md. */
 #ifndef GAME_VIEW_H
 #define GAME_VIEW_H
 #include <stdint.h>
 #include "game_move.h"
+#include "game_nmap.h"
 
-#define GV_MAX_VERTS  1536     /* worst view of the whole level 1,206 vertices (host sweep, 136,224 poses), x 1.25 rounded up to 256 */
+#define GV_MAX_VERTS  1536     /* cap for strip vertices a frame */
 #define GV_MAX_STRIPS 512
 #define GV_NEAR       0.15f
 #define GV_TANX       0.80f       /* side planes, slightly wider than the 75 degree view (tan 37.5 = 0.77, 320/417) */
@@ -26,11 +31,19 @@ typedef struct { float x, y, z, k; int room; } gv_light_t;
 /* Normal map cells (game_nmap.h): the tile_wall faces of the muzzle's room within GV_LIGHT_R of the muzzle, while the light is on and the maps are in video memory.
  * A cell is NOT also in the strips: game_render.c draws it as a flat level (opaque), the grey passes, then the wall tile. Vertices are the face's, in order round the edge
  * (24 B each, the layout of sh4der_normalmap_vert_t: x, y, z = 1/depth, u, v, argb = the lit picture colour). */
-#define GV_NM_CELLS  45                    /* worst 36 lit cells over the whole level at 8 m (host sweep, 4,416 muzzle poses), x 1.25 */
+#define GV_NM_CELLS  45                    /* cap for lit cells a frame */
 #define GV_NM_VERTS  6
-#define GV_NM_PASSES 2
 typedef struct { float x, y, z, u, v; uint32_t argb; } gv_cvert_t;
-typedef struct { gv_cvert_t v[GV_NM_VERTS]; float sv[GV_NM_VERTS]; uint8_t n, np, map[GV_NM_PASSES]; float w[GV_NM_PASSES]; float k; } gv_cell_t;   /* sv: strength at each vertex; 184 B (6 x 24 + 6 x 4 + 4 + 2 x 4 + 4), 45 cells = 8,280 B */
+/* n corners; np grey passes: map[p] the GN_* map, g[p][k] its vertex grey at corner k;
+ * flat[k] the flat level's grey at corner k */
+typedef struct {
+    gv_cvert_t v[GV_NM_VERTS];
+    uint8_t n;
+    uint8_t np;
+    uint8_t map[GN_MAPS];
+    uint8_t flat[GV_NM_VERTS];
+    uint8_t g[GN_MAPS][GV_NM_VERTS];
+} gv_cell_t;
 
 typedef struct {
     gv_vert_t v[GV_MAX_VERTS]; uint16_t strip_len[GV_MAX_STRIPS]; uint8_t strip_tex[GV_MAX_STRIPS];
