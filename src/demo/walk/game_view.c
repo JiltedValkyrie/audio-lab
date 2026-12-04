@@ -188,7 +188,41 @@ static int add_cell(gv_frame_t *f, const cv_t *p, int n, const lv_face_t *F, con
     return 1;
 }
 
-void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
+/* The open-top room's neighbours through open edges, as a room bit mask. */
+static uint16_t sky_neighbours_(int room) {
+    uint16_t m = 0;
+    for (int e = 0; e < lv_edge_count; ++e) {
+        if (!lv_edge[e].open) {
+            continue;
+        }
+        if (lv_edge[e].a == room) {
+            m |= (uint16_t)(1u << lv_edge[e].b);
+        }
+        if (lv_edge[e].b == room) {
+            m |= (uint16_t)(1u << lv_edge[e].a);
+        }
+    }
+    return m;
+}
+
+/* One channel v lit by the flash: scaled by 1 + w x tint, never past GV_SKY_CAP from the flash. */
+static float sky_channel_(float v, float w, float tint) {
+    return shz_fmaxf(v, shz_fminf(GV_SKY_CAP, v * (1.0f + w * tint)));
+}
+
+/* Lights corner c of a face with up part nz by the sky flash at level k: each channel scaled
+ * by 1 + GV_SKY_GAIN x k x share x tint, share 1 on a floor down to GV_SKY_WALL upright.
+ * Scaling keeps the dark of joints and patches dark. */
+static void add_sky_(cv_t *c, float nz, float k) {
+    const float up = GV_SKY_WALL + (1.0f - GV_SKY_WALL) * shz_fmaxf(nz, 0.0f);
+    const float w = GV_SKY_GAIN * k * up;
+
+    c->r = sky_channel_(c->r, w, GV_SKY_R_C);
+    c->g = sky_channel_(c->g, w, GV_SKY_G_C);
+    c->b = sky_channel_(c->b, w, GV_SKY_B_C);
+}
+
+void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const gv_sky_t *sky) {
     f->nv = f->ns = 0; f->faces_in = f->faces_back = f->faces_clip = f->faces_side = f->rooms_drawn = f->dropped = 0;
     f->ncell = f->cells_dropped = 0;
     if (s->room < 0) return;
@@ -252,8 +286,16 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
             if (lv_edge[e].a == light->room) nbr |= (uint16_t)(1u << lv_edge[e].b);
             if (lv_edge[e].b == light->room) nbr |= (uint16_t)(1u << lv_edge[e].a);
         }
+    const int sky_on = sky && sky->k > 0.0f && sky->room >= 0;
+    const uint16_t sky_nbr = sky_on ? sky_neighbours_(sky->room) : 0;
     for (int ri = 0; ri < lv_room_count; ++ri) {
         if (!(vis & (1u << ri))) continue;
+        float sk = 0.0f;                                            /* the sky flash in this room */
+        if (sky_on && ri == sky->room) {
+            sk = sky->k;
+        } else if (sky_on && (sky_nbr & (1u << ri))) {
+            sk = sky->k * GV_SKY_NEAR;
+        }
         const lv_room_t *R = &lv_room[ri];
         /* room behind the near plane is skipped whole: forward . (centre - eye) + box half-extent sum (>= radius, conservative) */
         float cx = (R->bmin[0] + R->bmax[0]) * 0.5f - ex, cyy = (R->bmin[1] + R->bmax[1]) * 0.5f - ey, cz = (R->bmin[2] + R->bmax[2]) * 0.5f - ez;
@@ -291,6 +333,9 @@ void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light) {
                             p[k].b = shz_fminf(255.0f, p[k].b);
                         }
                     }
+                }
+                if (sk > 0.0f) {
+                    add_sky_(&p[k], F->nz, sk);
                 }
                 behind += o[2] < GV_NEAR;
                 all &= (o[0] > GV_TANX * o[2] ? 1u : 0u) | (o[0] < -GV_TANX * o[2] ? 2u : 0u) | (o[1] > GV_TANY * o[2] ? 4u : 0u) | (o[1] < -GV_TANY * o[2] ? 8u : 0u);

@@ -54,5 +54,24 @@ typedef struct {
     int faces_in, faces_back, faces_clip, faces_side, rooms_drawn, dropped;     /* stats of the last build */
 } gv_frame_t;
 
-void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light);   /* light may be NULL */
+/* The sky flash of a lightning strike (game_storm.h): the open-top room whole, rooms through
+ * its open edges x GV_SKY_NEAR; a cool white scale of the vertex colour, full on a floor,
+ * GV_SKY_WALL of it on an upright face. */
+typedef struct {
+    int room;                      /* the open-top room, -1 = none */
+    float k;                       /* level 0..1, 0 = off */
+} gv_sky_t;
+#define GV_SKY_R_C  0.94f           /* tint: a cool grey-white */
+#define GV_SKY_G_C  0.96f
+#define GV_SKY_B_C  1.00f
+#ifndef GV_SKY_GAIN
+#define GV_SKY_GAIN 0.6f            /* vertex colour x (1 + gain) on a floor at the peak */
+#endif
+#define GV_SKY_WALL 0.5f            /* share of the floor's lift on an upright face */
+#define GV_SKY_NEAR 0.2f            /* share in a room through an open edge */
+#define GV_SKY_CAP  217.0f          /* the flash lifts a channel to 0.85 x 255 at most */
+
+/* Builds the view of player state s: strips and normal map cells into f. light: the muzzle
+ * light, sky: the sky flash; either may be NULL. */
+void gv_build(gv_frame_t *f, const gm_state_t *s, const gv_light_t *light, const gv_sky_t *sky);
 #endif

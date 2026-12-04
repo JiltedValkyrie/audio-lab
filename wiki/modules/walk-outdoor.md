@@ -91,7 +91,7 @@ KOS path: `snd_sfx_chn_alloc`, `snd_mem_malloc`, `spu_memload`, `snd_sh4_to_aica
 
 ## Thunder
 
-The storm's thunder follows the same law. The game posts a one-shot `WALK_SND_THUNDER` at the lightning's strike point when it shows the flash; the audio thread queues it (two at most) and plays it distance / 343 m/s later, measured from where the listener stood at the post. Where it is heard:
+The storm's thunder follows the same law. The game posts a one-shot `WALK_SND_THUNDER` at the lightning's strike point the frame of the strike ([Storm over the yard](game-storm.md)); the audio thread queues it (two at most) and plays it distance / 343 m/s later, measured from where the listener stood at the post. Where it is heard:
 
 | Listener | Level | Cutoff | Direction |
 |---|---|---|---|
@@ -115,7 +115,7 @@ It is played 1 m from the listener, so the voice pool adds no distance loss: the
 ## Open
 
 - The rain loop is 2.5 s: a repeat rhythm may be heard. Test: 30 s standing in the yard, listen for the repeat.
-- Thunder level and its muffling indoors are set by reasoning only; no game code posts the strike yet.
+- Thunder level and its muffling indoors are set by reasoning only. The game posts the strikes ([Storm over the yard](game-storm.md)); a boot has not heard them yet.
 - Source TLs and the cutoff rows are set by reasoning only. Test: walk from the hall to the yard and back with the beds on.
 
 ## Related

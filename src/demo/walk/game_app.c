@@ -18,7 +18,10 @@
 #include "game_render.h"
 #include "game_ao.h"
 #include "level_data.h"
+#include "game_storm.h"
 #ifdef GAME_AUDIO
+#include "al_rooms.h"
+#include "walk_sounds.h"
 extern void al_audio_start(void);       /* audio thread that consumes al_mbox */
 extern void al_audio_stop(void);
 extern int al_spike_run(void);          /* after al_audio_stop: draws its own screen, returns 0 when closed, -1 if setup failed */
@@ -33,6 +36,7 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #define SPAWN_X 0.0f
 #define SPAWN_Y -19.5f                  /* corridor S, far end, facing the hall (ESTIMATE, not checked against the plan view) */
 #define SPAWN_YAW 0.0f
+#define STORM_SEED 0x5747u              /* the same seed gives the same strikes */
 
 static gv_frame_t frame;
 static gg_batch_op_t gun_op;            /* the pistol, drawn after the level */
@@ -77,6 +81,17 @@ int main(void) {
     al_mbox_reset();
     gm_state_t s; gm_init(&s, SPAWN_X, SPAWN_Y, SPAWN_YAW);
     gg_state_t gun; gg_init(&gun);
+    int sky_room = -1;                  /* the open-top room, from the audio build's rooms */
+#ifdef GAME_AUDIO
+    sky_room = al_out_room;
+#endif
+    gs_state_t storm = { 0u, 0u, GS_FRAMES, 0.0f, 0.0f };
+    if (sky_room >= 0) {
+        const float *pl = lv_room[sky_room].plan;
+        const uint32_t now = (uint32_t)(timer_us_gettime64() / 1000u);
+
+        gs_init(&storm, 0.5f * (pl[0] + pl[2]), 0.5f * (pl[1] + pl[3]), now, STORM_SEED);
+    }
     uint16_t fires = 0, prev_room = room_u16(s.room);
 #ifdef GAME_AUDIO
     al_audio_start();
@@ -137,6 +152,13 @@ int main(void) {
             al_event_t p = { AL_EV_IMPACT, (uint8_t)ph.tag, 1, ph.x, ph.y, ph.z, now_ms }; al_mbox_post(&p);
         }
         prev_fire = fire;
+        float sx;
+        float sy;
+        /* a strike: the audio side delays the thunder by its distance (walk_audio.c) */
+        if (sky_room >= 0 && gs_tick(&storm, now_ms, &sx, &sy)) {
+            al_event_t th = { AL_EV_ONESHOT, 0, WALK_SND_THUNDER, sx, sy, 0.0f, now_ms };
+            al_mbox_post(&th);
+        }
         if (room_u16(s.room) != prev_room) {
             prev_room = room_u16(s.room);
             printf("GAME: room %s\n", s.room < 0 ? "none" : lv_room[s.room].id);
@@ -145,7 +167,8 @@ int main(void) {
         al_mbox_set_listener(&l);
         uint64_t tb = timer_us_gettime64();
         gv_light_t lamp; gg_light(&gun, &lamp);
-        gv_build(&frame, &s, &lamp);
+        const gv_sky_t sky = { sky_room, sky_room >= 0 ? gs_sky(&storm) : 0.0f };
+        gv_build(&frame, &s, &lamp, &sky);
         if (frame.dropped && !warned_drop) { warned_drop = 1; printf("GAME: view buffer full, %d polygons dropped (cap %d verts, %d strips)\n", frame.dropped, GV_MAX_VERTS, GV_MAX_STRIPS); }
         ms_build = 0.9f * ms_build + 0.1f * (float)(timer_us_gettime64() - tb) * 1e-3f;
         gg_build(&gun, &s, &gun_op, &fx_tr);
