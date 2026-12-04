@@ -56,6 +56,19 @@ typedef struct {
     uint8_t p;
     uint8_t strength;
 } lv_wet_vert_t;
+/* A vertex that follows the flicker lamp: vertex v and the lamp's share of its Lh (0 for a blend
+ * point, which follows its corners). */
+typedef struct {
+    uint16_t v;
+    uint8_t d[3];
+} lv_flick_t;
+/* A vertex of the flicker lamp's fixture: vertex v, colour rgb; lamp 1: the diffuser, drawn
+ * rgb x the lamp level; lamp 0: the housing, rgb added to the ceiling colour there. */
+typedef struct {
+    uint16_t v;
+    uint8_t rgb[3];
+    uint8_t lamp;
+} lv_fixture_t;
 #define LV_PUDDLE_MAX 16
 /* A puddle on the floor of room room: n outline corners (x, y metres), anticlockwise from above,
  * star-shaped about centre c (a fan from c fills it), depth scales its wet tone. */
@@ -100,6 +113,11 @@ extern const int lv_wet_count;
 extern const lv_wet_vert_t lv_wet_vert[];
 extern const int lv_puddle_count;
 extern const lv_puddle_t lv_puddle[];
+extern const int lv_flick_count;
+extern const lv_flick_t lv_flick[];                            /* sorted by v */
+extern uint8_t lv_flick_d[][3];                                /* RAM: colour step on to off */
+extern const int lv_fixture_count;
+extern const lv_fixture_t lv_fixture[];
 extern const int lv_box_count;
 extern const lv_box_t lv_box[];
 extern const lv_ao_t lv_ao;

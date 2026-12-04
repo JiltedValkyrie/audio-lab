@@ -118,7 +118,7 @@ static int read_cfg(const char *path, float amb[3], float *gain, float sky[3], l
         else if (!strcmp(key, "sky")) {
             sscanf(line + off, "%f %f %f", &sky[0], &sky[1], &sky[2]);
         }
-        else if (!strncmp(key, "ao_", 3) || !strcmp(key, "roof_open")) continue;
+        else if (!strncmp(key, "ao_", 3) || !strcmp(key, "roof_open") || !strcmp(key, "flicker")) continue;
         else if (!strcmp(key, "lamp")) {
             lamp_t *l = &lamps[*nl];
 

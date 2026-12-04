@@ -30,6 +30,7 @@
 - [Shadow registers](modules/al-shadow.md): al_shadow copies of the voice words, write-only changes, batched flush
 - [Audio thread wake](modules/audio-wake.md): al_mbox_wait, the semaphore wake and deadlines that replace the 1 ms poll
 - [Level occlusion baked at start](modules/game-ao.md): game_ao, the start-up occlusion bake over build-time boxes; formula, cost, error, reasons
+- [Flickering corridor lamp](modules/game-flick.md): game_flick, one lamp dips in short bursts, off by default; light share, fixture, cost
 - [Muzzle-flash relief on the walls](modules/game-nmap.md): game_nmap, wall relief from the muzzle flash; axes, per-corner half vector, cap, cost
 - [Level drawing on the PVR](modules/game-render.md): game_render, headers, tiles, relief maps, list order, VRAM and TA cost, KOS path
 - [The Knock demo](modules/knock.md): cue table, engine actions, presets, screen states and cost, preview app

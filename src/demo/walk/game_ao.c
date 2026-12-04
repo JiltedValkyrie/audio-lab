@@ -68,16 +68,27 @@ static uint32_t channel(unsigned a, unsigned l, float look, float plain) {
     return (uint32_t)(shz_clampf(c, 0.0f, 255.0f) + 0.5f);
 }
 
-/* The colour of vertex vi from its light parts and an occlusion byte (255 open). */
-static uint32_t colour(int vi, unsigned byte) {
+/* The colour of vertex vi from its light parts, less dl (NULL: none) from its Lh, and an
+ * occlusion byte (255 open). */
+static uint32_t colour_less(int vi, unsigned byte, const uint8_t *dl) {
     const lv_vlit_t *p = &lv_vlit[vi];
     const float plain = sh4der_aobake_open(byte, 0);
     const float look = sh4der_aolook_share((unsigned)lv_ao.look, plain);
-    const uint32_t r = channel(p->a[0], p->l[0], look, plain);
-    const uint32_t g = channel(p->a[1], p->l[1], look, plain);
-    const uint32_t b = channel(p->a[2], p->l[2], look, plain);
+    unsigned l[3] = { p->l[0], p->l[1], p->l[2] };
+
+    for (int k = 0; k < 3 && dl; ++k) {
+        l[k] = l[k] > dl[k] ? l[k] - dl[k] : 0u;
+    }
+    const uint32_t r = channel(p->a[0], l[0], look, plain);
+    const uint32_t g = channel(p->a[1], l[1], look, plain);
+    const uint32_t b = channel(p->a[2], l[2], look, plain);
 
     return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+/* The colour of vertex vi from its light parts and an occlusion byte (255 open). */
+static uint32_t colour(int vi, unsigned byte) {
+    return colour_less(vi, byte, NULL);
 }
 
 /* Copies the boxes whose nearest point lies within reach of s into near_box; returns how many
@@ -236,5 +247,25 @@ void gao_bake(gao_stats_t *st, uint8_t *bytes) {
         }
     }
     blend_cuts(bytes);
+    wet_floor();
+}
+
+/* Writes every colour of lv_col again from bytes (see game_ao.h), less's Lh shares taken off. */
+void gao_recolour(const uint8_t *bytes, const lv_flick_t *less, int n) {
+    int next = 0;
+
+    next_cut = 0;
+    for (int vi = 0; vi < lv_vert_count; ++vi) {
+        if (is_cut(vi)) {
+            continue;
+        }
+        while (less && next < n && less[next].v < vi) {
+            ++next;
+        }
+        const uint8_t *dl = less && next < n && less[next].v == vi ? less[next].d : NULL;
+
+        lv_col[vi] = colour_less(vi, bytes ? bytes[vi] : 255u, dl);
+    }
+    blend_cuts(NULL);
     wet_floor();
 }

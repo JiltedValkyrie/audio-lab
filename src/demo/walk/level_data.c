@@ -6160,6 +6160,15 @@ const lv_puddle_t lv_puddle[2] = {   /* puddles: room, corner count, centre, dep
     { 7, 14, {15.5,0.15}, 1.00f, { {16.2648,0.15}, {16.2603,0.4429}, {16.1086,0.7605}, {15.7346,0.9722}, {15.2663,0.969}, {14.9667,0.685}, {14.826,0.4097}, {14.8072,0.15}, {14.7679,-0.132}, {14.9187,-0.4331}, {15.2691,-0.6592}, {15.7314,-0.6609}, {16.0265,-0.3782}, {16.1571,-0.1032}, {0,0}, {0,0} } },   /* entry */
     { 7, 12, {19.3,6.6}, 0.88f, { {19.7749,6.6}, {19.7702,6.8468}, {19.5364,6.9723}, {19.3,7.026}, {19.0454,7.0009}, {18.8435,6.8396}, {18.8881,6.6}, {18.9445,6.4134}, {19.0137,6.1491}, {19.3,6.1123}, {19.5145,6.2623}, {19.6986,6.3908}, {0,0}, {0,0}, {0,0}, {0,0} } },   /* east */
 };
+const int lv_flick_count = 0;
+const lv_flick_t lv_flick[1] = {   /* vertices that follow the flicker lamp, by vertex: its share of Lh (0 for a blend point) */
+    { 0, {0,0,0} },
+};
+uint8_t lv_flick_d[1][3];   /* RAM: each listed vertex's colour step from the lamp on to off, written at start */
+const int lv_fixture_count = 0;
+const lv_fixture_t lv_fixture[1] = {   /* the flicker lamp's fixture: vertex, colour, 1 = the diffuser (colour x lamp level), 0 = the housing (added) */
+    { 0, {0,0,0}, 0 },
+};
 const int lv_box_count = 582;
 const lv_box_t lv_box[582] = {   /* occluder boxes for the start-up occlusion bake: low corner, high corner (metres) */
     { {-1,7,4}, {0,7.0833,4.01} },

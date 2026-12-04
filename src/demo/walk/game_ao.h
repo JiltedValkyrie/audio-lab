@@ -12,6 +12,7 @@
 #ifndef GAME_AO_H
 #define GAME_AO_H
 #include <stdint.h>
+#include "level_data.h"
 
 #define GAO_INSET    0.05f      /* metres from the vertex toward its face middle: sample point */
 #define GAO_DEEP     0.3f       /* share of the way to the face middle of the second try, for a
@@ -31,5 +32,10 @@ typedef struct {
  * bytes (may be NULL, lv_vert_count entries) gets each vertex's byte, 255 open .. 0 closed.
  * With lv_ao.on 0 the colours are the plain tones (A), no ray is cast and every byte is 255. */
 void gao_bake(gao_stats_t *st, uint8_t *bytes);
+
+/* Writes every colour of lv_col again from the bytes gao_bake gave (NULL: all open), no ray
+ * cast: the Lh of each vertex of less (n entries, sorted by vertex) less its share d, then the
+ * cut points and the wet floor as gao_bake does. less NULL gives gao_bake's colours again. */
+void gao_recolour(const uint8_t *bytes, const lv_flick_t *less, int n);
 
 #endif

@@ -36,8 +36,9 @@ RECTS = {"R01": (-10, 19, 10, 30), "R02": (-21, 1, -13, 10), "R03": (13, -1, 21,
 TAGS = ["concrete", "plaster", "wood", "carpet", "tile", "metal", "water"]   # surface tag = index; the table the engine gets for AL_EV_STEP / AL_EV_IMPACT
 ORDER = ["R01", "R02", "R03", "R04", "R05", "J06", "C07", "C08", "C09", "C10"]
 
-def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
-    """Host C tool tools/level_ao.c (pinned sh4der-pvr raytri.h), built here with the host gcc and run on a scratch file: V x 6 bytes (A rgb, Lh rgb)."""
+def run_level_ao(np, pos, nrm, mid, base, tri, cfg, drop=None):
+    """Host C tool tools/level_ao.c (pinned sh4der-pvr raytri.h), built here with the host gcc and run on a scratch file: V x 6 bytes (A rgb, Lh rgb).
+    drop: the name of a lamp to leave out (a copy of the cfg without its line, in the working folder)."""
     import subprocess, shutil, cfg as cfgmod
     here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
     pin = os.environ.get("SH4DER") or os.path.join(root, "third_party", "sh4der-pvr")
@@ -54,6 +55,11 @@ def run_level_ao(np, pos, nrm, mid, base, tri, cfg):
     r = subprocess.run(cc, capture_output=True, text=True, env=env)
     if r.returncode: raise SystemExit("level_ao build failed (%d): %s%s" % (r.returncode, r.stdout, r.stderr))
     inp = os.path.join(tmp, "in.bin"); outp = os.path.join(tmp, "out.bin")
+    if drop:
+        kept = [ln for ln in open(cfg, encoding="utf-8") if ln.split("#")[0].split()[:1] != ["lamp"] or ln.split("#")[0].split()[-1] != drop]
+        cfg = os.path.join(tmp, "lights_without_%s.cfg" % drop)
+        with open(cfg, "w", encoding="utf-8", newline="\n") as f:
+            f.writelines(kept)
     with open(inp, "wb") as f:
         f.write(np.array([len(pos), len(tri)], np.uint32).tobytes())
         f.write(np.hstack([pos, nrm, mid, base]).astype(np.float32).tobytes()); f.write(tri.astype(np.float32).tobytes())
@@ -82,6 +88,33 @@ def read_ao_cfg(path):
         elif w[0] == "roof_open": s["roof_open"] |= set(w[1:])
     if not (0 < s["rays"] <= 64 and s["reach"] > 0): raise SystemExit("ao_rays 1..64 (game_ao.c GAO_RAYS_MAX), ao_reach above 0")
     return s
+
+FIX_HALF = (0.60, 0.075)    # the flicker lamp's fixture: half length (x) and half width (y) of the lit diffuser, metres
+FIX_RIM = 0.04              # the housing round it is this much larger every side
+FIX_DROP = (0.010, 0.005)   # diffuser and housing this far under the ceiling
+FIX_COLOUR, FIX_CAP = (226, 238, 255), 0.80     # the diffuser: a cool white at 80 %
+FIX_LIFT = 8                # the housing: the ceiling's own colour there plus this a channel
+
+def read_flicker(path):
+    """The flicker key of the light cfg: (name, x, y, z) of the lamp named by "flicker NAME", or None (the key absent: no flicker, no fixture)."""
+    name, lamps = None, {}
+    for ln in open(path, encoding="utf-8"):
+        w = ln.split("#")[0].split()
+        if not w: continue
+        if w[0] == "flicker": name = w[1]
+        elif w[0] == "lamp" and len(w) >= 9: lamps[w[8]] = tuple(float(x) for x in w[1:4])
+    if name is None: return None
+    if name not in lamps: raise SystemExit("flicker %s: no lamp of that name in %s" % (name, path))
+    return (name,) + lamps[name]
+
+def fixture_faces(lamp, ceil_z):
+    """The flicker lamp's fixture on the ceiling over it: [(points, kind)], the housing first, then the diffuser; kind "lift" or "lamp". Facing down."""
+    out = []
+    for kind, rim, drop in (("lift", FIX_RIM, FIX_DROP[1]), ("lamp", 0.0, FIX_DROP[0])):
+        hx, hy, z = FIX_HALF[0] + rim, FIX_HALF[1] + rim, ceil_z - drop
+        x, y = lamp[1], lamp[2]
+        out.append(([(x - hx, y - hy, z), (x - hx, y + hy, z), (x + hx, y + hy, z), (x + hx, y - hy, z)], kind))
+    return out
 
 def _area(P):
     return abs(sum(P[i][0] * P[(i + 1) % len(P)][1] - P[(i + 1) % len(P)][0] * P[i][1] for i in range(len(P)))) / 2
@@ -511,6 +544,8 @@ def main(a):
     used = {}
     nsplit = [0, 0]
     parents, cuts, wet_verts, puddles, patch_blend = [], [], [], [], []
+    flick = read_flicker(lights) if lit_on else None
+    fix_blend, fixtures, no_ray = [], [], set()
     room_puddles = {}
     for name, centre, depth, outer, inner in level_sky.puddle_rings():     # the yard's puddles (tools/level_sky.py): each in the room holding its centre
         cx_, cy_ = centre
@@ -525,7 +560,7 @@ def main(a):
         for f in m["faces"]:
             p, n = face_normal(r, f, cx)
             own.append((p, n, [m["colors"][i] for i in range(f["v"], f["v"] + f["n"])], f["mat"]))
-        whole, floors = [], []
+        whole, floors, ceilings = [], [], []
         for p, n, cols, mat in own + sealed.get(r["id"], []):      # its own faces, then the mirrored walls it sees from behind
             mname = d["materials"][mat]["name"]
             parts_ = split_panels(mname, n, p, cols, lambda q, mname=mname, n=n, rid=r["id"]: face_tex(mname, n, q, rid)[0])
@@ -558,6 +593,8 @@ def main(a):
             faces.append((len(verts) - len(p) - v0, len(p), n, dd, tex))
             if n[2] > 0.7 and max(abs(q[2]) for q in p) < 0.05:
                 floors.append((p, len(verts) - len(p), mat, cols))
+            if n[2] < -0.7:
+                ceilings.append((p, len(verts) - len(p)))
             if not (r["id"] in ao["roof_open"] and (n[2] < -0.7 or min(q[2] for q in p) > 3.9)):
                 occl.append((p, n))
         for pi, centre, outer, inner in room_puddles.get(r["id"], []):     # puddle patches: over the floor, not occluders
@@ -584,10 +621,27 @@ def main(a):
                 verts.append((p[k], 0xFF000000 | (c[0] << 16) | (c[1] << 8) | c[2]))
                 uvs.append((0, 0))
             faces.append((len(verts) - len(p) - v0, len(p), n, dd, 0))
+        if flick and RECTS[r["id"]][0] <= flick[1] <= RECTS[r["id"]][2] and RECTS[r["id"]][1] <= flick[2] <= RECTS[r["id"]][3]:
+            above = [c for c in ceilings if plan_holds(c[0], flick[1:3])]       # the flicker lamp's fixture: on the ceiling over it, not an occluder, no lamp ray
+            assert above, "flicker %s: no ceiling face over the lamp in room %s" % (flick[0], r["id"])
+            cp, cv = above[0]
+            for p, kind in fixture_faces(flick, cp[0][2]):
+                for q in p:
+                    gi = len(verts)
+                    if kind == "lift":     # the lamp sits on a vertex row: each corner blends from the ceiling face that holds it
+                        hp, hv = next((c for c in ceilings if plan_holds(c[0], q[:2])), (cp, cv))
+                        fix_blend.append((gi, [(hv + c, w) for c, w in old_blend(hp, (q[0], q[1], hp[0][2]))]))
+                        fixtures.append((gi, (FIX_LIFT,) * 3, 0))
+                    else:
+                        fixtures.append((gi, tuple(int(round(c * FIX_CAP)) for c in FIX_COLOUR), 1))
+                    verts.append((q, 0xFF000000 | (FIX_COLOUR[0] << 16) | (FIX_COLOUR[1] << 8) | FIX_COLOUR[2]))
+                    uvs.append((0, 0))
+                no_ray.add(len(faces))
+                faces.append((len(verts) - len(p) - v0, len(p), (0.0, 0.0, -1.0), p[0][2], 0))
         rinfo.append((v0, len(verts) - v0, f0, len(faces) - f0))
     print("panel walls cut at the %g m lines: %d faces into %d pieces" % (PANEL_M, nsplit[0], nsplit[1]))
     print("puddle patches: %d puddles, %d vertices over the floor" % (len(puddles), len(wet_verts)))
-    blend = list(patch_blend)
+    blend = list(patch_blend) + fix_blend
     for gi, par, q in cuts:
         bw = old_blend(par["p"], q)
         assert all(w == 0 or c in par["corner"] for c, w in bw), "a cut face corner has no piece vertex"
@@ -596,6 +650,7 @@ def main(a):
     print("cut points that take the whole face's blend: %d" % len(blend))
     print("faces by tile: %s" %", ".join("%s %d" % (k or "none", v) for k, v in sorted(used.items(), key=lambda kv: str(kv[0]))))
     boxes = level_boxes(occl) if lit_on else []
+    flick_rows = []
     parts = [((v[1] >> 16) & 255, (v[1] >> 8) & 255, v[1] & 255, 0, 0, 0) for v in verts]      # --flat: the tone as A, no lamp part
     if lit_on:      # the light parts per vertex (tools/level_ao.c); the occlusion is the game's, at start
         import numpy as np
@@ -607,11 +662,30 @@ def main(a):
                 nrm[g:g + cnt] = nn
                 pp = [verts[g + k][0] for k in range(cnt)]
                 mid[g:g + cnt] = np.mean(pp, axis=0)
+                if fi in no_ray:        # the fixture casts no shadow of the lamp under it
+                    continue
                 for k in range(1, cnt - 1):
                     tr.append([pp[0], pp[k], pp[k + 1]])
         pos = np.array([v[0] for v in verts]); base = np.array([[(v[1] >> 16) & 255, (v[1] >> 8) & 255, v[1] & 255] for v in verts], float)
         lit = run_level_ao(np, pos, nrm, mid, base, np.array(tr, np.float32), lights)
         parts = [tuple(int(x) for x in lit[k]) for k in range(len(verts))]
+        if flick:       # the flicker lamp's own share of Lh: a second run without it
+            off = run_level_ao(np, pos, nrm, mid, base, np.array(tr, np.float32), lights, drop=flick[0])
+            dl = {k: tuple(max(0, int(lit[k][3 + c]) - int(off[k][3 + c])) for c in range(3)) for k in range(len(verts))}
+            fixed = {gi for gi, _, _ in fixtures}
+            blended = {gi: [c for c, w in bw if w] for gi, bw in blend}
+            listed = {k for k in range(len(verts)) if k not in blended and k not in fixed and any(dl[k])}
+            grown = True
+            while grown:        # a blend point follows its corners: listed when any corner is
+                grown = False
+                for gi, cs in blended.items():
+                    if gi not in listed and gi not in fixed and any(c in listed for c in cs):
+                        listed.add(gi)
+                        grown = True
+            flick_rows = [(k, (0, 0, 0) if k in blended else dl[k]) for k in sorted(listed)]
+            print("flicker %s: %d vertices follow it (%d own, %d blended), Lh share max %d; fixture %d vertices" % (
+                flick[0], len(flick_rows), sum(1 for k in listed if k not in blended), sum(1 for k in listed if k in blended),
+                max(max(d_) for _, d_ in flick_rows), len(fixtures)))
     segs, sfirst = [], []
     for r in rooms:
         sfirst.append(len(segs))
@@ -686,6 +760,17 @@ def main(a):
         w("    { %d, %d, {%g,%g}, %.2ff, { %s } },   /* %s */" % (ri, len(outer), centre[0], centre[1], depth, ", ".join("{%g,%g}" % (round(q[0], 4), round(q[1], 4)) for q in pts), name))
     if not puddles:
         w("    { 0, 0, {0,0}, 0.0f, { {0,0} } },")
+    w("};")
+    w("const int lv_flick_count = %d;" % len(flick_rows))
+    w("const lv_flick_t lv_flick[%d] = {   /* vertices that follow the flicker lamp, by vertex: its share of Lh (0 for a blend point) */" % max(1, len(flick_rows)))
+    for k in range(0, max(1, len(flick_rows)), 6):
+        w("    " + " ".join("{ %d, {%d,%d,%d} }," % (v, *d_) for v, d_ in (flick_rows[k:k + 6] or [(0, (0, 0, 0))])))
+    w("};")
+    w("uint8_t lv_flick_d[%d][3];   /* RAM: each listed vertex's colour step from the lamp on to off, written at start */" % max(1, len(flick_rows)))
+    w("const int lv_fixture_count = %d;" % len(fixtures))
+    w("const lv_fixture_t lv_fixture[%d] = {   /* the flicker lamp's fixture: vertex, colour, 1 = the diffuser (colour x lamp level), 0 = the housing (added) */" % max(1, len(fixtures)))
+    for gi, rgb, lamp in (fixtures or [(0, (0, 0, 0), 0)]):
+        w("    { %d, {%d,%d,%d}, %d }," % (gi, *rgb, lamp))
     w("};")
     w("const int lv_box_count = %d;" % len(boxes))
     w("const lv_box_t lv_box[%d] = {   /* occluder boxes for the start-up occlusion bake: low corner, high corner (metres) */" % max(1, len(boxes)))

@@ -20,6 +20,7 @@
 #include "game_ao.h"
 #include "level_data.h"
 #include "game_storm.h"
+#include "game_flick.h"
 #ifdef GAME_AUDIO
 #include "al_rooms.h"
 #include "walk_sounds.h"
@@ -38,6 +39,7 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #define SPAWN_Y -19.5f                  /* corridor S, far end, facing the hall (ESTIMATE, not checked against the plan view) */
 #define SPAWN_YAW 0.0f
 #define STORM_SEED 0x5747u              /* the same seed gives the same strikes */
+#define FLICK_SEED 0x464Cu              /* the same seed gives the same lamp bursts */
 
 static gv_frame_t frame;
 static gg_batch_op_t gun_op;            /* the pistol, drawn after the level */
@@ -75,9 +77,18 @@ int main(void) {
     {
         gao_stats_t ao;
         const uint64_t t_ao = timer_us_gettime64();
-        gao_bake(&ao, NULL);                /* the level's occlusion and vertex colours, once, before the first frame */
-        printf("AO: %u verts %u boxes %lu box tests %u ms (near max %u, over cap %u, second try %u)\n", ao.verts, ao.boxes, ao.tests,
-               (unsigned)((timer_us_gettime64() - t_ao) / 1000u), ao.near_max, ao.overflow, ao.deep);
+        uint8_t *ao_bytes = lv_flick_count ? (uint8_t *)malloc((size_t)lv_vert_count) : NULL;
+        gao_bake(&ao, ao_bytes);            /* occlusion and vertex colours, once */
+        printf("AO: %u verts %u boxes %lu box tests %u ms (near max %u, over cap %u, second %u)\n",
+               ao.verts, ao.boxes, ao.tests, (unsigned)((timer_us_gettime64() - t_ao) / 1000u),
+               ao.near_max, ao.overflow, ao.deep);
+        const uint64_t t_fl = timer_us_gettime64();
+        const int flick_n = gfl_init(ao_bytes);   /* flicker lamp steps and fixture */
+        free(ao_bytes);
+        if (flick_n) {
+            printf("FLICK: %d verts follow the lamp, fixture %d verts, %u us\n",
+                   flick_n, lv_fixture_count, (unsigned)(timer_us_gettime64() - t_fl));
+        }
     }
     printf("GAME: VRAM free %lu KB (%lu B) at start\n", (unsigned long)(pvr_mem_available() / 1000u), (unsigned long)pvr_mem_available());
     al_mbox_reset();
@@ -94,6 +105,8 @@ int main(void) {
 
         gs_init(&storm, 0.5f * (pl[0] + pl[2]), 0.5f * (pl[1] + pl[3]), now, STORM_SEED);
     }
+    gfl_state_t flick;
+    gfl_start(&flick, (uint32_t)(timer_us_gettime64() / 1000u), FLICK_SEED);
     uint16_t fires = 0, prev_room = room_u16(s.room);
 #ifdef GAME_AUDIO
     al_audio_start();
@@ -170,6 +183,7 @@ int main(void) {
         uint64_t tb = timer_us_gettime64();
         gv_light_t lamp; gg_light(&gun, &lamp);
         const gv_sky_t sky = { sky_room, sky_room >= 0 ? gs_sky(&storm) : 0.0f };
+        gfl_tick(&flick, now_ms);           /* flicker lamp: colours move when its level changes */
         const int mirror = gmi_layer_build(&layer, &s) > 0;
         if (mirror && !GMI_LAG) {
             gr_mirror(&frame, &s, &sky);    /* own scene; this frame's build reuses the buffer */

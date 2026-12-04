@@ -60,6 +60,10 @@ This is the same formula as the earlier one-step PC bake (`amb x ao^s + lamps x 
 - **Why:** the first cut sampled every cut point on its own. That gave each panel its own darkening, and at the panel lines the shade changed slope; with the bright top band of C07 it read as banding. A smooth wall reads better than a panel-wise one, so a cut point keeps the old blend.
 - **Seams:** the pieces of one face give a shared cut point the same recipe, so the same colour. Where two whole faces meet on a plane each blends its own corners, as two faces did before the cut.
 
+## Colour pass again (gao_recolour)
+
+`gao_bake(st, bytes)` can hand back the occlusion byte of every vertex (`bytes`, `lv_vert_count` bytes; NULL: not kept). `gao_recolour(bytes, less, n)` then redoes the colour pass from those bytes without new rays: every vertex that casts its own light, then the cut-point blends, then the wet floor. With a list (`lv_flick_t`, sorted by vertex) it takes each listed vertex's Lh share off first; with NULL it gives the colours `gao_bake` made. The flickering lamp uses it twice at start to find its colour steps ([Flickering corridor lamp](game-flick.md)).
+
 ## Walls seen from behind
 
 A face is drawn from its front only. Where a wall face's back lies inside another room and that room has no face of its own over the spot, the other room would see a hole. `seal_walls` in `level_bake.py` adds a mirrored copy of such a face to that room. In the level up to export v5c this is 2 faces: room R05's wall at x = 1, y -15..-13, which closed a 2 m gap in corridor C08's east wall next to the closet door (seen on the right from the spawn point). That gap was in the level data from export v4 on, so images b7 and b8 show it too.
