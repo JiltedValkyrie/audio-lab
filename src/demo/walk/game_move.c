@@ -76,26 +76,29 @@ void gm_update(gm_state_t *s, const gm_input_t *in, float dt) {
     if (r != s->room) { s->room = r; s->visible = r < 0 ? 0 : gm_visible(r, 2, 0); }
 }
 
-/* 1 if plan point (x, y) m lies inside a puddle outline of room room (lv_puddle), else 0. */
+/* 1 if plan point (x, y) m lies left of or on the line a -> b, else 0. */
+static int left_of(const float *a, const float *b, float x, float y) {
+    const shz_vec2_t edge = shz_vec2_init(b[0] - a[0], b[1] - a[1]);
+
+    return shz_vec2_cross(edge, shz_vec2_init(x - a[0], y - a[1])) >= 0.0f;
+}
+
+/* 1 if plan point (x, y) m lies inside a puddle of room room (lv_puddle), else 0. An outline is
+ * star-shaped about its centre, so it is the fan of triangles centre, corner k, corner k + 1. */
 static int in_puddle(float x, float y, int room) {
     for (int i = 0; i < lv_puddle_count; ++i) {
         const lv_puddle_t *p = &lv_puddle[i];
-        int k = 0;
 
         if (p->room != room) {
             continue;
         }
-        for (; k < p->n; ++k) {
+        for (int k = 0; k < p->n; ++k) {
             const float *a = p->xy[k];
             const float *b = p->xy[(k + 1) % p->n];
-            const shz_vec2_t edge = shz_vec2_init(b[0] - a[0], b[1] - a[1]);
 
-            if (shz_vec2_cross(edge, shz_vec2_init(x - a[0], y - a[1])) < 0.0f) {
-                break;
+            if (left_of(p->c, a, x, y) && left_of(a, b, x, y) && left_of(b, p->c, x, y)) {
+                return 1;
             }
-        }
-        if (k == p->n) {
-            return 1;
         }
     }
     return 0;

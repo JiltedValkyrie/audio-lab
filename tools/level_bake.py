@@ -223,7 +223,7 @@ def face_tex(matname, n, p, room):
     return name, [(int(round((u - ou) * 256)), int(round((v - ov) * 256))) for u, v in zip(us, vs)]
 
 PANEL_M = 2.0       # a wall panel: one tile repeat (REPEAT_M default), the grid panel_tile picks a tile for
-PUDDLE_MAX = 8      # corners an outline may have: lv_puddle_t's size (level_data.h LV_PUDDLE_MAX)
+PUDDLE_MAX = 16     # corners an outline may have: lv_puddle_t's size (level_data.h LV_PUDDLE_MAX)
 
 def clip_axis(p, cols, k, c, keep_low):
     """Sutherland-Hodgman clip of a convex polygon p (with vertex colours cols) to coordinate k <= c (keep_low) or >= c.
@@ -344,62 +344,28 @@ def old_blend(p, q):
         return list(zip(t, w))
     raise SystemExit("a cut point %s lies outside the face it was cut from" % (q,))
 
-def clip_half(p, cols, a, b, keep_left):
-    """Clip of a convex polygon p (vertex colours cols) to the left (keep_left) or right of the plan line a -> b (x y only; z and colour are
-    interpolated). Returns the kept polygon and its colours."""
-    def side(q):
-        return (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
-    def inside(q):
-        return side(q) >= -1e-9 if keep_left else side(q) <= 1e-9
-    op, oc = [], []
-    for i in range(len(p)):
-        u, w = p[i], p[(i + 1) % len(p)]
-        cu, cw = cols[i], cols[(i + 1) % len(p)]
-        if inside(u):
-            op.append(u)
-            oc.append(cu)
-        su, sw = side(u), side(w)
-        if inside(u) != inside(w) and abs(su - sw) > 1e-12:
-            t = su / (su - sw)
-            op.append([u[j] + (w[j] - u[j]) * t for j in range(3)])
-            oc.append([int(round(cu[j] + (cw[j] - cu[j]) * t)) for j in range(3)])
-    return op, oc
+PUDDLE_LIFT = 0.01  # metres a puddle patch lies above the floor: the patch draws over the floor by depth alone
 
-def plan_area(p):
-    return 0.5 * abs(sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1] for i in range(len(p))))
+def puddle_faces(centre, outer, inner):
+    """The patch of one puddle (level_sky.puddle_rings), PUDDLE_LIFT above the floor, anticlockwise from above: fan triangles from the centre to
+    the inner ring (wet in full) and band quads from the inner ring to the outer (wet easing to half at the outline, a soft edge). Returns
+    [(points, strengths)], a strength 0..255 a corner: 255 full wet, the outer ring 255 x (1 - RIM_SHARE)."""
+    z, n = PUDDLE_LIFT, len(outer)
+    full = 255
+    rim = int(round(255 * (1.0 - level_sky.RIM_SHARE)))
+    c = (centre[0], centre[1], z)
+    fan, band = [], []
+    for k in range(n):
+        i0, i1 = (*inner[k], z), (*inner[(k + 1) % n], z)
+        o0, o1 = (*outer[k], z), (*outer[(k + 1) % n], z)
+        fan.append(([c, i0, i1], [full, full, full]))
+        band.append(([i0, o0, o1, i1], [full, rim, rim, full]))
+    return fan + band
 
-def puddle_cut(p, cols, outline):
-    """A floor face cut by one convex puddle outline (anticlockwise). Returns ([dry pieces], wet piece or None): each piece (points, colours).
-    A face the outline misses comes back whole and dry; a face wholly inside comes back whole and wet."""
-    rest, dry = (p, cols), []
-    for i in range(len(outline)):
-        a, b = outline[i], outline[(i + 1) % len(outline)]
-        out = clip_half(*rest, a, b, False)
-        if len(out[0]) >= 3 and plan_area(out[0]) > 1e-6:
-            dry.append(out)
-        rest = clip_half(*rest, a, b, True)
-        if len(rest[0]) < 3 or plan_area(rest[0]) <= 1e-6:
-            return [(p, cols)], None
-    return dry, rest
-
-def wet_pieces(n, p, cols, outlines):
-    """A face cut by every puddle outline it meets: [(points, colours, wet)], 3 or 4 corners each. Only an upward face (a floor) is cut."""
-    if n[2] < 0.7 or max(abs(q[2]) for q in p) > 0.05:
-        return [(p, cols, False)]
-    pieces = [(p, cols, False)]
-    for outline in outlines:
-        nxt = []
-        for q, qc, wet in pieces:
-            if wet:
-                nxt.append((q, qc, True))
-                continue
-            dry, w = puddle_cut(q, qc, outline)
-            nxt += [(a, ac, False) for a, ac in dry]
-            if w is not None:
-                nxt.append((w[0], w[1], True))
-        pieces = nxt
-    return [(a, ac, wet) for q, qc, wet in pieces for a, ac in fan_quads(q, qc)]
-
+def plan_holds(p, q):
+    """Whether convex polygon p (either turn) holds plan point q (x y only, edges included)."""
+    s = [(p[(i + 1) % len(p)][0] - p[i][0]) * (q[1] - p[i][1]) - (p[(i + 1) % len(p)][1] - p[i][1]) * (q[0] - p[i][0]) for i in range(len(p))]
+    return min(s) >= -1e-9 or max(s) <= 1e-9
 def stain_scale(room, n, p):
     """Colour scale of each vertex for the hall stain: STAIN's scale on the top corners of its panels, 1 elsewhere."""
     s_room, s_ax, s_plane, s_x, s_z, k = STAIN
@@ -544,16 +510,14 @@ def main(a):
     print("door jambs and thresholds: %d quads (%s)" % (sum(len(v) for v in detail.values()), ", ".join("%s %d" % (k, len(v)) for k, v in sorted(detail.items()))))
     used = {}
     nsplit = [0, 0]
-    nwet = [0, 0]
-    parents, cuts, wet_verts, puddles = [], [], [], []
+    parents, cuts, wet_verts, puddles, patch_blend = [], [], [], [], []
     room_puddles = {}
-    for name, outline in level_sky.PUDDLES:        # the yard's puddles (tools/level_sky.py): each in the room whose plan rect holds its middle
-        mx = sum(q[0] for q in outline) / len(outline)
-        my = sum(q[1] for q in outline) / len(outline)
-        rid = [k for k in ORDER if RECTS[k][0] <= mx <= RECTS[k][2] and RECTS[k][1] <= my <= RECTS[k][3]][0]
-        assert len(outline) <= PUDDLE_MAX, "puddle %s: %d corners, lv_puddle_t holds %d" % (name, len(outline), PUDDLE_MAX)
-        room_puddles.setdefault(rid, []).append(outline)
-        puddles.append((name, idx[rid], outline))
+    for name, centre, depth, outer, inner in level_sky.puddle_rings():     # the yard's puddles (tools/level_sky.py): each in the room holding its centre
+        cx_, cy_ = centre
+        rid = [k for k in ORDER if RECTS[k][0] <= cx_ <= RECTS[k][2] and RECTS[k][1] <= cy_ <= RECTS[k][3]][0]
+        assert len(outer) <= PUDDLE_MAX, "puddle %s: %d corners, lv_puddle_t holds %d" % (name, len(outer), PUDDLE_MAX)
+        room_puddles.setdefault(rid, []).append((len(puddles), centre, outer, inner))
+        puddles.append((name, idx[rid], centre, depth, outer))
     for r in rooms:
         m = r["mesh"]; v0 = len(verts); f0 = len(faces)
         cx = [(r["bounds_min"][k] + r["bounds_max"][k]) / 2 for k in range(3)]
@@ -561,24 +525,19 @@ def main(a):
         for f in m["faces"]:
             p, n = face_normal(r, f, cx)
             own.append((p, n, [m["colors"][i] for i in range(f["v"], f["v"] + f["n"])], f["mat"]))
-        whole = []
+        whole, floors = [], []
         for p, n, cols, mat in own + sealed.get(r["id"], []):      # its own faces, then the mirrored walls it sees from behind
             mname = d["materials"][mat]["name"]
-            parts_ = [(q, qc, False) for q, qc in split_panels(mname, n, p, cols, lambda q, mname=mname, n=n, rid=r["id"]: face_tex(mname, n, q, rid)[0])]
+            parts_ = split_panels(mname, n, p, cols, lambda q, mname=mname, n=n, rid=r["id"]: face_tex(mname, n, q, rid)[0])
             if len(parts_) > 1:
                 nsplit[0] += 1
                 nsplit[1] += len(parts_)
-            elif room_puddles.get(r["id"]):
-                parts_ = wet_pieces(n, p, cols, room_puddles[r["id"]])
-                if len(parts_) > 1:
-                    nwet[0] += 1
-                    nwet[1] += len(parts_)
             par = None
             if len(parts_) > 1:
-                par = {"p": p, "corner": {}, "wet_cut": any(w for _, _, w in parts_), "occl": False}
+                par = {"p": p, "corner": {}}
                 parents.append(par)
-            whole += [(q, n, qc, mat, par, wet) for q, qc, wet in parts_]
-        for p, n, cols, mat, par, wet in whole:
+            whole += [(q, n, qc, mat, par) for q, qc in parts_]
+        for p, n, cols, mat, par in whole:
             if par is not None:         # a piece of a cut face: its corners at the face's own corners keep their colour, the rest blend them
                 for k, q in enumerate(p):
                     key = tuple(round(x, 4) for x in q)
@@ -597,16 +556,28 @@ def main(a):
                 uvs.append(uv[k])
             assert 3 <= len(p) <= 4, "room %s: a face with %d corners; lv_face_t and game_view.c take 3 or 4" % (r["id"], len(p))
             faces.append((len(verts) - len(p) - v0, len(p), n, dd, tex))
-            if wet:
-                wet_verts.extend(range(len(verts) - len(p), len(verts)))
-            occ_p = p
-            if par is not None and par["wet_cut"]:
-                if par["occl"]:         # a floor cut by a puddle: one occluder for the whole face (its slanted cuts would only add stepped boxes)
-                    continue
-                par["occl"] = True
-                occ_p = par["p"]
-            if not (r["id"] in ao["roof_open"] and (n[2] < -0.7 or min(q[2] for q in occ_p) > 3.9)):
-                occl.append((occ_p, n))
+            if n[2] > 0.7 and max(abs(q[2]) for q in p) < 0.05:
+                floors.append((p, len(verts) - len(p), mat, cols))
+            if not (r["id"] in ao["roof_open"] and (n[2] < -0.7 or min(q[2] for q in p) > 3.9)):
+                occl.append((p, n))
+        for pi, centre, outer, inner in room_puddles.get(r["id"], []):     # puddle patches: over the floor, not occluders
+            under = [f for f in floors if plan_holds(f[0], centre)]
+            assert under, "puddle %s: no floor face under its centre" % puddles[pi][0]
+            mat = under[0][2]
+            for p, strength in puddle_faces(centre, outer, inner):
+                name, uv = face_tex(d["materials"][mat]["name"], (0.0, 0.0, 1.0), p, r["id"])
+                for k, q in enumerate(p):
+                    fl = [f for f in floors if plan_holds(f[0], q)]
+                    assert fl, "puddle %s: corner %s over no floor face" % (puddles[pi][0], q)
+                    fp, fv, _, fc = fl[0]
+                    bw = old_blend(fp, (q[0], q[1], fp[0][2]))
+                    gi = len(verts)
+                    patch_blend.append((gi, [(fv + c, w) for c, w in bw]))
+                    wet_verts.append((gi, pi, strength[k]))
+                    verts.append((q, 0xFF000000 | (fc[0][0] << 16) | (fc[0][1] << 8) | fc[0][2]))
+                    uvs.append(uv[k])
+                used[name] = used.get(name, 0) + 1
+                faces.append((len(verts) - len(p) - v0, len(p), (0.0, 0.0, 1.0), -PUDDLE_LIFT, tile_id(name)))
         for p, n, cols in detail.get(r["id"], []):                  # jambs and thresholds: untextured, not occluders
             dd = -sum(n[k] * p[0][k] for k in range(3))
             for k, c in enumerate(cols):
@@ -615,8 +586,8 @@ def main(a):
             faces.append((len(verts) - len(p) - v0, len(p), n, dd, 0))
         rinfo.append((v0, len(verts) - v0, f0, len(faces) - f0))
     print("panel walls cut at the %g m lines: %d faces into %d pieces" % (PANEL_M, nsplit[0], nsplit[1]))
-    print("floors cut by %d puddle outlines: %d faces into %d pieces, %d wet vertices" % (len(puddles), nwet[0], nwet[1], len(wet_verts)))
-    blend = []
+    print("puddle patches: %d puddles, %d vertices over the floor" % (len(puddles), len(wet_verts)))
+    blend = list(patch_blend)
     for gi, par, q in cuts:
         bw = old_blend(par["p"], q)
         assert all(w == 0 or c in par["corner"] for c, w in bw), "a cut face corner has no piece vertex"
@@ -697,20 +668,20 @@ def main(a):
     if not blend:
         w("    { 0, {0,0,0}, {0,0,0} },")
     w("};")
-    w("const lv_wet_t lv_wet = { %.2ff, %.2ff, {%d,%d,%d} };   /* the wet floor inside a puddle: colour x scale, then share of the way to the tint */"
+    w("const lv_wet_t lv_wet = { %.2ff, %.2ff, {%d,%d,%d} };   /* the wet floor at depth 1: colour x scale, then share of the way to the tint */"
       % ((level_sky.WET_SCALE, level_sky.WET_TINT_SHARE) + tuple(level_sky.WET_TINT)))
     w("const int lv_wet_count = %d;" % len(wet_verts))
-    w("const uint16_t lv_wet_vert[%d] = {   /* vertices of the floor pieces inside a puddle */" % max(1, len(wet_verts)))
-    for k in range(0, max(1, len(wet_verts)), 16):
-        w("    " + " ".join("%d," % v for v in (wet_verts[k:k + 16] or [0])))
+    w("const lv_wet_vert_t lv_wet_vert[%d] = {   /* puddle patch vertices: vertex, puddle, strength (255 full wet) */" % max(1, len(wet_verts)))
+    for k in range(0, max(1, len(wet_verts)), 6):
+        w("    " + " ".join("{ %d, %d, %d }," % e for e in (wet_verts[k:k + 6] or [(0, 0, 0)])))
     w("};")
     w("const int lv_puddle_count = %d;" % len(puddles))
-    w("const lv_puddle_t lv_puddle[%d] = {   /* puddle outlines on the floor z = 0: room, corner count, x y anticlockwise from above, convex */" % max(1, len(puddles)))
-    for name, ri, outline in puddles:
-        pts = list(outline) + [(0.0, 0.0)] * (PUDDLE_MAX - len(outline))
-        w("    { %d, %d, { %s } },   /* %s */" % (ri, len(outline), ", ".join("{%g,%g}" % q for q in pts), name))
+    w("const lv_puddle_t lv_puddle[%d] = {   /* puddles: room, corner count, centre, depth, outline x y anticlockwise from above, star-shaped about the centre */" % max(1, len(puddles)))
+    for name, ri, centre, depth, outer in puddles:
+        pts = list(outer) + [(0.0, 0.0)] * (PUDDLE_MAX - len(outer))
+        w("    { %d, %d, {%g,%g}, %.2ff, { %s } },   /* %s */" % (ri, len(outer), centre[0], centre[1], depth, ", ".join("{%g,%g}" % (round(q[0], 4), round(q[1], 4)) for q in pts), name))
     if not puddles:
-        w("    { 0, 0, { {0,0} } },")
+        w("    { 0, 0, {0,0}, 0.0f, { {0,0} } },")
     w("};")
     w("const int lv_box_count = %d;" % len(boxes))
     w("const lv_box_t lv_box[%d] = {   /* occluder boxes for the start-up occlusion bake: low corner, high corner (metres) */" % max(1, len(boxes)))

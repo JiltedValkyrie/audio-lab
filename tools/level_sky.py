@@ -45,14 +45,9 @@ NEAR_EL = (16, 24, 38, 20, 46, 28, 34, 18, 42, 26)                 # elevation o
 FAR_W = (18.0, 24.0, 30.0, 38.0)
 FAR_H = (18.0, 24.0, 30.0, 21.0, 34.0, 27.0, 16.0, 37.0)
 BULK_Z0, BULK_Z1 = 4.0, 8.0
-# The yard's puddles: convex outlines on the floor z = 0, anticlockwise seen from above. "entry" and "east" have open yard behind them, so the
-# skyline lands in them; "corner" sits by the walls and shows only wall.
-PUDDLES = (("entry", ((14.5, -0.2), (15.2, -0.6), (16.2, -0.5), (16.5, 0.2), (15.9, 0.9), (14.9, 0.7))),
-           ("east", ((18.8, 5.6), (19.5, 5.6), (20.0, 6.2), (20.0, 6.9), (19.5, 7.4), (18.8, 7.4), (18.4, 6.9), (18.4, 6.2))),
-           ("corner", ((18.4, -1.0), (20.0, -1.0), (20.3, -0.2), (19.9, 0.35), (19.3, 0.5), (18.7, 0.3), (18.4, -0.3))))
-# The puddles as irregular shapes (two: the entry one and the east one): name, centre x y, mean radius (m), stretch along x, corners, depth (scale on the wet floor's darkness),
+# The yard's puddles on the floor z = 0, both with open yard behind them, so the skyline lands in them. Irregular shapes: name, centre x y, mean radius (m), stretch along x, corners, depth (scale on the wet floor's darkness),
 # seed. A shape is a ring of corners at uneven distances round its centre, so every straight line from the centre leaves it once: a fan of triangles
-# from the centre fills it. PUDDLES above is the earlier, plain form and goes when the bake reads puddle_rings().
+# from the centre fills it.
 PUDDLE_SHAPES = (("entry", 15.50, 0.15, 0.80, 1.25, 14, 1.00, 71),
                  ("east", 19.30, 6.60, 0.50, 1.10, 12, 0.88, 72))
 RIM_INNER, RIM_SHARE = 0.72, 0.50                                  # the soft rim: full wet inside this share of the radius; at the edge this share of the way back to the dry floor

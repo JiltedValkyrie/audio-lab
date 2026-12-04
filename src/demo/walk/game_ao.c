@@ -3,9 +3,9 @@
  * point, the boxes in reach of it (copied to a short list), one sh4der_aobake_bytes call and the
  * colour. A point that comes out closed is baked once more from deeper in its face.
  * The ray set is made once (sh4der_aobake_rays); the maths is SH4ZAM's.
- * The cut points of panel walls (lv_blend) cast no rays: they take the blend of their face's
- * corners, the colour the whole face drew there. Last, the floor inside the puddles takes the
- * wet tone (lv_wet).
+ * The cut points of panel walls and the puddle patch vertices (lv_blend) cast no rays: they take
+ * the blend of the corners of the face under them, the colour that face drew there. Last, the
+ * puddle patches take the wet tone (lv_wet, lv_wet_vert).
  *
  * Use: gao_bake(&stats) once at start (see game_ao.h).
  */
@@ -121,24 +121,32 @@ static void sample_point(const lv_vert_t *v, const float m[3], int deep, float s
     s[2] = shz_fmaf(d[2], k, v->z);
 }
 
-/* One 8-bit channel at bit shift sh of colour c on the wet floor: x lv_wet.scale, then
- * lv_wet.share of the way to tint. */
-static uint32_t wet_channel(uint32_t c, unsigned sh, uint8_t tint) {
-    const float v = (float)((c >> sh) & 255u) * lv_wet.scale;
-    const float w = shz_lerpf(v, (float)tint, lv_wet.share);
+/* One 8-bit channel at bit shift sh of colour c made wet: x scale, then share of the way to
+ * tint, then only strength (0..1) of the way from c to that. */
+static uint32_t wet_channel(uint32_t c, unsigned sh, uint8_t tint, float scale, float share,
+                            float strength) {
+    const float v = (float)((c >> sh) & 255u);
+    const float w = shz_lerpf(v * scale, (float)tint, share);
+    const float o = shz_lerpf(v, w, strength);
 
-    return (uint32_t)(shz_clampf(w, 0.0f, 255.0f) + 0.5f) << sh;
+    return (uint32_t)(shz_clampf(o, 0.0f, 255.0f) + 0.5f) << sh;
 }
 
-/* Darkens the floor inside the puddles (lv_wet_vert) toward the wet tone. Their colours, cut
- * points included, must be final. */
+/* Turns the puddle patch vertices (lv_wet_vert) wet: the tone of lv_wet scaled by the puddle's
+ * depth, by each vertex's strength. Their blended colours must be final. */
 static void wet_floor(void) {
     for (int i = 0; i < lv_wet_count; ++i) {
-        const uint32_t c = lv_col[lv_wet_vert[i]];
-        const uint32_t r = wet_channel(c, 16u, lv_wet.tint[0]);
-        const uint32_t g = wet_channel(c, 8u, lv_wet.tint[1]);
+        const lv_wet_vert_t *e = &lv_wet_vert[i];
+        const float d = lv_puddle[e->p].depth;
+        const float scale = 1.0f - d * (1.0f - lv_wet.scale);
+        const float share = shz_fminf(1.0f, d * lv_wet.share);
+        const float k = (float)e->strength * (1.0f / 255.0f);
+        const uint32_t c = lv_col[e->v];
+        const uint32_t r = wet_channel(c, 16u, lv_wet.tint[0], scale, share, k);
+        const uint32_t g = wet_channel(c, 8u, lv_wet.tint[1], scale, share, k);
+        const uint32_t b = wet_channel(c, 0u, lv_wet.tint[2], scale, share, k);
 
-        lv_col[lv_wet_vert[i]] = 0xFF000000u | r | g | wet_channel(c, 0u, lv_wet.tint[2]);
+        lv_col[e->v] = 0xFF000000u | r | g | b;
     }
 }
 

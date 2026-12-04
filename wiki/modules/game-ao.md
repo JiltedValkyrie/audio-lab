@@ -53,7 +53,7 @@ This is the same formula as the earlier one-step PC bake (`amb x ao^s + lamps x 
 
 ## Cut points of panel walls
 
-`level_bake.py` cuts concrete and plaster walls at the 2 m panel lines where the tile changes (see [Normal map](game-nmap.md)), and the yard floor along the puddle outlines ([puddles](game-puddles.md)). A corner of a piece that is not a corner of the whole face is a cut point (550 in export v5c). A cut point casts no rays: after the bake, `blend_cuts` gives it the colour the whole face drew at that spot, the blend of three of the face's corners.
+`level_bake.py` cuts concrete and plaster walls at the 2 m panel lines where the tile changes (see [Normal map](game-nmap.md)). A corner of a piece that is not a corner of the whole face is a cut point (550 in export v5c). A cut point casts no rays: after the bake, `blend_cuts` gives it the colour the whole face drew at that spot, the blend of three of the face's corners.
 
 - **The table:** `lv_blend` in `level_data.c`, one entry per cut point, sorted by vertex: the vertex, three corner vertices, three weights summing to 255. The weights are the point's place in the triangle that `game_view.c` draws the whole face with (its zig-zag order 0, 1, n-1, 2, ...: a quad is drawn split along its 1-3 diagonal), so the blend is the old fill, not a new shade.
 - **The corners** keep their own sample. One corner sits in one piece, so its sample point moves toward that piece's middle: the corners change by at most 8 a channel.
@@ -71,7 +71,7 @@ A face is drawn from its front only. Where a wall face's back lies inside anothe
 | Vertices (export v5c, panel walls cut at the 2 m lines) | 3,889 (3,257 before the cut) | FACT |
 | Boxes (export v5c) | 582: 318 slabs, 264 stair treads (601 and 337 before the cut: the pieces of a wall plane now merge into fewer rectangles) | MEASURED (bake output) |
 | Vertices that cast rays | 3,339; the 550 cut points blend | FACT |
-| With the yard puddles cut into the floor | 4,007 vertices, 3,341 cast rays, 666 cut points blend (116 on the floor), 43 wet vertices toned after the blend ([puddles](game-puddles.md)); 3,326,080 box tests, 582 boxes | MEASURED (host, bake) |
+| With the yard puddle patches | 4,071 vertices, 3,339 cast rays, 732 blend: the 550 cut points and the 182 patch vertices, which take the floor's colour under them and then the wet tone ([puddles](game-puddles.md)); 3,325,504 box tests, 582 boxes, PC 26 ms | MEASURED (host, bake) |
 | Box tests | 3,325,504 (64 rays x boxes in reach, vertices that cast rays); 3,351,680 before the cut. With every cut point sampled it was 4,260,864 | MEASURED (host) |
 | Most boxes in reach of one point | 231, none over the 256 cap | MEASURED (host) |
 | Time on a PC | 26 to 27 ms (28 to 29 ms before the cut, 32 to 37 ms with every cut point sampled), two runs each | MEASURED (host, not the SH-4) |

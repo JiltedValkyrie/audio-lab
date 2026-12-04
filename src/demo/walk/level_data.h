@@ -21,25 +21,35 @@ typedef struct { int a, b; float x0, y0, x1, y1, h; int portal; int open; } lv_e
 typedef struct { float x, y, z; int16_t u, v; } lv_vert_t;    /* 16 B; u, v: texture coordinates 8.8 fixed (256 = one repeat of the face's tile) */
 typedef struct { uint8_t a[3], l[3]; } lv_vlit_t;              /* a vertex's light parts 0..255: a = ambient (darkened by the occlusion), l = half the lamp light */
 typedef struct { float lo[3], hi[3]; } lv_box_t;               /* an occluder box for the start-up occlusion bake, metres */
-/* A cut point of a panel wall: vertex v takes the colour its whole face drew there, the blend of
- * corner vertices c[0..2] with weights w[0..2] (sum 255). */
+/* A cut point of a panel wall, or a puddle patch vertex: vertex v takes the colour the face under
+ * it drew there, the blend of corner vertices c[0..2] with weights w[0..2] (sum 255). */
 typedef struct {
     uint16_t v;
     uint16_t c[3];
     uint8_t w[3];
 } lv_blend_t;
-/* The wet floor inside a puddle: its colour x scale, then share of the way to tint (0..255). */
+/* The wet floor of a puddle at depth 1: its colour x scale, then share of the way to tint
+ * (0..255). A puddle of depth d darkens by d times as much. */
 typedef struct {
     float scale;
     float share;
     uint8_t tint[3];
 } lv_wet_t;
-#define LV_PUDDLE_MAX 8
-/* A puddle outline on the floor z = 0 of room room: n corners (x, y metres), anticlockwise from
- * above, convex. */
+/* A puddle patch vertex: vertex v of puddle p, wet by strength 0..255 (255 full, less toward the
+ * rim). */
+typedef struct {
+    uint16_t v;
+    uint8_t p;
+    uint8_t strength;
+} lv_wet_vert_t;
+#define LV_PUDDLE_MAX 16
+/* A puddle on the floor of room room: n outline corners (x, y metres), anticlockwise from above,
+ * star-shaped about centre c (a fan from c fills it), depth scales its wet tone. */
 typedef struct {
     int room;
     int n;
+    float c[2];
+    float depth;
     float xy[LV_PUDDLE_MAX][2];
 } lv_puddle_t;
 typedef struct { int on, rays; float reach; int look; } lv_ao_t;   /* occlusion: on (0 = flat tones), rays a point, reach metres, look (SH4DER_AOLOOK_*) */
@@ -72,7 +82,7 @@ extern const int lv_blend_count;
 extern const lv_blend_t lv_blend[];                            /* sorted by v */
 extern const lv_wet_t lv_wet;
 extern const int lv_wet_count;
-extern const uint16_t lv_wet_vert[];
+extern const lv_wet_vert_t lv_wet_vert[];
 extern const int lv_puddle_count;
 extern const lv_puddle_t lv_puddle[];
 extern const int lv_box_count;
