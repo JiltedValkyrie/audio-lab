@@ -28,6 +28,8 @@
 - [DSP engine](modules/al-dsp.md): al_dsp boot ring probe, table load, sliced clear, output gate and cost
 - [Room tables](modules/al-rooms.md): al_rooms reverb presets, azimuth pan table, bed a room, cost
 - [Voice pool](modules/al-pool.md): al_pool one-shots, two voices a sound, steal rule, distance loss and cost
+- [Pro Logic II matrix surround](pl2-matrix.md): al_pl2.h 5.0-to-2.0 matrix surround encoder for AICA DSP
+- [Headphone binaural](binaural-headphones.md): al_binaural.h 3-mode Stereo / PLII Receiver / Headphones Binaural cues
 - [Physics sound events](modules/al-phys.md): al_phys_impact, al_phys_blast, al_phys_roll; frame swap, strength byte 0.5 to 1000 N.s, material map, per-body limit, roll throttle
 - [Shadow registers](modules/al-shadow.md): al_shadow copies of the voice words, write-only changes, batched flush
 - [Audio thread wake](modules/audio-wake.md): al_mbox_wait, the semaphore wake and deadlines that replace the 1 ms poll
