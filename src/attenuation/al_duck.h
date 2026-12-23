@@ -1,25 +1,13 @@
-/* al_env_preset.h: acoustic environment presets, selective reverb gating, priority bus ducking,
- * directional microphone shaping, underwater muffle, and blast-deafness recovery.
+/* al_duck.h: priority bus ducking, underwater muffle, blast deafness, and directional mic shaping.
  *
- * Game-agnostic, header-only C11 helpers driven on the SH-4 at control rate (0% per-sample
- * SH-4 CPU). All maths goes through SH4ZAM (zero <math.h>).
+ * Evaluates a 6-level priority ducking stack at control rate, slewing BGM gain down over 800 ms
+ * and back up over 1000 ms. Also handles underwater low-pass/gain muffle, 10 m blast deafness
+ * recovery (7.5 s mute + 0.5 s linear ramp), and directional microphone beam boost/pan shaping.
  *
- * RECOMMENDED
- *   Start with: AL_ENV_OUTDOOR_SELECTIVE for open canopy (footsteps/UI stay dry; loud impulses
- *               feed the reverb ring), AL_ENV_INDOOR_MEDIUM for rooms/caves,
- *               AL_ENV_CAVERN_HANGAR for large halls, AL_ENV_SILO_TUNNEL for deep shafts,
- *               and AL_ENV_ETHEREAL_SPACE for surreal long-tail spaces.
- *               Ducking: 800 ms down / 1000 ms recovery across 6 priority levels.
- *               Underwater: -6 dB world SE, -12 dB BGM, 600 Hz AICA LPF.
- *               Blast deafness: 10 m radius, 7.5 s mute + 0.5 s linear recovery ramp.
- *   Cost:       0 KB VRAM, ~30 SH-4 cycles per frame.
- *   Do:         pass is_loud_impulse = true for gunshots and explosions so outdoor areas keep
- *               footsteps dry while still producing natural distant tails.
- *   Do not:     leave selective_dry off in open outdoor spaces or footsteps will sound boxy.
- *   Wiki page:  wiki/env-presets.md
+ * Use: call al_duck_init() once, set AL_DUCK_FLAG_* bits each frame, call al_duck_step(st, dt).
  */
-#ifndef AL_ENV_PRESET_H
-#define AL_ENV_PRESET_H
+#ifndef AL_DUCK_H
+#define AL_DUCK_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -28,28 +16,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/** \brief Five canonical acoustic room classes for reverb send and damping. */
-typedef enum al_env_preset_id {
-    AL_ENV_OUTDOOR_SELECTIVE = 0,
-    AL_ENV_INDOOR_MEDIUM = 1,
-    AL_ENV_CAVERN_HANGAR = 2,
-    AL_ENV_SILO_TUNNEL = 3,
-    AL_ENV_ETHEREAL_SPACE = 4,
-    AL_ENV_COUNT = 5
-} al_env_preset_id_t;
-
-/** \brief Acoustic environment preset parameters. */
-typedef struct al_env_preset {
-    uint8_t cls;            /* delay class: 0 small, 1 medium, 2 large */
-    uint8_t send;           /* reverb feed IMXL step */
-    uint8_t selective_dry;  /* 1 = only loud impulses feed reverb ring */
-    uint8_t pad;
-    uint16_t rt_ms;         /* design RT60 decay time in milliseconds */
-    uint16_t pad2;
-    float wet_gain;         /* target linear wet output gain */
-    float lpf_hz;           /* default environment high-frequency damping cutoff */
-} al_env_preset_t;
 
 /* Priority bus ducking flags (highest priority bit wins for BGM gain). */
 #define AL_DUCK_FLAG_RADIO      (1u << 0)
@@ -97,78 +63,6 @@ typedef struct al_duck_state {
     float lpf_hz;
     float tinnitus_timer;
 } al_duck_state_t;
-
-/** \brief Return the immutable preset table entry for id (invalid IDs clamp to outdoor). */
-static inline const al_env_preset_t *al_env_preset_get(al_env_preset_id_t id)
-{
-    static const al_env_preset_t presets[AL_ENV_COUNT] = {
-        [AL_ENV_OUTDOOR_SELECTIVE] = {
-            .cls = 0u,
-            .send = 2u,
-            .selective_dry = 1u,
-            .pad = 0u,
-            .rt_ms = 420u,
-            .pad2 = 0u,
-            .wet_gain = 0.157f,
-            .lpf_hz = 18000.0f,
-        },
-        [AL_ENV_INDOOR_MEDIUM] = {
-            .cls = 1u,
-            .send = 2u,
-            .selective_dry = 0u,
-            .pad = 0u,
-            .rt_ms = 750u,
-            .pad2 = 0u,
-            .wet_gain = 0.157f,
-            .lpf_hz = 16000.0f,
-        },
-        [AL_ENV_CAVERN_HANGAR] = {
-            .cls = 1u,
-            .send = 4u,
-            .selective_dry = 0u,
-            .pad = 0u,
-            .rt_ms = 1400u,
-            .pad2 = 0u,
-            .wet_gain = 0.252f,
-            .lpf_hz = 12000.0f,
-        },
-        [AL_ENV_SILO_TUNNEL] = {
-            .cls = 2u,
-            .send = 5u,
-            .selective_dry = 0u,
-            .pad = 0u,
-            .rt_ms = 2100u,
-            .pad2 = 0u,
-            .wet_gain = 0.315f,
-            .lpf_hz = 10000.0f,
-        },
-        [AL_ENV_ETHEREAL_SPACE] = {
-            .cls = 2u,
-            .send = 3u,
-            .selective_dry = 0u,
-            .pad = 0u,
-            .rt_ms = 3200u,
-            .pad2 = 0u,
-            .wet_gain = 0.189f,
-            .lpf_hz = 14000.0f,
-        },
-    };
-    const uint32_t idx = (id >= 0 && id < AL_ENV_COUNT) ? (uint32_t)id : 0u;
-
-    return &presets[idx];
-}
-
-/** \brief Compute effective reverb send step, gating quiet voices dry in selective mode. */
-static inline uint8_t al_env_reverb_send(const al_env_preset_t *preset, bool is_loud_impulse)
-{
-    if (preset == NULL) {
-        return 0u;
-    }
-    if (preset->selective_dry != 0u && !is_loud_impulse) {
-        return 0u;
-    }
-    return preset->send;
-}
 
 /** \brief Reset bus ducking and acoustic FX state to open stereo defaults. */
 static inline void al_duck_init(al_duck_state_t *st)
@@ -298,4 +192,4 @@ static inline float al_dirmic_pan_norm(float ndc_x)
 }
 #endif
 
-#endif /* AL_ENV_PRESET_H */
+#endif /* AL_DUCK_H */

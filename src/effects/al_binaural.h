@@ -1,30 +1,11 @@
 /* al_binaural.h: 3-mode spatial output cues for Stereo, PLII Receiver, and Headphones Binaural.
  *
- * Addresses the documented receiver-vs-headphone limitation: a Pro Logic II Lt/Rt matrix encode
- * only steers rear sounds on an actual PLII AV receiver; on headphones, anti-phase rear audio
- * collapses into a wide/hollow stereo image. Selecting AL_OUTPUT_HEADPHONES_BINAURAL switches
- * to AICA-native binaural cues computed once per sound move on the SH-4 (0% per-sample SH-4 CPU):
- *   - ITD (Woodworth spherical head, a = 0.0875 m, c = 343 m/s, 44.1 kHz): up to ~28.9 samples
- *     (0.655 ms) interaural micro-delay via short AICA DSP delay taps.
- *   - ILD & Head Shadow: far-ear attenuation + AICA per-voice resonant LPF rolloff (18 kHz open
- *     down to 2.2 kHz on the shadowed ear at +/- 90 deg).
- *   - Rear Pinna & Externalization Cue: rear hemisphere (cos(az) < 0) softens high-frequency
- *     presence toward 4.8 kHz and boosts DSP room-ring wet ratio (1.0 -> 1.45) to reduce
- *     front-back confusion and move sounds outside the listener's head.
+ * Computes Woodworth ITD micro-delay, ILD head-shadow LPF rolloff, and rear pinna darkening /
+ * wet boost on the SH-4 at voice-move time (0% per-sample SH-4 CPU). Azimuth: 0 = ahead,
+ * +PI/2 = right, -PI/2 = left, +/- PI = behind.
  *
- * Azimuth convention: `az_rad = 0` is straight ahead, `+PI/2` is right, `-PI/2` is left,
- * `+/- PI` is directly behind.
- *
- * RECOMMENDED
- *   Start with: AL_OUTPUT_STEREO for TV/2.0 speakers, AL_OUTPUT_PLII_RECEIVER for AV receivers,
- *               AL_OUTPUT_HEADPHONES_BINAURAL for headphones.
- *               Defaults: head radius 0.0875 m, open LPF 18 kHz, shadow LPF 2.2 kHz,
- *               rear pinna LPF 4.8 kHz, rear wet boost 1.45x.
- *   Cost:       0 KB VRAM, ~40 SH-4 cycles per voice move (0% per-sample SH-4 CPU).
- *   Do:         expose all three modes explicitly in your audio options menu and drive the AICA
- *               voice FLV/TL registers plus short DSP delay taps from al_binaural_cue_t.
- *   Do not:     feed anti-phase PLII rear buses directly to headphones without switching mode.
- *   Wiki page:  wiki/binaural-headphones.md
+ * Use: call al_binaural_place(mode, az_rad, &cue) when moving a voice; drive AICA FLV/TL and
+ * DSP delay taps from al_binaural_cue_t. Wiki page: wiki/binaural-headphones.md
  */
 #ifndef AL_BINAURAL_H
 #define AL_BINAURAL_H

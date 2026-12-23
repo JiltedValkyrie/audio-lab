@@ -1,21 +1,12 @@
-/* al_pl2.h: 5.0-to-2.0 Pro Logic II-compatible matrix surround encoder (host reference +
- * AICA DSP 13-bit coefficient helpers).
+/* al_pl2.h: 5.0-to-2.0 Pro Logic II-compatible matrix surround encoder and AICA COEF helpers.
  *
  * Implements the standard phase-shifted matrix fold:
  *   Lt = FL + 0.7071 * C - j * (0.8660 * SL + 0.5000 * SR)
  *   Rt = FR + 0.7071 * C + j * (0.5000 * SL + 0.8660 * SR)
- * where `j` denotes a 90-degree Hilbert phase shift realised with a compact pair of cascaded
- * first-order all-pass filters (ideal for the remaining ~84 AICA DSP steps alongside reverb).
+ * where `j` is a 90-degree Hilbert phase shift from a 3-stage first-order all-pass pair.
  *
- * RECOMMENDED
- *   Start with: 44.1 kHz sample rate, 3-stage Hilbert all-pass pair per surround bus,
- *               AL_PL2_CENTER_GAIN = 0.7071f, AL_PL2_SUR_MAJOR = 0.8660f,
- *               AL_PL2_SUR_MINOR = 0.5000f.
- *   Cost:       ~24-30 AICA DSP instructions per sample (0% SH-4 CPU cost).
- *   Do:         route FL/FR/C/SL/SR voices through separate MIXS buses before folding, and
- *               verify phase quadrature with host test before uploading COEF words.
- *   Do not:     boost surround gain above unity before the matrix sum (prevents DSP clipping).
- *   Wiki page:  wiki/pl2-matrix.md
+ * Use: call al_pl2_hilbert_init() once, then al_pl2_encode_sample() or al_pl2_coef_13bit().
+ * Wiki page: wiki/pl2-matrix.md
  */
 #ifndef AL_PL2_H
 #define AL_PL2_H

@@ -42,7 +42,7 @@ Priorities in the voice pool: step 1, hit 2, shot (and blast, thunder) 3. Every 
 | `DRY_TL`, `DRY_FREQ` | 24 (-9 dB), 44,100 Hz | dry fire under a step, over the torch click | TD-41 |
 | `OUT_GAIN` | x4 on BED_WIND and BED_RAIN | quiet files; their TL is in game_rooms.py OUTDOOR | TD-32 |
 
-A clip's gain is applied once at load, in the staging buffer ([al_gain.h](../../src/core/al_gain.h), 8.8 fixed point, held at full scale); the disc file stays as it is and sound RAM holds the same bytes. Load cost: one integer multiply and clamp a sample, over the gained clips only (steps, splash, wind, rain); time ESTIMATE, not measured. tools/stage_knock.py `LOAD_GAIN` fails the stage when a gained clip would pass int16. TL only cuts, so a clip that must play above its file's level takes a gain.
+A clip's gain is applied once at load, in the staging buffer ([al_gain.h](../../src/attenuation/al_gain.h), 8.8 fixed point, held at full scale); the disc file stays as it is and sound RAM holds the same bytes. Load cost: one integer multiply and clamp a sample, over the gained clips only (steps, splash, wind, rain); time ESTIMATE, not measured. tools/stage_knock.py `LOAD_GAIN` fails the stage when a gained clip would pass int16. TL only cuts, so a clip that must play above its file's level takes a gain.
 
 ## Reverb and beds
 

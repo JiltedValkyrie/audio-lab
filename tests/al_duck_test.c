@@ -1,8 +1,8 @@
-/* al_env_preset_test.c: host unit test for al_env_preset.h. */
+/* al_duck_test.c: host unit test for src/attenuation/al_duck.h. */
 #include <stdio.h>
 #include <sh4zam/shz_scalar.h>
 
-#include "al_env_preset.h"
+#include "al_duck.h"
 
 static int checks;
 static int failures;
@@ -19,21 +19,6 @@ static int failures;
 
 int main(void)
 {
-    /* Five presets and selective outdoor reverb gating. */
-    const al_env_preset_t *out = al_env_preset_get(AL_ENV_OUTDOOR_SELECTIVE);
-    const al_env_preset_t *ind = al_env_preset_get(AL_ENV_INDOOR_MEDIUM);
-    const al_env_preset_t *cav = al_env_preset_get(AL_ENV_CAVERN_HANGAR);
-    const al_env_preset_t *sil = al_env_preset_get(AL_ENV_SILO_TUNNEL);
-    const al_env_preset_t *eth = al_env_preset_get(AL_ENV_ETHEREAL_SPACE);
-
-    CHECK(out->selective_dry == 1u);
-    CHECK(al_env_reverb_send(out, false) == 0u);
-    CHECK(al_env_reverb_send(out, true) == out->send);
-    CHECK(al_env_reverb_send(ind, false) == ind->send);
-    CHECK(cav->rt_ms > ind->rt_ms);
-    CHECK(sil->rt_ms > cav->rt_ms);
-    CHECK(eth->rt_ms > sil->rt_ms);
-
     /* Ducking priority stack and 800 ms down / 1000 ms up slew. */
     al_duck_state_t st;
 
@@ -76,6 +61,6 @@ int main(void)
     CHECK_NEAR(al_dirmic_pan_norm(2.0f), 1.0f, 0.001f);
     CHECK_NEAR(al_dirmic_pan_norm(-2.0f), -1.0f, 0.001f);
 
-    printf("al_env_preset_test: %d checks, %d failed\n", checks, failures);
+    printf("al_duck_test: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

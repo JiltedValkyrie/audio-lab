@@ -27,7 +27,7 @@ LIBS = $(SH4ZAM_LIB)
 # kos-cc already adds KOS_CFLAGS: -O2 -fomit-frame-pointer -m4-single -ml -mfsrra -mfsca -ffunction-sections -fdata-sections (link --gc-sections).
 # OPTFLAGS is the game default; per-file EXTRA_CFLAGS come after it, so they win.
 OPTFLAGS ?= -O2
-CFLAGS_ALL = $(OPTFLAGS) -Wall -Wextra $(MATHFLAGS) -Isrc/core -Isrc/demo/knock -Isrc/demo/walk $(EXTRA_CFLAGS)
+CFLAGS_ALL = $(OPTFLAGS) -Wall -Wextra $(MATHFLAGS) -Isrc/core -Isrc/attenuation -Isrc/effects -Isrc/demo/knock -Isrc/demo/walk $(EXTRA_CFLAGS)
 # HOT_O3: hot per-frame files (collision, skinning, mesh draw, particles) at -O3, after an A/B on hardware (dc-halo: collision -O3 +18 KB text, real ms win).
 # COLD_OS: cold files (save, settings, menu state, loaders) at -Os to pay for the -O3 text. Add files here, never change OPTFLAGS for everything.
 HOT_O3  ?=

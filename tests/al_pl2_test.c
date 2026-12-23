@@ -1,6 +1,7 @@
 /* audio-lab host test: verify al_pl2.h matrix separation and 13-bit AICA COEF conversion. */
-#include <math.h>
 #include <stdio.h>
+#include <sh4zam/shz_scalar.h>
+#include <sh4zam/shz_trig.h>
 
 #include "al_pl2.h"
 
@@ -21,7 +22,8 @@ int main(void) {
         float rt = 0.0f;
 
         al_pl2_encode_sample(&h, &in, &lt, &rt);
-        if (fabsf(lt - AL_PL2_CENTER_GAIN) > 1e-5f || fabsf(rt - AL_PL2_CENTER_GAIN) > 1e-5f) {
+        if (shz_fabsf(lt - AL_PL2_CENTER_GAIN) > 1e-5f
+            || shz_fabsf(rt - AL_PL2_CENTER_GAIN) > 1e-5f) {
             printf("FAIL center fold lt=%g rt=%g\n", lt, rt);
             failed++;
         }
@@ -34,12 +36,12 @@ int main(void) {
         float lt, rt;
 
         al_pl2_encode_sample(&h, &in_l, &lt, &rt);
-        if (fabsf(lt - 0.75f) > 1e-5f || fabsf(rt) > 1e-5f) {
+        if (shz_fabsf(lt - 0.75f) > 1e-5f || shz_fabsf(rt) > 1e-5f) {
             printf("FAIL FL isolation lt=%g rt=%g\n", lt, rt);
             failed++;
         }
         al_pl2_encode_sample(&h, &in_r, &lt, &rt);
-        if (fabsf(lt) > 1e-5f || fabsf(rt - 0.60f) > 1e-5f) {
+        if (shz_fabsf(lt) > 1e-5f || shz_fabsf(rt - 0.60f) > 1e-5f) {
             printf("FAIL FR isolation lt=%g rt=%g\n", lt, rt);
             failed++;
         }
@@ -52,7 +54,7 @@ int main(void) {
         int n;
 
         for (n = 0; n < 2048; n++) {
-            const float s = sinf(2.0f * 3.14159265f * 1000.0f * (float)n / 44100.0f);
+            const float s = shz_sinf(2.0f * 3.14159265f * 1000.0f * (float)n / 44100.0f);
             const al_pl2_frame_t in = { .fl = 0.0f, .fr = 0.0f, .c = 0.0f, .sl = s, .sr = 0.0f };
             float lt, rt;
 

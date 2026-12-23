@@ -28,10 +28,10 @@ SH4ZAM = ["-Ithird_party/sh4zam/include", "-Ithird_party/kosmaths/include"]
 SH4ZAM_SW = ["third_party/sh4zam/source/sw/" + f
              for f in ("shz_xmtrx_sw.c", "shz_matrix_sw.c", "shz_complex_sw.c")]
 HOST_CHECKS = [
-    ("al_pool_check", ["-Isrc/core", "-Itools"] + SH4ZAM,
+    ("al_pool_check", ["-Isrc/core", "-Isrc/attenuation", "-Itools"] + SH4ZAM,
      ["tools/al_pool_check.c", "src/core/al_pool.c", "src/core/al_shadow.c",
       "src/demo/walk/al_rooms_data.c", "src/core/al_dsp_data.c"] + SH4ZAM_SW, ["-lm"]),
-    ("al_bed_check", ["-Isrc/core", "-Isrc/demo/walk", "-Itools"] + SH4ZAM,
+    ("al_bed_check", ["-Isrc/core", "-Isrc/attenuation", "-Isrc/demo/walk", "-Itools"] + SH4ZAM,
      ["tools/al_bed_check.c", "src/demo/walk/walk_bed.c", "src/core/al_bed.c",
       "src/demo/walk/level_data.c", "src/demo/walk/al_rooms_data.c"] + SH4ZAM_SW, ["-lm"]),
     ("al_host_check", ["-Isrc/core", "-Itools"],
@@ -54,6 +54,14 @@ HOST_CHECKS = [
     ("mirror_check",["-Isrc/demo/walk", "-Isrc/core", "-Ithird_party/sh4der-pvr/include"] + SH4ZAM,
      ["tools/mirror_check.c", "src/demo/walk/game_mirror.c", "src/demo/walk/game_move.c",
       "src/demo/walk/level_data.c"] + SH4ZAM_SW, ["-lm"]),
+    ("al_pl2_test", ["-Isrc/effects"] + SH4ZAM,
+     ["tests/al_pl2_test.c"] + SH4ZAM_SW, ["-lm"]),
+    ("al_binaural_test", ["-Isrc/effects"] + SH4ZAM,
+     ["tests/al_binaural_test.c"] + SH4ZAM_SW, ["-lm"]),
+    ("al_env_preset_test", ["-Isrc/effects"] + SH4ZAM,
+     ["tests/al_env_preset_test.c"] + SH4ZAM_SW, ["-lm"]),
+    ("al_duck_test", ["-Isrc/attenuation"] + SH4ZAM,
+     ["tests/al_duck_test.c"] + SH4ZAM_SW, ["-lm"]),
 ]
 
 

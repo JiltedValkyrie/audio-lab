@@ -1,6 +1,6 @@
 /* audio-lab host test: verify al_binaural.h 3-mode cues, Woodworth ITD, shadow LPF, and rear cues. */
-#include <math.h>
 #include <stdio.h>
+#include <sh4zam/shz_scalar.h>
 
 #include "al_binaural.h"
 
@@ -12,7 +12,7 @@ int main(void) {
 
     /* 1. Stereo mode: clean constant power, zero ITD, zero rear boost. */
     al_binaural_place(AL_OUTPUT_STEREO, 0.0f, &c);
-    if (fabsf(c.gain_left - 0.7071f) > 0.01f || fabsf(c.gain_right - 0.7071f) > 0.01f
+    if (shz_fabsf(c.gain_left - 0.7071f) > 0.01f || shz_fabsf(c.gain_right - 0.7071f) > 0.01f
         || c.itd_left_smp != 0.0f || c.itd_right_smp != 0.0f) {
         printf("FAIL stereo center gl=%g gr=%g\n", c.gain_left, c.gain_right);
         failed++;
