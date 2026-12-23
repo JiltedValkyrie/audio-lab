@@ -43,7 +43,7 @@ Stable IDs (AICA-001 and up) never change, even when the fact moves.
 - `hardware/`: [the AICA ledger](hardware/ledger-aica.md)
 - `methods/`: [host test first](methods/host-test-first.md), [the maths rule](methods/maths-rule.md), [DSP probe safety](methods/dsp-probe-safety.md), [address offsets](methods/address-offsets.md), [benchmarking](methods/benchmarking.md)
 - `research/`: [research notes](research/README.md), [the Pro Logic II plan](research/prologic2-plan.md), [the room demo script](research/the-knock.md), [decoder and listening paths](research/decoder-options.md)
-- `spatial/`: [Pro Logic II-compatible matrix surround](pl2-matrix.md) (`al_pl2.h`), [3-mode headphone binaural](binaural-headphones.md) (`al_binaural.h`)
+- `spatial/`: [Pro Logic II-compatible matrix surround](pl2-matrix.md) (`al_pl2.h`), [3-mode headphone binaural](binaural-headphones.md) (`al_binaural.h`), [environment presets & bus ducking](env-presets.md) (`al_env_preset.h`)
 - `errata/`: [conflicts and the rule we follow](errata/README.md)
 - `status/`: [maturity](status/maturity.md)
 - [glossary](glossary.md), [open questions](open-questions.md), [INDEX](INDEX.md), [llms.txt](llms.txt), [STRUCTURE](STRUCTURE.md)

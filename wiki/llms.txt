@@ -30,6 +30,7 @@
 - [Voice pool](modules/al-pool.md): al_pool one-shots, two voices a sound, steal rule, distance loss and cost
 - [Pro Logic II matrix surround](pl2-matrix.md): al_pl2.h 5.0-to-2.0 matrix surround encoder for AICA DSP
 - [Headphone binaural](binaural-headphones.md): al_binaural.h 3-mode Stereo / PLII Receiver / Headphones Binaural cues
+- [Environment presets & ducking](env-presets.md): al_env_preset.h five room classes, selective outdoor gating, 6-level priority bus ducking, directional mic, underwater muffle, blast deafness
 - [Physics sound events](modules/al-phys.md): al_phys_impact, al_phys_blast, al_phys_roll; frame swap, strength byte 0.5 to 1000 N.s, material map, per-body limit, roll throttle
 - [Shadow registers](modules/al-shadow.md): al_shadow copies of the voice words, write-only changes, batched flush
 - [Audio thread wake](modules/audio-wake.md): al_mbox_wait, the semaphore wake and deadlines that replace the 1 ms poll
