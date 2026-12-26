@@ -77,6 +77,17 @@ static inline void al_binaural_cue_zero_(al_binaural_cue_t *out) {
     out->pl2_weights.sr = 0.0f;
 }
 
+/* kosmos:node
+   id: al.binaural.place
+   title: Binaural place cue
+   call: al_binaural_place
+   stage: step
+   arg: mode choice "Output mode" default=AL_OUTPUT_STEREO
+   arg: az_rad float "Azimuth" min=-3.1415927 max=3.1415927 default=0 unit=rad
+   arg: out runtime
+   choice: mode STEREO=AL_OUTPUT_STEREO PLII=AL_OUTPUT_PLII_RECEIVER BINAURAL=AL_OUTPUT_HEADPHONES_BINAURAL
+   see: wiki/binaural-headphones.md
+*/
 /** \brief Compute spatial cues for one source at azimuth `az_rad` (0 front, +PI/2 right). */
 static inline void al_binaural_place(al_output_mode_t mode, float az_rad,
                                      al_binaural_cue_t *out) {

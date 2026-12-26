@@ -44,6 +44,15 @@ typedef struct al_pl2_frame {
     float sr;
 } al_pl2_frame_t;
 
+/* kosmos:node
+   id: al.pl2.coef_13bit
+   title: PL2 13-bit gain coef
+   call: al_pl2_coef_13bit
+   stage: pure
+   arg: g float "Gain" min=-1 max=1 default=0
+   out: return int "COEF word"
+   see: wiki/pl2-matrix.md
+*/
 /** \brief Convert a linear gain in [-1, 1] into an AICA DSP 13-bit signed COEF word. */
 static inline uint16_t al_pl2_coef_13bit(float g) {
     int32_t q;
@@ -57,6 +66,14 @@ static inline uint16_t al_pl2_coef_13bit(float g) {
     return (uint16_t)(q & 0x1FFFu);
 }
 
+/* kosmos:node
+   id: al.pl2.hilbert_init
+   title: PL2 Hilbert init
+   call: al_pl2_hilbert_init
+   stage: setup
+   arg: h runtime
+   see: wiki/pl2-matrix.md
+*/
 /** \brief Initialise cascaded 3-stage Hilbert pair coefficients tuned for 44.1 kHz. */
 static inline void al_pl2_hilbert_init(al_pl2_hilbert_t *h) {
     /* Standard Olli Niemitalo-style 1st-order all-pass pole pairs for wide-band 90 deg diff. */
@@ -83,6 +100,17 @@ static inline float al_pl2_ap1_tick_(al_pl2_ap1_t *s, float x) {
     return y;
 }
 
+/* kosmos:node
+   id: al.pl2.encode_sample
+   title: PL2 encode sample
+   call: al_pl2_encode_sample
+   stage: step
+   arg: h runtime
+   arg: in runtime
+   out: out_lt float "Left total"
+   out: out_rt float "Right total"
+   see: wiki/pl2-matrix.md
+*/
 /** \brief Encode one 5.0 sample into Pro Logic II-compatible stereo (Lt, Rt). */
 static inline void al_pl2_encode_sample(al_pl2_hilbert_t *h, const al_pl2_frame_t *in,
                                         float *out_lt, float *out_rt) {
