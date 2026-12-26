@@ -76,6 +76,16 @@ extern const int al_out_edge_count;                 /* = lv_edge_count of its le
 extern const al_out_edge_t al_out_edge[];
 extern const uint16_t al_out_flv[AL_OUT_FLV_N];     /* outside cutoff by doublings of distance */
 
+/* kosmos:node
+   id: al.rooms.pan_index
+   title: Room pan index
+   call: al_pan_index
+   stage: pure
+   arg: dx float "Delta X" default=0 unit=m
+   arg: dy float "Delta Y" default=0 unit=m
+   arg: yaw float "Listener yaw" default=0
+   out: return int "Pan index"
+*/
 /* al_pan index of a sound at plan offset (dx, dy) metres from a listener facing yaw (radians):
  * 0 ahead, + right, AL_PAN_N entries over a full turn. Within 0.3 m in plan: straight ahead. */
 static inline unsigned al_pan_index(float dx, float dy, float yaw) {

@@ -28,6 +28,14 @@ void al_sh_send(int ch, uint16_t word);
 /* Word 0x24 = DISDL << 8 | DIPAN. */
 void al_sh_direct(int ch, int disdl, int dipan);
 
+/* kosmos:node
+   id: al.shadow.tl
+   title: Shadow set TL
+   call: al_sh_tl
+   stage: step
+   arg: ch int "Channel" min=0 max=63 default=0
+   arg: tl int "TL" min=0 max=255 default=0
+*/
 /* Word 0x28 high byte (TL); the low byte is kept. */
 void al_sh_tl(int ch, int tl);
 
@@ -43,6 +51,13 @@ void al_sh_rates(int ch, uint16_t r40, uint16_t r44);
 /* Word 0x18 as given. */
 void al_sh_pitch(int ch, uint16_t word);
 
+/* kosmos:node
+   id: al.shadow.flush
+   title: Shadow flush
+   call: al_sh_flush
+   stage: step
+   out: return int "G2 writes"
+*/
 /* Writes every dirty word; returns the number of G2 writes. */
 unsigned al_sh_flush(void);
 

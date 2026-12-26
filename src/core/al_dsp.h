@@ -15,10 +15,24 @@
 
 #include <stdint.h>
 
+/* kosmos:node
+   id: al.dsp.boot
+   title: DSP boot probe
+   call: al_dsp_boot
+   stage: setup
+   out: return int "Status"
+*/
 /* After snd_init: places the ring and runs the relative test and probes 1 and 2. Returns 0
  * (reverb and encoder available), or -1 (one line printed, program zeroed, nothing kept). */
 int al_dsp_boot(void);
 
+/* kosmos:node
+   id: al.dsp.ok
+   title: DSP ready
+   call: al_dsp_ok
+   stage: pure
+   out: return bool "Ready"
+*/
 /* 1 when the boot probe passed. */
 int al_dsp_ok(void);
 
@@ -29,9 +43,22 @@ void al_dsp_start(const uint16_t *coef, const uint16_t *madrs);
 /* Both outputs 15 -> 0 in 15 steps, about 80 ms; blocks. */
 void al_dsp_fade(void);
 
+/* kosmos:node
+   id: al.dsp.gate
+   title: DSP output gate
+   call: al_dsp_gate
+   stage: step
+   arg: open bool "Open" default=1
+*/
 /* Mute: 0 fades both outputs to 0 and keeps them closed (start and tables respect it); 1 opens. */
 void al_dsp_gate(int open);
 
+/* kosmos:node
+   id: al.dsp.stop
+   title: DSP stop
+   call: al_dsp_stop
+   stage: step
+*/
 /* Zeroes the program and closes both outputs. */
 void al_dsp_stop(void);
 

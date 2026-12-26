@@ -55,6 +55,17 @@ static inline uint32_t al_sched_end(const al_sched_t *T, uint32_t k) {
  * then modulo loop_ms), 0..1. *dir (may be NULL) gets the event's direction, or the last event's
  * between events. The edges are SH4ZAM's smoothstep (fast reciprocal; its error:
  * wiki/modules/walk-gust.md). No side effect besides *dir. */
+/* kosmos:node
+   id: al.sched.at
+   title: Schedule sample
+   call: al_sched_at
+   stage: pure
+   arg: T runtime
+   arg: t_ms int "Time ms" default=0
+   arg: ahead_ms int "Lookahead ms" default=0
+   out: dir int "Direction"
+   out: return float "Strength"
+*/
 static inline float al_sched_at(const al_sched_t *T, uint32_t t_ms, uint32_t ahead_ms,
                                 uint8_t *dir) {
     uint32_t t = (t_ms + ahead_ms) % T->loop_ms;

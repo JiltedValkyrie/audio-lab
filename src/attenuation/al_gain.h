@@ -16,6 +16,15 @@
 #define AL_GAIN_X2   512u           /* +6.02 dB */
 #define AL_GAIN_X4   1024u          /* +12.04 dB */
 
+/* kosmos:node
+   id: al.gain.pcm_gain
+   title: PCM fixed gain
+   call: al_pcm_gain
+   stage: step
+   arg: buf runtime
+   arg: n int "Sample count" default=0
+   arg: gain int "Fixed gain" min=0 max=1024 default=256
+*/
 /* Scales n PCM16 samples in buf by gain (8.8 fixed point, AL_GAIN_ONE = 1.0), holding results at
  * the int16 limits. AL_GAIN_ONE returns at once. Changes buf in place. */
 static inline void al_pcm_gain(int16_t *buf, unsigned n, unsigned gain) {

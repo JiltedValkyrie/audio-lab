@@ -64,6 +64,13 @@ typedef struct al_duck_state {
     float tinnitus_timer;
 } al_duck_state_t;
 
+/* kosmos:node
+   id: al.duck.init
+   title: Duck init
+   call: al_duck_init
+   stage: setup
+   arg: st runtime
+*/
 /** \brief Reset bus ducking and acoustic FX state to open stereo defaults. */
 static inline void al_duck_init(al_duck_state_t *st)
 {
@@ -81,6 +88,15 @@ static inline void al_duck_init(al_duck_state_t *st)
     st->tinnitus_timer = 0.0f;
 }
 
+/* kosmos:node
+   id: al.duck.trigger_tinnitus
+   title: Duck trigger tinnitus
+   call: al_duck_trigger_tinnitus
+   stage: step
+   arg: st runtime
+   arg: dist_m float "Blast distance" min=0 max=50 default=5 unit=m
+   out: return bool "Triggered"
+*/
 /** \brief Trigger blast deafness/tinnitus if blast distance is within 10 m. */
 static inline bool al_duck_trigger_tinnitus(al_duck_state_t *st, float dist_m)
 {
@@ -113,6 +129,14 @@ static inline float al_duck_target_bgm(const al_duck_state_t *st)
     return AL_DUCK_GAIN_FULL;
 }
 
+/* kosmos:node
+   id: al.duck.step
+   title: Duck step
+   call: al_duck_step
+   stage: step
+   arg: st runtime
+   arg: dt float "Delta time" min=0 max=1 default=0.033 unit=s
+*/
 /** \brief Advance tinnitus recovery and slew BGM gain, SE gain, and LPF cutoff. */
 static inline void al_duck_step(al_duck_state_t *st, float dt)
 {
@@ -157,6 +181,16 @@ static inline void al_duck_step(al_duck_state_t *st, float dt)
     }
 }
 
+/* kosmos:node
+   id: al.duck.dirmic_cone_gain
+   title: Dir-mic cone gain
+   call: al_dirmic_cone_gain
+   stage: pure
+   arg: ndc_x float "NDC X" default=0
+   arg: ndc_y float "NDC Y" default=0
+   arg: in_front bool "In front" default=1
+   out: return float "Gain"
+*/
 /** \brief Directional microphone cone gain boost (0 off-axis/behind, up to 1.5x on-axis). */
 static inline float al_dirmic_cone_gain(float ndc_x, float ndc_y, bool in_front)
 {

@@ -33,6 +33,13 @@ int al_bed_share(unsigned i, unsigned src, uint16_t freq, uint32_t delay_ms);
 /* Each bed's target TL (AL_BED_SILENT off) and cutoff code (tools/knockgen.py flv, AL_BED_OPEN). */
 void al_bed_target(const uint8_t tl[AL_BEDS], const uint16_t flv[AL_BEDS]);
 
+/* kosmos:node
+   id: al.bed.tick
+   title: Bed slew tick
+   call: al_bed_tick
+   stage: step
+   arg: now int "Now ms" default=0
+*/
 /* Slews toward the targets, at most once a ms; now: audio-thread ms. */
 void al_bed_tick(uint32_t now);
 
@@ -43,10 +50,25 @@ uint32_t al_bed_due_ms(uint32_t now);
 /* Bed i's TL now (host check, diagnostics). */
 uint8_t al_bed_tl(unsigned i);
 
+/* kosmos:node
+   id: al.bed.place
+   title: Bed place
+   call: al_bed_place
+   stage: step
+   arg: i int "Bed index" min=0 max=6 default=0
+   arg: pan int "Pan index" min=0 max=255 default=255
+   arg: dsp bool "DSP active" default=0
+*/
 /* Direction of bed i: al_pan index (direct pan and rear bus; the folded direct values when dsp
  * is 0), AL_BED_CENTRE centre. Writes only on a change. */
 void al_bed_place(unsigned i, uint8_t pan, int dsp);
 
+/* kosmos:node
+   id: al.bed.off
+   title: Bed all off
+   call: al_bed_off
+   stage: step
+*/
 /* TL 255 and key off every loaded bed. */
 void al_bed_off(void);
 

@@ -98,6 +98,15 @@ static inline const al_env_preset_t *al_env_preset_get(al_env_preset_id_t id)
     return &presets[idx];
 }
 
+/* kosmos:node
+   id: al.env.reverb_send
+   title: Env reverb send
+   call: al_env_reverb_send
+   stage: pure
+   arg: preset runtime
+   arg: is_loud_impulse bool "Loud impulse" default=0
+   out: return int "Reverb send step"
+*/
 /** \brief Compute effective reverb send step, gating quiet voices dry in selective mode. */
 static inline uint8_t al_env_reverb_send(const al_env_preset_t *preset, bool is_loud_impulse)
 {

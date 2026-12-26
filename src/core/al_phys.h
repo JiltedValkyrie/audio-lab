@@ -48,10 +48,27 @@ typedef struct {
  * material map. No other side effect. */
 void al_phys_init(al_phys_t *p, const uint8_t *tag);
 
+/* kosmos:node
+   id: al.phys.strength_byte
+   title: Phys strength byte
+   call: al_phys_strength_byte
+   stage: pure
+   arg: strength_ns float "Impulse" min=0 max=1000 default=10
+   out: return int "Strength byte"
+*/
 /* Strength byte of strength_ns (N.s): 0 under 0.5 N.s, else
  * round(255 x log2(strength_ns / 0.5) / log2(2000)) held to 1..255. Pure. */
 uint8_t al_phys_strength_byte(float strength_ns);
 
+/* kosmos:node
+   id: al.phys.trim
+   title: Phys TL trim
+   call: al_phys_trim
+   stage: pure
+   arg: byte int "Strength byte" min=0 max=255 default=128
+   arg: ref int "Ref byte" min=0 max=255 default=128
+   out: return int "TL trim"
+*/
 /* TL units to add to a sound's level for strength byte byte against the reference byte ref (the
  * strength the sound's own level stands for): (ref - byte) x 45 / 128, negative = louder; 0 when
  * byte is 0 (not given). Pure. */
@@ -64,6 +81,18 @@ int al_phys_trim(uint8_t byte, uint8_t ref);
 int al_phys_impact(al_phys_t *p, int body, float x, float y, float z, float strength_ns,
                    int material, int contact, uint32_t now_ms);
 
+/* kosmos:node
+   id: al.phys.blast
+   title: Phys blast event
+   call: al_phys_blast
+   stage: step
+   arg: x float "X" default=0
+   arg: y float "Y" default=0
+   arg: z float "Z" default=0
+   arg: strength_ns float "Impulse" min=0 max=1000 default=50
+   arg: now_ms int "Now ms" default=0
+   out: return bool "Posted"
+*/
 /* Posts a blast at x, y, z (physics frame, m) of strength_ns (N.s) as the AL_PHYS_BLAST_SND
  * one-shot; now_ms: producer ms. Returns 1 posted, 0 the ring full. */
 int al_phys_blast(float x, float y, float z, float strength_ns, uint32_t now_ms);
@@ -76,6 +105,14 @@ int al_phys_blast(float x, float y, float z, float strength_ns, uint32_t now_ms)
 int al_phys_roll(al_phys_t *p, int body, float x, float y, float z, float speed_ms,
                  uint32_t now_ms);
 
+/* kosmos:node
+   id: al.phys.yaw
+   title: Phys mailbox yaw
+   call: al_phys_yaw
+   stage: pure
+   arg: heading_rad float "Heading rad" default=0
+   out: return float "Mailbox yaw"
+*/
 /* Mailbox yaw (rad, counter-clockwise about +z, 0 = +y) of a physics heading heading_rad (0 = +z,
  * positive toward +x). Pure. */
 static inline float al_phys_yaw(float heading_rad) {
